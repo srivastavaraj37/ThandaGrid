@@ -1,0 +1,65 @@
+# ThandaPuck firmware
+
+```
+ThandaPuck/
+  tg_logic.h          comfort rules: the single source of truth (pre cool, peak save, DISCOM help,
+                      comfort guard, family override, spread step down). Pure C++, no Arduino calls.
+  ThandaPuck.ino      production sketch: sensor, IR send/receive, Wi-Fi, MQTT over TLS, HTTP telemetry, demo mode
+  tg_config.h         board pins, sensor, IR, OLED and DEMO_MODE switches (one place)
+  secrets.example.h   copy to secrets.h (git-ignored) and fill in Wi-Fi, MQTT and API values
+  ca_cert.h           ISRG Root X1, used to verify HiveMQ Cloud and Vercel over TLS
+test_logic.cpp        14 unit tests for tg_logic.h
+tools/dump_trace.cpp  golden trace used to check the TypeScript port in web/lib/tg-logic.ts
+wokwi/                the original Wokwi demo (sketch.ino, diagram.json, libraries.txt)
+platformio.ini        optional PlatformIO build (envs: devkit, c3)
+```
+
+## Run the logic tests (laptop, 1 minute)
+
+```
+g++ -std=c++17 test_logic.cpp -o t && ./t        # 14 of 14 tests passed
+```
+
+## Flash the puck (3 steps)
+
+1. Arduino IDE 2 with the **esp32 by Espressif** core 3.x. Install the libraries: PubSubClient, ArduinoJson,
+   DHT sensor library for ESPx (plus IRremoteESP8266, Adafruit SHT31, Adafruit SSD1306 if you turn those on).
+2. Open `ThandaPuck/ThandaPuck.ino`. Copy `secrets.example.h` to `secrets.h` and fill it in. In `tg_config.h` pick
+   the board (`BOARD_ESP32_DEVKIT` or `BOARD_ESP32_C3`), the sensor (`SENSOR_DHT11` now) and the switches.
+3. Upload and open the serial monitor at 115200. You should see `[mqtt] connected` and a line every minute.
+
+Or with PlatformIO: `pio run -e devkit -t upload`.
+
+## Switches in tg_config.h
+
+| Switch | Effect |
+|---|---|
+| `SENSOR_DHT11` / `SENSOR_SHT31` | DHT11 reports whole degrees; telemetry says `"sensor":"DHT11"` so the app knows the resolution |
+| `USE_IR` | off: the puck logs the AC command it would send and blinks the status LED, so it runs before the IR parts are wired |
+| `AC_PROTOCOL` | the family's AC brand for IRremoteESP8266 `IRac` (Voltas by default) |
+| `USE_OLED` | SSD1306: time, mode, room temperature, AC setting |
+| `DEMO_MODE` | one simulated minute every 3 s from 5:20 PM, settable from the cloud with `DEMO_TIME`; telemetry carries `"demo":true` and the apps show "Demo time" |
+
+## What the puck sends and listens to
+
+Topics and payloads are the shared contract in `web/lib/contract.ts`:
+
+- `thandagrid/v1/tgpuck-01/telemetry` every 60 s (5 s in demo mode), plus one HTTP POST a minute to `/api/telemetry`
+  with the `x-tg-secret` header (stored in Supabase).
+- `thandagrid/v1/tgpuck-01/event`: BOOT, IR_SENT, USER_OVERRIDE, COMFORT_GUARD, EVENT_START, EVENT_END, FEEL_HOT, EVENT_REPLY.
+- `thandagrid/v1/tgpuck-01/status`: retained `online`, last will `offline`.
+- Listens on `thandagrid/v1/tgpuck-01/cmd`: `FEEL_HOT` (setting 2 °C lower, held 2 hours like the family's own remote),
+  `AC` on/off, `DEMO_TIME`, `EVENT_REPLY` (the family said "Not today", so the puck ignores that DISCOM request).
+- Listens on `thandagrid/v1/feeder/f1/dr` (retained) for DISCOM help requests.
+
+If the sensor fails, the puck does not invent a reading: it skips telemetry and logs the error, and the comfort rules
+pause after 5 minutes without a valid reading.
+
+## Wokwi demo (5 minutes)
+
+1. wokwi.com, New Project, ESP32. Paste `wokwi/sketch.ino`.
+2. Add a file named `tg_logic.h` and paste `ThandaPuck/tg_logic.h`. Replace `diagram.json` with `wokwi/diagram.json`,
+   add the libraries from `wokwi/libraries.txt`.
+3. Press Play: 1 second = 1 minute from 5:20 PM. 5:30 PM pre cool to 25 C, 7 PM peak save at 28 C with fan.
+   Red button = DISCOM asks for help (fan up, AC stays 28 C). Push the DHT22 to 30 C: after 10 minutes comfort guard.
+   Blue button = family presses 22 C: respected for 2 hours.

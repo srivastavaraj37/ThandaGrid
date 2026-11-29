@@ -1,0 +1,62 @@
+// ThandaPuck build configuration. Everything you may need to change for a board or a demo is in this file.
+// Secrets (Wi-Fi, MQTT, API) go in secrets.h, copied from secrets.example.h (secrets.h is git-ignored).
+#pragma once
+
+// ---------------- Board ----------------
+// Pick one. ESP32-C3 (the ThandaPuck PCB) or a classic ESP32 DevKit (breadboard prototype).
+// #define BOARD_ESP32_C3
+#define BOARD_ESP32_DEVKIT
+
+#if defined(BOARD_ESP32_C3)
+  #define PIN_SENSOR      4     // DHT11 data, or SHT31 SDA when SENSOR_SHT31
+  #define PIN_I2C_SCL     5     // SHT31 / OLED clock
+  #define PIN_I2C_SDA     4
+  #define PIN_IR_LED      3     // gate of the MOSFET driving 3 IR LEDs
+  #define PIN_IR_RECV     2     // TSOP38238 output
+  #define PIN_STATUS_LED  8     // onboard LED (active low on most C3 boards)
+  #define PIN_FAN_OUT     10    // ceiling fan request (LED or relay driver); -1 to disable
+  #define STATUS_LED_ON   LOW
+#else
+  #define PIN_SENSOR      15
+  #define PIN_I2C_SCL     22
+  #define PIN_I2C_SDA     21
+  #define PIN_IR_LED      4
+  #define PIN_IR_RECV     14
+  #define PIN_STATUS_LED  2
+  #define PIN_FAN_OUT     25
+  #define STATUS_LED_ON   HIGH
+#endif
+
+// ---------------- Sensor ----------------
+// DHT11 now (1 C and 1% steps, reported as "sensor":"DHT11"); SHT31 on the final PCB.
+#define SENSOR_DHT11
+// #define SENSOR_SHT31
+
+// ---------------- Infrared ----------------
+// Comment out USE_IR if the IR LED and TSOP are not connected yet: the puck then logs the command it would
+// send and blinks the status LED instead.
+// #define USE_IR
+#define AC_PROTOCOL     decode_type_t::VOLTAS   // the family's AC brand, chosen during setup
+#define AC_MODEL        -1                      // IRremoteESP8266 model number, -1 = default
+
+// ---------------- Display ----------------
+// #define USE_OLED                               // SSD1306 128x64 on I2C: room temperature, setting, mode
+
+// ---------------- Demo ----------------
+// DEMO_MODE: one simulated minute every DEMO_SECONDS_PER_MIN real seconds, starting at DEMO_START_MINUTE.
+// The clock can be set from the cloud with {"type":"DEMO_TIME","minuteOfDay":1140}. Telemetry says "demo":true
+// so the apps show a "Demo time" label. Sensor readings stay real.
+// #define DEMO_MODE
+#define DEMO_SECONDS_PER_MIN 3
+#define DEMO_START_MINUTE    (17 * 60 + 20)
+
+// ---------------- Identity and timing ----------------
+#define DEVICE_ID        "tgpuck-01"
+#define DEVICE_NUM       1                       // used for the 11 PM spread slot
+#define FEEDER_ID        "f1"
+#define FW_VERSION       "0.3.0"
+#define TELEMETRY_MS     60000UL                 // MQTT telemetry every 60 s (every 5 s in DEMO_MODE)
+#define DEMO_TELEMETRY_MS 5000UL
+#define HTTP_POST_MS     60000UL                 // one row per minute to /api/telemetry
+#define FEEL_HOT_DROP_C  2                       // "I feel hot" lowers the current setting by this much (held 2 h)
+#define TZ_INFO          "IST-5:30"              // India time for the real clock (NTP)
