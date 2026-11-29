@@ -1,0 +1,21 @@
+node_modules/
+.next/
+out/
+*.exe
+*.o
+.env
+.env.local
+.env*.local
+__pycache__/
+*.apk
+.DS_Store
+# the original upload folder (misspelled); reference/ holds the same files
+refrance/
+
+# firmware secrets
+firmware/ThandaPuck/secrets.h
+.pio/
+
+# working files kept out of the repo (the deck PDF is in reference/)
+*.pptx
+ThandaGrid_ClaudeCode_Prompt.md

@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "author": "Team ThandaGrid",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "board-esp32-devkit-c-v4", "id": "esp", "top": 0, "left": 0, "attrs": {} },
+    { "type": "wokwi-dht22", "id": "dht", "top": -120, "left": -140, "attrs": { "temperature": "31", "humidity": "55" } },
+    { "type": "board-ssd1306", "id": "oled", "top": -130, "left": 150, "attrs": { "i2cAddress": "0x3c" } },
+    { "type": "wokwi-pushbutton", "id": "btnAc", "top": 210, "left": -240, "attrs": { "color": "green" } },
+    { "type": "wokwi-pushbutton", "id": "btnEvent", "top": 270, "left": -240, "attrs": { "color": "red" } },
+    { "type": "wokwi-pushbutton", "id": "btnRemote", "top": 330, "left": -240, "attrs": { "color": "blue" } },
+    { "type": "wokwi-led", "id": "ledIr", "top": 150, "left": 230, "attrs": { "color": "purple" } },
+    { "type": "wokwi-led", "id": "ledFan", "top": 150, "left": 300, "attrs": { "color": "yellow" } },
+    { "type": "wokwi-resistor", "id": "r1", "top": 230, "left": 220, "rotate": 90, "attrs": { "value": "220" } },
+    { "type": "wokwi-resistor", "id": "r2", "top": 230, "left": 290, "rotate": 90, "attrs": { "value": "220" } }
+  ],
+  "connections": [
+    [ "esp:TX", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX", "$serialMonitor:TX", "", [] ],
+    [ "dht:VCC", "esp:3V3", "red", [] ],
+    [ "dht:GND", "esp:GND.1", "black", [] ],
+    [ "dht:SDA", "esp:15", "orange", [] ],
+    [ "oled:VCC", "esp:3V3", "red", [] ],
+    [ "oled:GND", "esp:GND.2", "black", [] ],
+    [ "oled:SDA", "esp:21", "blue", [] ],
+    [ "oled:SCL", "esp:22", "green", [] ],
+    [ "btnAc:1.l", "esp:27", "green", [] ],
+    [ "btnAc:2.l", "esp:GND.1", "black", [] ],
+    [ "btnEvent:1.l", "esp:26", "red", [] ],
+    [ "btnEvent:2.l", "esp:GND.1", "black", [] ],
+    [ "btnRemote:1.l", "esp:14", "blue", [] ],
+    [ "btnRemote:2.l", "esp:GND.1", "black", [] ],
+    [ "esp:4", "ledIr:A", "purple", [] ],
+    [ "esp:25", "ledFan:A", "gold", [] ],
+    [ "ledIr:C", "r1:1", "black", [] ],
+    [ "ledFan:C", "r2:1", "black", [] ],
+    [ "r1:2", "esp:GND.2", "black", [] ],
+    [ "r2:2", "esp:GND.2", "black", [] ]
+  ],
+  "dependencies": {}
+}
