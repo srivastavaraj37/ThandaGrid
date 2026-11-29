@@ -1,0 +1,26 @@
+// Public (browser) configuration. Secrets never go here: server-only keys are read in app/api routes.
+
+export const config = {
+  /** The one real ThandaPuck. */
+  deviceId: process.env.NEXT_PUBLIC_DEVICE_ID || "tgpuck-01",
+  /** Feeder the real device is assigned to (simulated Feeder 1). */
+  deviceFeeder: "f1",
+  mqtt: {
+    /** e.g. wss://xxxx.s1.eu.hivemq.cloud:8884/mqtt */
+    url: process.env.NEXT_PUBLIC_MQTT_URL || "",
+    username: process.env.NEXT_PUBLIC_MQTT_USERNAME || "",
+    password: process.env.NEXT_PUBLIC_MQTT_PASSWORD || "",
+  },
+  supabase: {
+    url: process.env.NEXT_PUBLIC_SUPABASE_URL || "",
+    anonKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "",
+  },
+  /** Base URL for API routes. Empty on the website (same origin); the Android app sets the deployed URL. */
+  apiBase: process.env.NEXT_PUBLIC_API_BASE || "",
+  demoVideo: process.env.NEXT_PUBLIC_DEMO_VIDEO_URL || "https://youtu.be/_PvnuCjrQC8",
+  repoUrl: process.env.NEXT_PUBLIC_REPO_URL || "",
+} as const;
+
+export const mqttConfigured = () => !!(config.mqtt.url && config.mqtt.username);
+export const supabaseConfigured = () => !!(config.supabase.url && config.supabase.anonKey);
+export const apiUrl = (path: string) => `${config.apiBase}${path}`;

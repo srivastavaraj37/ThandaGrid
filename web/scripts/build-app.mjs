@@ -1,0 +1,28 @@
+// Builds the Android app: static export of the web app into ./out, then copies it into ./android.
+//   node scripts/build-app.mjs            (set NEXT_PUBLIC_API_BASE in .env.local to your deployed URL first)
+// API routes cannot be statically exported, so app/api is moved aside during the export and always restored.
+import { spawnSync } from "node:child_process";
+import { existsSync, renameSync } from "node:fs";
+
+const run = (cmd, args, env = {}) => spawnSync(cmd, args, { stdio: "inherit", shell: true, env: { ...process.env, ...env } }).status ?? 1;
+
+if (!process.env.NEXT_PUBLIC_API_BASE) console.warn("NEXT_PUBLIC_API_BASE is not set: Saathi, the AI brief and push will not reach a server.");
+const API = "app/api";
+const ASIDE = ".api-aside";
+if (existsSync(ASIDE)) {
+  console.error(`${ASIDE} exists from an earlier interrupted build: move it back to ${API} first.`);
+  process.exit(1);
+}
+let status;
+renameSync(API, ASIDE);
+try {
+  status = run("npx", ["next", "build"], { BUILD_TARGET: "capacitor" });
+} finally {
+  renameSync(ASIDE, API);
+}
+if (status !== 0 || !existsSync("out/index.html")) {
+  console.error("static export failed");
+  process.exit(1);
+}
+if (run("npx", ["cap", "sync", "android"]) !== 0) process.exit(1);
+console.log("\nAndroid project updated. Build the APK:  cd android && gradlew assembleDebug");

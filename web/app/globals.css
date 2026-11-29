@@ -1,0 +1,131 @@
+@import "tailwindcss";
+
+/* Dark theme follows a .dark class on <html> (set by the theme toggle). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ThandaGrid design tokens. Light is the default, .dark is the evening theme.
+   Every text pair is chosen for at least 4.5:1 contrast. */
+:root {
+  --canvas: #f4f7f5;
+  --surface: #ffffff;
+  --surface-2: #f4f7f5;
+  --ink: #0f1a16;
+  --ink-soft: #4a5a53;
+  --line: #e3eae6;
+  --line-strong: #c5d3cc;
+  --brand: #0e5e45;
+  --brand-hover: #0a4532;
+  --brand-soft: #e6f4ec;
+  --brand-ink: #0a4f3a;
+  --on-brand: #ffffff;
+  --accent: #12a06b;
+  --warm: #c2410c;
+  --warm-soft: #fff1e6;
+  --warm-ink: #7c2d12;
+  --amber: #d97706;
+  --amber-ink: #92400e;
+  --cool: #7cc3e8;
+  --sim: #3f4d63;
+  --sim-soft: #edf1f6;
+  --sim-line: #8a97ab;
+  --chart-base: #8a97ab;
+  --chart-tg: #0e5e45;
+  --chart-rebound: #d97706;
+  --chart-event: #c2410c;
+  --chart-peak: #fcebdd;
+  --hero: #0a3d2e;
+  --hero-ink: #cfebdd;
+}
+
+.dark {
+  --canvas: #0b1210;
+  --surface: #141d1a;
+  --surface-2: #1c2724;
+  --ink: #f1f5f3;
+  --ink-soft: #a3b5ad;
+  --line: #24312c;
+  --line-strong: #34443e;
+  --brand: #3ddc97;
+  --brand-hover: #7bebb8;
+  --brand-soft: rgba(61, 220, 151, 0.12);
+  --brand-ink: #3ddc97;
+  --on-brand: #06231a;
+  --accent: #3ddc97;
+  --warm: #ff8a4c;
+  --warm-soft: rgba(255, 138, 76, 0.12);
+  --warm-ink: #ffb48a;
+  --amber: #f59e0b;
+  --amber-ink: #fcd34d;
+  --cool: #4fa9d6;
+  --sim: #c7d2e2;
+  --sim-soft: rgba(199, 210, 226, 0.08);
+  --sim-line: #6b7a90;
+  --chart-base: #8a97ab;
+  --chart-tg: #3ddc97;
+  --chart-rebound: #f59e0b;
+  --chart-event: #ff8a4c;
+  --chart-peak: rgba(255, 138, 76, 0.1);
+  --hero: #0f2c22;
+  --hero-ink: #cfebdd;
+}
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-brand-soft: var(--brand-soft);
+  --color-brand-ink: var(--brand-ink);
+  --color-on-brand: var(--on-brand);
+  --color-accent: var(--accent);
+  --color-warm: var(--warm);
+  --color-warm-soft: var(--warm-soft);
+  --color-warm-ink: var(--warm-ink);
+  --color-amber: var(--amber);
+  --color-amber-ink: var(--amber-ink);
+  --color-cool: var(--cool);
+  --color-sim: var(--sim);
+  --color-sim-soft: var(--sim-soft);
+  --color-sim-line: var(--sim-line);
+  --color-hero: var(--hero);
+  --color-hero-ink: var(--hero-ink);
+  --font-sans: var(--font-inter), system-ui, sans-serif;
+}
+
+html {
+  background: var(--canvas);
+  color: var(--ink);
+}
+
+body {
+  font-family: var(--font-sans);
+  font-feature-settings: "tnum" 1;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@keyframes tg-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 0%, transparent);
+  }
+}
+.tg-live-dot {
+  animation: tg-pulse 2s ease-in-out infinite;
+}
