@@ -1,0 +1,84 @@
+# ThandaGrid: cool rooms, calm grid
+
+India's power peak (270 GW, 21 May 2026) now comes around 8 PM, after solar drops, and air conditioners are 60 to 70 GW
+of it. Most ACs run at 20 to 24 °C with the fan off. **ThandaGrid** runs the ACs people already own at 27 to 28 °C with
+the ceiling fan on, which a field study in Indian homes found just as comfortable, and spreads homes out in time so the
+grid does not see a new spike at 11 PM. It has three parts: **ThandaPuck**, a Rs 650 device that controls any split AC
+like a remote and hears the family's own remote; the **ThandaGrid cloud** (fleet scheduler, DISCOM help requests,
+savings per home); and two **apps**, a Family app in Hindi, Tamil and English and a DISCOM dashboard. In our
+simulation of a 1,000 home Delhi feeder the evening peak falls from 746 kW to 509 kW (31.7%), with zero hours above the
+comfort limit.
+
+Yuva Yodha Energy Tech Hackathon 2026 by Schneider Electric, Challenge 02: Smart Buildings.
+Team: **Saianshi Mohapatra** (team leader), **Esha Agarwal**, **Raj Srivastava**.
+
+![Architecture](docs/architecture.png)
+
+- Live demo: deployed on Vercel from `web/` (link added after deployment)
+- Demo video: https://youtu.be/_PvnuCjrQC8
+- Architecture diagram: [PNG](docs/architecture.png) · [PDF](docs/architecture.pdf)
+
+## Real vs simulated data
+
+There is **one real device**: our breadboard ThandaPuck with a DHT11 sensor. Its readings are shown with a
+**LIVE DEVICE** badge and stored exactly as sent; if it is offline the apps say "Device offline, last seen at ..." and
+never fill the gap. **Everything else is simulation** and carries a **SIMULATED** badge: the 1,960 homes on three
+feeders, the season results, the other cities and the savings in rupees. The Open-Meteo weather forecast is real
+third-party data; climate normals, tariff and the field-study figure are sample values. The full list is on the
+`/about-data` page.
+
+## Repository
+
+```
+web/          Next.js 15 app (Family app, DISCOM dashboard, Device, Lab, About data) + web/android (Capacitor)
+firmware/     ESP32 firmware, comfort rules (tg_logic.h), 14 unit tests, Wokwi demo
+simulation/   Python room and feeder models, OpenDSS check
+hardware/     schematic, PCB, STEP enclosure, bill of materials
+docs/         architecture diagram (SVG, PNG, PDF), screenshots
+```
+
+## Run each part (3 steps each)
+
+**Web app**
+1. `cd web && npm install`
+2. `cp .env.example .env.local` and fill it in (all keys are optional: without them the app runs with the simulated
+   fleet and shows the real device as not connected)
+3. `npm run dev`, open http://localhost:3000. Tests: `npm test` (41 tests), `npm run typecheck`, `npm run lint`.
+
+**Firmware**
+1. `cd firmware && g++ -std=c++17 test_logic.cpp -o t && ./t` (14 of 14 tests)
+2. Copy `ThandaPuck/secrets.example.h` to `secrets.h`, pick the board and sensor in `ThandaPuck/tg_config.h`
+3. Open `ThandaPuck/ThandaPuck.ino` in Arduino IDE (esp32 core 3.x) and upload. Details in `firmware/README.md`.
+
+**Simulation**
+1. `cd simulation && pip install numpy matplotlib`
+2. `python roomsim.py && python feeder.py` (four cities, then the 1,000 home feeder)
+3. `python plots.py` for the figures; `python export_fixtures.py` refreshes the fixtures the web tests compare against
+
+**Android app**
+1. Set `NEXT_PUBLIC_API_BASE` in `web/.env.local` to the deployed site URL
+2. `cd web && npm run build:app` (static export copied into `web/android`)
+3. `cd android && gradlew assembleDebug` (needs Android Studio's JDK), then install
+   `app/build/outputs/apk/debug/app-debug.apk`. For push, add Firebase's `google-services.json` to
+   `web/android/app/` and set `NEXT_PUBLIC_PUSH_ENABLED=1`.
+
+## Services (all free tiers)
+
+| Service | Used for | Setup |
+|---|---|---|
+| HiveMQ Cloud | MQTT broker for the puck and the apps | create a cluster and two credentials: `thandapuck-device` (publish and subscribe `thandagrid/v1/#`) and `thandagrid-web` (subscribe `thandagrid/v1/#`, publish only `thandagrid/v1/+/cmd` and `thandagrid/v1/feeder/+/dr`) |
+| Supabase | device history and events | run `web/supabase/schema.sql` in the SQL editor |
+| Vercel | hosting the web app and API routes | import the repo, root directory `web`, add the variables from `.env.example` |
+| Google Gemini | Saathi assistant and AI feeder brief | `GEMINI_API_KEY` on the server only |
+| Firebase Cloud Messaging | Android push notifications | service account JSON in `FIREBASE_SERVICE_ACCOUNT`, `google-services.json` in the Android app |
+| Open-Meteo | tomorrow's weather for the peak forecast | no key needed |
+
+## Key numbers and where they come from
+
+| Number | Source |
+|---|---|
+| 746 kW → 509 kW feeder peak, 31.7% lower | `simulation/feeder.py`, peak of the 9 minute mean 7 to 11 PM (`plots.py`); reproduced exactly by the TypeScript port test |
+| 30 to 33% less AC energy per season | `simulation/roomsim.py`, four cities, baseline 22 °C without fan |
+| 0 hours above the comfort limit | same room model, with ThandaGrid |
+| Transformer 77% → 67%, losses about 30% lower | `simulation/dss_feeder.py` (OpenDSS) |
+| 28 °C + fan vs 24 °C, 44% less power | field study (Gokarakonda et al., Energies 2023); our model gives 23 to 26%, shown in the Lab |

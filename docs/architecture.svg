@@ -1,0 +1,139 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 960" width="1600" height="960" font-family="Inter, Segoe UI, Arial, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#2b3a34"/>
+    </marker>
+    <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#0e5e45"/>
+    </marker>
+    <style>
+      .t { font-size: 22px; font-weight: 800; fill: #0f1a16; }
+      .h { font-size: 15px; font-weight: 800; letter-spacing: 1.5px; fill: #0e5e45; }
+      .b { font-size: 15px; fill: #2b3a34; }
+      .s { font-size: 13px; fill: #4a5a53; }
+      .l { font-size: 13px; font-weight: 600; fill: #2b3a34; }
+      .box { fill: #ffffff; stroke: #c5d3cc; stroke-width: 1.5; }
+      .real { fill: #e6f4ec; stroke: #0e5e45; stroke-width: 2.5; }
+      .sim { fill: #edf1f6; stroke: #8a97ab; stroke-width: 2; stroke-dasharray: 7 5; }
+      .ln { fill: none; stroke: #2b3a34; stroke-width: 2; }
+      .lg { fill: none; stroke: #0e5e45; stroke-width: 2.5; }
+    </style>
+  </defs>
+  <rect width="1600" height="960" fill="#f4f7f5"/>
+  <text x="40" y="56" font-size="34" font-weight="800" fill="#0e5e45">ThandaGrid architecture</text>
+  <text x="40" y="86" class="b">Home, cloud and DISCOM. The comfort rules run on the puck itself, so a home keeps working without the internet.</text>
+
+  <!-- column headers -->
+  <text x="40" y="132" class="h">HOME</text>
+  <text x="560" y="132" class="h">CLOUD</text>
+  <text x="1180" y="132" class="h">APPS (WEB + ANDROID)</text>
+
+  <!-- HOME -->
+  <rect x="40" y="150" width="400" height="250" rx="22" class="real"/>
+  <text x="64" y="188" class="t">ThandaPuck</text>
+  <rect x="300" y="168" width="118" height="26" rx="13" fill="#0e5e45"/>
+  <text x="359" y="186" text-anchor="middle" font-size="12" font-weight="800" fill="#fff" letter-spacing="1">LIVE DEVICE</text>
+  <text x="64" y="218" class="b">ESP32 + DHT11 (SHT31 on the PCB)</text>
+  <text x="64" y="242" class="b">IR LEDs send AC commands, TSOP hears</text>
+  <text x="64" y="264" class="b">the family's own remote</text>
+  <rect x="64" y="284" width="352" height="96" rx="14" fill="#ffffff" stroke="#9ccfb6"/>
+  <text x="80" y="310" font-size="15" font-weight="800" fill="#0a4f3a">tg_logic.h (comfort rules)</text>
+  <text x="80" y="334" class="s">27 °C + fan, pre-cool 25 °C, peak 28 °C 7 to 11 PM,</text>
+  <text x="80" y="354" class="s">comfort guard, 2 h family override, DISCOM: fan only,</text>
+  <text x="80" y="372" class="s">11 PM return spread over 45 min. 14 of 14 tests.</text>
+
+  <rect x="40" y="470" width="185" height="96" rx="18" class="box"/>
+  <text x="62" y="506" class="t" font-size="19">Split AC</text>
+  <text x="62" y="532" class="s">any brand, already</text>
+  <text x="62" y="550" class="s">on the wall</text>
+  <rect x="255" y="470" width="185" height="96" rx="18" class="box"/>
+  <text x="277" y="506" class="t" font-size="19">Family remote</text>
+  <text x="277" y="532" class="s">their choice is kept</text>
+  <text x="277" y="550" class="s">for 2 hours</text>
+  <path d="M132 400 V468" class="lg" marker-end="url(#ag)"/>
+  <text x="142" y="440" class="l">IR command</text>
+  <path d="M347 468 V402" class="lg" marker-end="url(#ag)"/>
+  <text x="357" y="440" class="l">IR heard</text>
+
+  <!-- CLOUD -->
+  <rect x="560" y="150" width="460" height="110" rx="20" class="box"/>
+  <text x="584" y="188" class="t">HiveMQ Cloud (MQTT broker)</text>
+  <text x="584" y="216" class="b">thandagrid/v1/{device}/telemetry · event · status</text>
+  <text x="584" y="240" class="b">…/{device}/cmd · feeder/{id}/dr (retained)</text>
+
+  <rect x="560" y="300" width="460" height="180" rx="20" class="box"/>
+  <text x="584" y="338" class="t">Next.js on Vercel</text>
+  <text x="584" y="366" class="b">/api/telemetry  device rows (shared secret)</text>
+  <text x="584" y="390" class="b">/api/saathi, /api/brief  Gemini, server side only</text>
+  <text x="584" y="414" class="b">/api/push/register, /api/notify  Firebase push</text>
+  <text x="584" y="446" class="s">Also serves the web apps and the PWA.</text>
+
+  <rect x="560" y="530" width="145" height="100" rx="18" class="box"/>
+  <text x="578" y="564" font-size="17" font-weight="800" fill="#0f1a16">Supabase</text>
+  <text x="578" y="588" class="s">Postgres: device</text>
+  <text x="578" y="606" class="s">history, events</text>
+  <rect x="718" y="530" width="145" height="100" rx="18" class="box"/>
+  <text x="736" y="564" font-size="17" font-weight="800" fill="#0f1a16">Gemini</text>
+  <text x="736" y="588" class="s">flash model,</text>
+  <text x="736" y="606" class="s">grounded prompts</text>
+  <rect x="876" y="530" width="145" height="100" rx="18" class="box"/>
+  <text x="894" y="564" font-size="17" font-weight="800" fill="#0f1a16">Firebase</text>
+  <text x="894" y="588" class="s">Cloud Messaging,</text>
+  <text x="894" y="606" class="s">Android push</text>
+  <path d="M632 482 V528" class="ln" marker-end="url(#a)"/>
+  <path d="M790 482 V528" class="ln" marker-end="url(#a)"/>
+  <path d="M948 482 V528" class="ln" marker-end="url(#a)"/>
+
+  <!-- HOME <-> CLOUD -->
+  <path d="M442 186 H558" class="lg" marker-end="url(#ag)"/>
+  <text x="452" y="176" class="l">telemetry, events</text>
+  <path d="M558 226 H442" class="lg" marker-end="url(#ag)"/>
+  <text x="452" y="248" class="l">cmd, DR request</text>
+  <text x="452" y="266" class="s">MQTT over TLS, 8883</text>
+  <path d="M442 360 H558" class="lg" marker-end="url(#ag)"/>
+  <text x="452" y="350" class="l">HTTPS POST</text>
+  <text x="452" y="382" class="s">1 row a minute</text>
+
+  <!-- APPS -->
+  <rect x="1180" y="150" width="380" height="140" rx="20" class="box"/>
+  <text x="1204" y="188" class="t">Family app</text>
+  <text x="1204" y="216" class="b">Live room, "I feel hot", savings,</text>
+  <text x="1204" y="240" class="b">DISCOM request, Saathi (voice)</text>
+  <text x="1204" y="266" class="s">Hindi · Tamil · English, large text</text>
+
+  <rect x="1180" y="320" width="380" height="290" rx="20" class="box"/>
+  <text x="1204" y="358" class="t">DISCOM app</text>
+  <text x="1204" y="386" class="b">Feeder loading, "Ask for help",</text>
+  <text x="1204" y="410" class="b">verified savings, forecast, AI brief</text>
+  <rect x="1204" y="430" width="332" height="160" rx="16" class="sim"/>
+  <text x="1222" y="462" font-size="16" font-weight="800" fill="#3f4d63">Fleet simulation in the browser</text>
+  <text x="1222" y="488" class="s">3 feeders, 1,960 homes, room model</text>
+  <text x="1222" y="508" class="s">ported from Python (746 → 509 kW),</text>
+  <text x="1222" y="528" class="s">every home runs the comfort rules</text>
+  <rect x="1222" y="546" width="104" height="26" rx="8" fill="#ffffff" stroke="#8a97ab" stroke-dasharray="4 3"/>
+  <text x="1274" y="564" text-anchor="middle" font-size="12" font-weight="800" fill="#3f4d63" letter-spacing="1">SIMULATED</text>
+
+  <rect x="1180" y="660" width="380" height="80" rx="18" class="box"/>
+  <text x="1204" y="694" font-size="17" font-weight="800" fill="#0f1a16">Open-Meteo</text>
+  <text x="1204" y="718" class="s">tomorrow's Delhi forecast for the peak forecast</text>
+  <path d="M1370 612 V658" class="ln" marker-end="url(#a)"/>
+
+  <!-- CLOUD <-> APPS -->
+  <path d="M1022 196 H1178" class="ln" marker-start="url(#a)" marker-end="url(#a)"/>
+  <text x="1032" y="186" class="l">live data, commands</text>
+  <text x="1032" y="216" class="s">MQTT over WebSockets</text>
+  <path d="M1178 380 H1022" class="ln" marker-end="url(#a)"/>
+  <text x="1032" y="370" class="l">Saathi, AI brief,</text>
+  <text x="1032" y="400" class="s">push (HTTPS)</text>
+  <path d="M632 632 V690 H1166 V272 H1178" class="ln" stroke-dasharray="6 4" marker-end="url(#a)"/>
+  <text x="645" y="712" class="l">device history to the apps (read only)</text>
+  <path d="M948 632 V662 H1150 V252 H1178" class="ln" marker-end="url(#a)"/>
+  <text x="960" y="655" class="l">push to phones</text>
+
+  <!-- legend -->
+  <rect x="40" y="800" width="1520" height="120" rx="20" fill="#ffffff" stroke="#e3eae6"/>
+  <rect x="64" y="826" width="34" height="22" rx="6" class="real"/>
+  <text x="110" y="843" class="b"><tspan font-weight="800">Real:</tspan> one breadboard ThandaPuck with a real DHT11. Its readings are stored as sent, never edited or invented.</text>
+  <rect x="64" y="866" width="34" height="22" rx="6" class="sim"/>
+  <text x="110" y="883" class="b"><tspan font-weight="800">Simulated:</tspan> the 1,960 homes on three feeders and every season result. Marked SIMULATED in every app.</text>
+</svg>
