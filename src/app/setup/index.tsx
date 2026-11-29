@@ -1,0 +1,74 @@
+import { useState } from 'react';
+import { router } from 'expo-router';
+import { StyleSheet, View } from 'react-native';
+import { QrScanner } from '@/components/setup/QrScanner';
+import { SetupScreen } from '@/components/setup/SetupScreen';
+import { Button } from '@/components/ui/Button';
+import { T } from '@/components/ui/T';
+import { useTranslation } from '@/i18n';
+import { haptic } from '@/lib/haptics';
+import { DEMO_PUCK_CODE, parsePuckCode } from '@/services/puckSetup';
+import { useApp } from '@/state/AppProvider';
+import { useSetup } from '@/state/SetupProvider';
+import { spacing } from '@/theme';
+
+export default function SetupScanScreen() {
+  const { t } = useTranslation();
+  const { signOut } = useApp();
+  const { setDevice, markDemo } = useSetup();
+  const [error, setError] = useState<string | null>(null);
+
+  const continueWith = (id: string) => {
+    setDevice(id);
+    setError(null);
+    haptic.confirm();
+    router.push('/setup/bluetooth');
+  };
+
+  const handleScanned = (data: string) => {
+    const id = parsePuckCode(data);
+    if (!id) {
+      setError(t('setup.scanInvalid'));
+      return;
+    }
+    continueWith(id);
+  };
+
+  return (
+    <SetupScreen
+      step={1}
+      title={t('setup.scanTitle')}
+      body={t('setup.scanBody')}
+      onBack={() => {
+        signOut();
+        router.replace('/sign-in');
+      }}
+      footer={
+        <View style={styles.footer}>
+          {error ? (
+            <T variant="caption" tone="peach" accessibilityLiveRegion="polite">
+              {error}
+            </T>
+          ) : null}
+          <Button
+            label={t('setup.useDemoCode')}
+            variant="quiet"
+            fullWidth
+            onPress={() => {
+              markDemo();
+              continueWith(DEMO_PUCK_CODE);
+            }}
+          />
+        </View>
+      }>
+      <QrScanner
+        onScanned={handleScanned}
+        onError={(kind) => setError(t(kind === 'camera' ? 'setup.scanDenied' : 'setup.scanError'))}
+      />
+    </SetupScreen>
+  );
+}
+
+const styles = StyleSheet.create({
+  footer: { gap: spacing.sm },
+});

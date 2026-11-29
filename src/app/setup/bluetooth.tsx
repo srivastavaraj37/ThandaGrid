@@ -1,0 +1,124 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { router } from 'expo-router';
+import { StyleSheet, View } from 'react-native';
+import { bluetoothErrorKey } from '@/components/setup/errorKeys';
+import { SetupScreen } from '@/components/setup/SetupScreen';
+import { WaitingPulse } from '@/components/setup/WaitingPulse';
+import { Button } from '@/components/ui/Button';
+import { T } from '@/components/ui/T';
+import { useTranslation } from '@/i18n';
+import { haptic } from '@/lib/haptics';
+import {
+  connectPuck,
+  findPuck,
+  isSetupCancelled,
+  type FoundPuck,
+} from '@/services/puckSetup';
+import { useSetup } from '@/state/SetupProvider';
+import { spacing } from '@/theme';
+
+type Status = 'searching' | 'found' | 'connecting' | 'connected' | 'idle';
+
+export default function SetupBluetoothScreen() {
+  const { t } = useTranslation();
+  const { deviceId, setConnection, markDemo } = useSetup();
+  const [status, setStatus] = useState<Status>('searching');
+  const [foundName, setFoundName] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const attemptRef = useRef(0);
+  const controllerRef = useRef<AbortController | null>(null);
+
+  const run = useCallback(async () => {
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    const attempt = ++attemptRef.current;
+    setStatus('searching');
+    setFoundName(null);
+    setError(null);
+
+    try {
+      const puck: FoundPuck = await findPuck(deviceId, controller.signal);
+      if (attempt !== attemptRef.current || controller.signal.aborted) return;
+      setFoundName(puck.name);
+      setStatus('found');
+      haptic.tap();
+
+      setStatus('connecting');
+      await connectPuck(puck, controller.signal);
+      if (attempt !== attemptRef.current || controller.signal.aborted) return;
+      setConnection(puck.id);
+      setStatus('connected');
+      haptic.confirm();
+      await new Promise<void>((resolve) => setTimeout(resolve, 600));
+      if (attempt === attemptRef.current && !controller.signal.aborted) {
+        router.push('/setup/wifi');
+      }
+    } catch (setupError) {
+      if (isSetupCancelled(setupError) || attempt !== attemptRef.current) return;
+      setError(t(bluetoothErrorKey(setupError)));
+      setStatus('idle');
+    }
+  }, [deviceId, setConnection, t]);
+
+  /* eslint-disable react-hooks/set-state-in-effect -- starting the scan on mount intentionally resets the screen state */
+  useEffect(() => {
+    void run();
+    return () => controllerRef.current?.abort();
+  }, [run]);
+  /* eslint-enable react-hooks/set-state-in-effect */
+
+  const statusLabel =
+    status === 'searching'
+      ? t('setup.bluetoothSearching')
+      : status === 'found' && foundName
+        ? t('setup.bluetoothFound', { name: foundName })
+        : status === 'connecting'
+          ? t('setup.bluetoothConnecting')
+          : status === 'connected'
+            ? t('setup.bluetoothConnected')
+            : '';
+
+  return (
+    <SetupScreen
+      step={2}
+      title={t('setup.bluetoothTitle')}
+      body={t('setup.bluetoothBody')}
+      footer={
+        error ? (
+          <View style={styles.footer}>
+            <T variant="caption" tone="peach" accessibilityLiveRegion="polite">
+              {error}
+            </T>
+            <Button label={t('setup.retry')} fullWidth onPress={() => void run()} />
+            <Button
+              label={t('setup.useDemoMode')}
+              variant="quiet"
+              fullWidth
+              onPress={() => {
+                markDemo();
+                controllerRef.current?.abort();
+                setConnection(deviceId ?? 'DEMO-PUCK');
+                router.push('/setup/wifi');
+              }}
+            />
+          </View>
+        ) : undefined
+      }>
+      <View style={styles.waiting}>
+        <WaitingPulse label={statusLabel || undefined} />
+        {statusLabel ? (
+          <T variant="body" tone="muted" style={styles.status}>
+            {statusLabel}
+          </T>
+        ) : null}
+      </View>
+    </SetupScreen>
+  );
+}
+
+const styles = StyleSheet.create({
+  waiting: { alignItems: 'center', gap: spacing.lg, paddingTop: spacing.xxl },
+  status: { textAlign: 'center' },
+  footer: { gap: spacing.sm },
+});

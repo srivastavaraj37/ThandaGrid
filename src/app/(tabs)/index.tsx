@@ -1,0 +1,181 @@
+import { useEffect } from 'react';
+import { Link } from 'expo-router';
+import { Pressable, StyleSheet, View } from 'react-native';
+import Animated, {
+  interpolateColor,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { colors, radii, spacing } from '@/theme';
+import { useApp } from '@/state/AppProvider';
+import { useTranslation } from '@/i18n';
+import { useNow } from '@/lib/useNow';
+import {
+  formatAgo,
+  formatCountdown,
+  fromDisplayTemp,
+  statusLine,
+  toDisplayTemp,
+  warmth,
+} from '@/lib/format';
+import { T } from '@/components/ui/T';
+import { TemperatureHero } from '@/components/home/TemperatureHero';
+import { PowerToggle } from '@/components/home/PowerToggle';
+import { TemperatureStepper } from '@/components/home/TemperatureStepper';
+import { FanSelector } from '@/components/home/FanSelector';
+import { ComfortButton } from '@/components/home/ComfortButton';
+import { GridRequestSheet } from '@/components/home/GridRequestSheet';
+
+export default function HomeScreen() {
+  const {
+    device,
+    telemetry,
+    connection,
+    connectionError,
+    settings,
+    pendingGridEvent,
+    activeGridHelp,
+    setPower,
+    setSetTemp,
+    setFan,
+    boostComfort,
+    endBoost,
+    respondToGrid,
+  } = useApp();
+  const { t, language } = useTranslation();
+  const now = useNow();
+  const reduced = useReducedMotion();
+  const targetBlend = warmth(telemetry.temp);
+  const blend = useSharedValue(targetBlend);
+
+  // The signature: one gentle blend between cool blue and warm peach.
+  useEffect(() => {
+    blend.value = reduced ? targetBlend : withTiming(targetBlend, { duration: 900 });
+  }, [targetBlend, reduced, blend]);
+
+  const backgroundStyle = useAnimatedStyle(() => ({
+    backgroundColor: interpolateColor(
+      blend.value,
+      [0, 1],
+      [colors.lightBlue, colors.peach],
+      'RGB',
+    ),
+  }));
+
+  const boosting = telemetry.overrideUntil !== null && telemetry.overrideUntil > now;
+  const stale = connection !== 'online' || now - telemetry.ts > 90_000;
+  const displaySetTemp = toDisplayTemp(telemetry.setTemp, settings.unit);
+  const minDisplay = toDisplayTemp(18, settings.unit);
+  const maxDisplay = toDisplayTemp(30, settings.unit);
+
+  return (
+    <Animated.View style={[styles.root, backgroundStyle]}>
+      <SafeAreaView style={styles.safe} edges={['top']}>
+        <View style={styles.header}>
+          <Link href="/rooms" asChild>
+            <Pressable hitSlop={8} accessibilityLabel={`${t('home.room')}: ${device.room}`}>
+              <T variant="caption" tone="muted">
+                {t('home.room')}
+              </T>
+              <T variant="section">{device.room}</T>
+            </Pressable>
+          </Link>
+          <View style={styles.puckState}>
+            <View style={[styles.dot, { backgroundColor: connection === 'online' ? colors.blue : colors.peachDeep }]} />
+            <T variant="caption" tone="muted">
+              {connection === 'online' ? t('home.puckOnline') : t('home.puckOffline')}
+            </T>
+          </View>
+        </View>
+
+        <View style={styles.hero}>
+          <TemperatureHero
+            tempC={telemetry.temp}
+            displayTemp={toDisplayTemp(telemetry.temp, settings.unit)}
+            unit={settings.unit}
+            humidity={telemetry.humidity}
+            status={statusLine(telemetry, now, language, settings.unit)}
+            updatedLabel={stale ? formatAgo(telemetry.ts, now, language) : undefined}
+          />
+          <Link href="/plan" asChild>
+            <Pressable accessibilityLabel={t('home.seeTodaysPlan')} hitSlop={12}>
+              <T variant="caption" tone="blue" style={styles.planLink}>
+                {t('home.seeTodaysPlan')}
+              </T>
+            </Pressable>
+          </Link>
+          {activeGridHelp ? (
+            <T variant="caption" tone="muted" style={styles.gridHelpNote}>
+              Helping the grid until {activeGridHelp.untilLabel}
+            </T>
+          ) : null}
+        </View>
+
+        <View style={styles.surface}>
+          {connection === 'offline' ? (
+            <T variant="caption" tone="muted" style={styles.offlineNote}>
+              {t('home.offlineNote')}
+              {connectionError ? ` (${connectionError})` : ''}
+            </T>
+          ) : null}
+          <PowerToggle on={telemetry.acOn} onChange={setPower} />
+          <TemperatureStepper
+            value={displaySetTemp}
+            unit={settings.unit}
+            min={minDisplay}
+            max={maxDisplay}
+            onChange={(value) => setSetTemp(fromDisplayTemp(value, settings.unit))}
+          />
+          <FanSelector value={telemetry.fan} onChange={setFan} />
+          <ComfortButton
+            active={boosting}
+            remainingLabel={
+              telemetry.overrideUntil ? formatCountdown(telemetry.overrideUntil, now, language) : ''
+            }
+            onPress={boostComfort}
+            onStop={endBoost}
+          />
+        </View>
+      </SafeAreaView>
+      <GridRequestSheet
+        event={pendingGridEvent}
+        onAccept={(id) => respondToGrid(id, true)}
+        onDecline={(id) => respondToGrid(id, false)}
+      />
+    </Animated.View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1,
+    // backgroundColor is animated above; this is just the pre-paint fallback.
+    backgroundColor: colors.lightBlue,
+  },
+  safe: { flex: 1 },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    paddingHorizontal: spacing.screen,
+    paddingTop: spacing.sm,
+  },
+  puckState: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingTop: spacing.xs },
+  dot: { width: 7, height: 7, borderRadius: 4 },
+  hero: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  planLink: { marginTop: spacing.lg },
+  gridHelpNote: { marginTop: spacing.xs },
+  surface: {
+    backgroundColor: colors.cream,
+    borderTopLeftRadius: radii.section,
+    borderTopRightRadius: radii.section,
+    paddingHorizontal: spacing.screen,
+    paddingTop: spacing.lg,
+    // Keeps the comfort button above the floating tab bar.
+    paddingBottom: spacing.tabBarClearance,
+    gap: spacing.sm,
+  },
+  offlineNote: { marginBottom: spacing.xs },
+});

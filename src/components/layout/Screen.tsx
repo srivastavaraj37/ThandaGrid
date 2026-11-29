@@ -1,0 +1,41 @@
+import type { ReactNode } from 'react';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { colors, spacing } from '@/theme';
+
+interface Props {
+  children: ReactNode;
+  scroll?: boolean;
+  /** Full-screen routes pushed above the tabs do not need bottom clearance. */
+  tabBar?: boolean;
+}
+
+/** Quiet cream canvas for secondary screens, with room for the floating tabs. */
+export function Screen({ children, scroll = false, tabBar = true }: Props) {
+  const content = <View style={[styles.content, !tabBar && styles.noTabBar]}>{children}</View>;
+
+  return (
+    <SafeAreaView style={styles.root} edges={['top']}>
+      {scroll ? (
+        <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+          {content}
+        </ScrollView>
+      ) : (
+        content
+      )}
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: colors.cream },
+  scroll: { flex: 1 },
+  scrollContent: { flexGrow: 1 },
+  content: {
+    flex: 1,
+    paddingHorizontal: spacing.screen,
+    paddingTop: spacing.lg,
+    paddingBottom: spacing.tabBarClearance,
+  },
+  noTabBar: { paddingBottom: spacing.lg },
+});

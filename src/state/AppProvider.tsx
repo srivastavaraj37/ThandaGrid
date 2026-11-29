@@ -1,0 +1,591 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { config, firebaseConfigured } from '@/lib/config';
+import type {
+  ActiveGridHelp,
+  AppSettings,
+  ConnectionState,
+  DailyStat,
+  DayPlan,
+  Device,
+  FanSpeed,
+  GridEvent,
+  PuckCommand,
+  Telemetry,
+} from '@/lib/types';
+import {
+  createMockGridRequest,
+  GRID_REQUEST_MESSAGE,
+  INITIAL_TELEMETRY,
+  MOCK_DAILY_STATS,
+  MOCK_DAY_PLAN,
+  MOCK_DEVICE,
+  MOCK_DEVICES,
+  MOCK_GRID_EVENTS,
+  MOCK_TELEMETRY_BY_DEVICE,
+} from '@/data/mock';
+import { createPuckTransport, type PuckTransport } from '@/services/puckTransport';
+import { setMockBleMode } from '@/services/puckSetup';
+import { STORAGE_KEYS, readJson, writeJson } from '@/services/storage';
+import {
+  deleteDevice,
+  fetchDailyStats,
+  fetchDevices,
+  fetchGridEvents,
+  fetchUserDoc,
+  saveDevice,
+  saveGridEvent,
+  saveUserDoc,
+  signOutFirebase,
+  watchAuth,
+} from '@/services/firebase';
+import {
+  cancelScheduledNotification,
+  listenForGridRequests,
+  notifyGridRequest,
+  registerForPushNotifications,
+  scheduleOverrideEndNotification,
+} from '@/services/notifications';
+import { formatClock } from '@/lib/format';
+
+const DEFAULT_SETTINGS: AppSettings = {
+  language: 'english',
+  unit: 'celsius',
+  notifications: true,
+  comfortLimit: 28.5,
+  mockMode: config.useMock,
+};
+
+interface Flags {
+  welcomeDone: boolean;
+  setupDone: boolean;
+}
+
+interface AppContextValue {
+  isReady: boolean;
+  isAuthenticated: boolean;
+  device: Device;
+  devices: Device[];
+  telemetry: Telemetry;
+  telemetryByDevice: Record<string, Telemetry>;
+  connection: ConnectionState;
+  connectionError: string | null;
+  settings: AppSettings;
+  plan: DayPlan;
+  flags: Flags;
+  dailyStats: DailyStat[];
+  gridEvents: GridEvent[];
+  totalCredits: number;
+  pendingGridEvent: GridEvent | null;
+  activeGridHelp: ActiveGridHelp | null;
+  signIn: () => void;
+  signOut: () => void;
+  selectDevice: (id: string) => void;
+  renameDevice: (id: string, room: string) => void;
+  removeDevice: (id: string) => void;
+  setPower: (on: boolean) => void;
+  setSetTemp: (celsius: number) => void;
+  setFan: (fan: FanSpeed) => void;
+  boostComfort: () => void;
+  endBoost: () => void;
+  triggerGridRequest: () => void;
+  respondToGrid: (id: string, accept: boolean) => void;
+  completeActiveGridHelp: () => void;
+  completeWelcome: () => void;
+  completeSetup: () => void;
+  updateSettings: (patch: Partial<AppSettings>) => void;
+  updatePlan: (patch: Partial<DayPlan>) => void;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+export function AppProvider({ children }: { children: ReactNode }) {
+  const [isReady, setReady] = useState(false);
+  const [authReady, setAuthReady] = useState(config.useMock || !firebaseConfigured);
+  const [devices, setDevices] = useState<Device[]>(MOCK_DEVICES);
+  const [activeDeviceId, setActiveDeviceId] = useState<string>(MOCK_DEVICES[0].id);
+  const [telemetryByDevice, setTelemetryByDevice] =
+    useState<Record<string, Telemetry>>(MOCK_TELEMETRY_BY_DEVICE);
+  const [connection, setConnection] = useState<ConnectionState>('connecting');
+  const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [plan, setPlan] = useState<DayPlan>(MOCK_DAY_PLAN);
+  const [flags, setFlags] = useState<Flags>({ welcomeDone: false, setupDone: false });
+  // A first-time user always starts at Welcome. In mock mode the demo session
+  // is remembered after they sign in; live sessions come from Firebase Auth.
+  const [session, setSession] = useState(false);
+  const [userId, setUserId] = useState<string | null>(null);
+  const [dailyStats, setDailyStats] = useState<DailyStat[]>(MOCK_DAILY_STATS);
+  const [gridEvents, setGridEvents] = useState<GridEvent[]>(MOCK_GRID_EVENTS);
+  const [pendingGridEvent, setPendingGridEvent] = useState<GridEvent | null>(null);
+  const [activeGridHelp, setActiveGridHelp] = useState<ActiveGridHelp | null>(null);
+  const transportRef = useRef<PuckTransport | null>(null);
+  const overrideNotifIdRef = useRef<string | null>(null);
+  const connectionRef = useRef<ConnectionState>(connection);
+
+  useEffect(() => {
+    connectionRef.current = connection;
+  }, [connection]);
+
+  useEffect(() => {
+    setMockBleMode(settings.mockMode);
+  }, [settings.mockMode]);
+
+  const device = useMemo(
+    () => devices.find((d) => d.id === activeDeviceId) ?? devices[0] ?? MOCK_DEVICE,
+    [devices, activeDeviceId],
+  );
+
+  const telemetry = telemetryByDevice[device.id] ?? INITIAL_TELEMETRY;
+  const telemetryRef = useRef(telemetry);
+
+  useEffect(() => {
+    telemetryRef.current = telemetry;
+  }, [telemetry]);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const [
+        cachedTelemetry,
+        cachedSettings,
+        cachedPlan,
+        cachedFlags,
+        cachedDevices,
+        cachedActiveId,
+        cachedGridEvents,
+        cachedActiveGridHelp,
+        cachedSession,
+      ] = await Promise.all([
+        readJson<Telemetry>(STORAGE_KEYS.telemetry, INITIAL_TELEMETRY),
+        readJson<AppSettings>(STORAGE_KEYS.settings, DEFAULT_SETTINGS),
+        readJson<DayPlan>(STORAGE_KEYS.plan, MOCK_DAY_PLAN),
+        readJson<Flags>(STORAGE_KEYS.flags, { welcomeDone: false, setupDone: false }),
+        readJson<Device[]>(STORAGE_KEYS.devices, MOCK_DEVICES),
+        readJson<string>(STORAGE_KEYS.activeDeviceId, MOCK_DEVICES[0].id),
+        readJson<GridEvent[]>(STORAGE_KEYS.gridEvents, MOCK_GRID_EVENTS),
+        readJson<ActiveGridHelp | null>(STORAGE_KEYS.activeGridHelp, null),
+        readJson<boolean>(STORAGE_KEYS.session, false),
+      ]);
+      if (!alive) return;
+      const validDevices = cachedDevices.length > 0 ? cachedDevices : MOCK_DEVICES;
+      const resolvedId = validDevices.some((d) => d.id === cachedActiveId)
+        ? cachedActiveId
+        : validDevices[0].id;
+      setDevices(validDevices);
+      setActiveDeviceId(resolvedId);
+      setTelemetryByDevice((prev) => ({
+        ...prev,
+        [resolvedId]: cachedTelemetry,
+      }));
+      setSettings({
+        ...cachedSettings,
+        // When live mode is configured via env, start in live MQTT/BLE mode rather than stale cached mock mode.
+        mockMode: config.useMock ? cachedSettings.mockMode : false,
+      });
+      setPlan(cachedPlan);
+      setFlags(cachedFlags);
+      setGridEvents(cachedGridEvents);
+      setActiveGridHelp(cachedActiveGridHelp);
+      if (config.useMock) setSession(cachedSession === true);
+      setReady(true);
+    })();
+    const stopAuth = watchAuth((user) => {
+      setUserId(user?.uid ?? null);
+      if (!config.useMock) setSession(Boolean(user));
+      setAuthReady(true);
+    });
+    return () => {
+      alive = false;
+      stopAuth();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isReady || !userId || !firebaseConfigured || settings.mockMode) return;
+    let alive = true;
+    (async () => {
+      try {
+        const [remoteUser, remoteDevices, remoteStats, remoteEvents] = await Promise.all([
+          fetchUserDoc(userId),
+          fetchDevices(userId),
+          fetchDailyStats(userId),
+          fetchGridEvents(userId),
+        ]);
+        if (!alive) return;
+        if (remoteUser?.settings) {
+          setSettings((prev) => {
+            const next = { ...prev, ...remoteUser.settings, mockMode: prev.mockMode };
+            void writeJson(STORAGE_KEYS.settings, next);
+            return next;
+          });
+        }
+        if (remoteUser?.plan) {
+          setPlan((prev) => {
+            const next = { ...prev, ...remoteUser.plan };
+            void writeJson(STORAGE_KEYS.plan, next);
+            return next;
+          });
+        }
+        if (remoteDevices.length > 0) {
+          setDevices(remoteDevices);
+          void writeJson(STORAGE_KEYS.devices, remoteDevices);
+          setActiveDeviceId((prev) =>
+            remoteDevices.some((d) => d.id === prev) ? prev : remoteDevices[0].id,
+          );
+        }
+        if (remoteStats.length > 0) {
+          setDailyStats(remoteStats);
+        }
+        if (remoteEvents.length > 0) {
+          setGridEvents(remoteEvents);
+          void writeJson(STORAGE_KEYS.gridEvents, remoteEvents);
+        }
+      } catch {
+        // Offline or Firestore rules restricted; cached AsyncStorage data stays active.
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [isReady, userId, settings.mockMode]);
+
+  useEffect(() => {
+    if (!isReady) return;
+    const targetId = device.id;
+    const initial = telemetryByDevice[targetId] ?? INITIAL_TELEMETRY;
+    const transport = createPuckTransport(settings.mockMode);
+    transportRef.current = transport;
+    transport.start(
+      targetId,
+      {
+        onTelemetry: (next) => {
+          telemetryRef.current = next;
+          setTelemetryByDevice((prev) => ({ ...prev, [targetId]: next }));
+          void writeJson(STORAGE_KEYS.telemetry, next);
+        },
+        onConnection: (state, err) => {
+          setConnection(state);
+          if (state === 'online') {
+            setConnectionError(null);
+          } else if (err !== undefined) {
+            setConnectionError(err);
+          }
+        },
+      },
+      { initialTelemetry: initial, online: device.online },
+    );
+    return () => {
+      transport.stop();
+      transportRef.current = null;
+    };
+    // Restart transport only when ready state, active device, or mockMode changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isReady, device.id, device.online, settings.mockMode]);
+
+  const send = useCallback(
+    (patch: Partial<PuckCommand>) => {
+      // Never send commands or mutate state as if accepted while the puck is offline in live mode.
+      if (!settings.mockMode && connectionRef.current !== 'online') return;
+      const current = telemetryRef.current;
+      const command: PuckCommand = {
+        power: patch.power ?? current.acOn,
+        setTemp: patch.setTemp ?? current.setTemp,
+        fan: patch.fan ?? current.fan,
+        mode: patch.mode ?? current.mode,
+        // `null` means "end the override", so it must not be treated as a missing patch value.
+        override: patch.override === undefined ? current.overrideUntil : patch.override,
+      };
+      const optimistic: Telemetry = {
+        ...current,
+        acOn: command.power,
+        setTemp: command.setTemp,
+        fan: command.fan,
+        mode: command.mode,
+        overrideUntil: command.override,
+        ts: Date.now(),
+      };
+      telemetryRef.current = optimistic;
+      setTelemetryByDevice((prev) => ({ ...prev, [device.id]: optimistic }));
+      void writeJson(STORAGE_KEYS.telemetry, optimistic);
+      void transportRef.current?.send(device.id, command);
+    },
+    [device.id, settings.mockMode],
+  );
+
+  const selectDevice = useCallback((id: string) => {
+    setActiveDeviceId(id);
+    void writeJson(STORAGE_KEYS.activeDeviceId, id);
+  }, []);
+
+  const renameDevice = useCallback(
+    (id: string, room: string) => {
+      const trimmed = room.trim();
+      if (!trimmed) return;
+      // Setup can finish with a freshly scanned puck, not just a seeded demo device.
+      const exists = devices.some((d) => d.id === id);
+      const next = exists
+        ? devices.map((d) => (d.id === id ? { ...d, room: trimmed } : d))
+        : [
+            {
+              id,
+              name: 'ThandaPuck',
+              room: trimmed,
+              online: true,
+              firmwareVersion: '1.0.0',
+            },
+            ...devices,
+          ];
+      setDevices(next);
+      void writeJson(STORAGE_KEYS.devices, next);
+      const saved = next.find((d) => d.id === id);
+      if (saved && userId && firebaseConfigured && !settings.mockMode) {
+        void saveDevice(userId, saved).catch(() => undefined);
+      }
+      if (!exists) {
+        setActiveDeviceId(id);
+        void writeJson(STORAGE_KEYS.activeDeviceId, id);
+      }
+    },
+    [devices, userId, settings.mockMode],
+  );
+
+  const removeDevice = useCallback(
+    (id: string) => {
+      setDevices((prev) => {
+        if (prev.length <= 1) return prev;
+        const next = prev.filter((d) => d.id !== id);
+        void writeJson(STORAGE_KEYS.devices, next);
+        if (userId && firebaseConfigured && !settings.mockMode) {
+          void deleteDevice(userId, id).catch(() => undefined);
+        }
+        if (activeDeviceId === id && next[0]) {
+          setActiveDeviceId(next[0].id);
+          void writeJson(STORAGE_KEYS.activeDeviceId, next[0].id);
+        }
+        return next;
+      });
+    },
+    [activeDeviceId, userId, settings.mockMode],
+  );
+
+  const completeActiveGridHelp = useCallback(() => {
+    setActiveGridHelp((current) => {
+      if (!current) return null;
+      const durationMinutes = Math.max(
+        1,
+        Math.round((Math.min(Date.now(), current.endsAt) - current.startedAt) / 60_000),
+      );
+      const completed: GridEvent = {
+        id: current.eventId,
+        title: 'Grid help',
+        message: GRID_REQUEST_MESSAGE,
+        createdAt: current.startedAt,
+        status: 'accepted',
+        credits: current.credits,
+        durationMinutes,
+      };
+      setGridEvents((prev) => {
+        const next = [completed, ...prev.filter((e) => e.id !== completed.id)];
+        void writeJson(STORAGE_KEYS.gridEvents, next);
+        return next;
+      });
+      if (userId && firebaseConfigured && !settings.mockMode) {
+        void saveGridEvent(userId, completed).catch(() => undefined);
+      }
+      void writeJson(STORAGE_KEYS.activeGridHelp, null);
+      return null;
+    });
+  }, [userId, settings.mockMode]);
+
+  useEffect(() => {
+    if (!activeGridHelp) return;
+    const remaining = Math.max(0, activeGridHelp.endsAt - Date.now());
+    const timer = setTimeout(completeActiveGridHelp, remaining);
+    return () => clearTimeout(timer);
+  }, [activeGridHelp, completeActiveGridHelp]);
+
+  const triggerGridRequest = useCallback(() => {
+    const event = createMockGridRequest();
+    setPendingGridEvent(event);
+    if (settings.notifications) {
+      void notifyGridRequest(event);
+    }
+  }, [settings.notifications]);
+
+  const totalCredits = useMemo(
+    () =>
+      gridEvents
+        .filter((event) => event.status === 'accepted')
+        .reduce((sum, event) => sum + event.credits, 0),
+    [gridEvents],
+  );
+
+  const value = useMemo<AppContextValue>(
+    () => ({
+      isReady: isReady && authReady,
+      isAuthenticated: session,
+      device,
+      devices,
+      telemetry,
+      telemetryByDevice,
+      connection,
+      connectionError,
+      settings,
+      plan,
+      flags,
+      dailyStats,
+      gridEvents,
+      totalCredits,
+      pendingGridEvent,
+      activeGridHelp,
+      signIn: () => {
+        setSession(true);
+        if (settings.mockMode || config.useMock) void writeJson(STORAGE_KEYS.session, true);
+      },
+      signOut: () => {
+        setSession(false);
+        void writeJson(STORAGE_KEYS.session, false);
+        void signOutFirebase().catch(() => undefined);
+      },
+      selectDevice,
+      renameDevice,
+      removeDevice,
+      setPower: (on) => send({ power: on }),
+      setSetTemp: (celsius) => send({ setTemp: Math.min(30, Math.max(18, Math.round(celsius))) }),
+      setFan: (fan) => send({ fan }),
+      boostComfort: () => {
+        const until = Date.now() + 2 * 60 * 60 * 1000;
+        send({
+          power: true,
+          setTemp: Math.min(27, Math.max(24, telemetry.setTemp - 1)),
+          override: until,
+        });
+        void cancelScheduledNotification(overrideNotifIdRef.current);
+        overrideNotifIdRef.current = null;
+        if (settings.notifications) {
+          void scheduleOverrideEndNotification(until).then((id) => {
+            overrideNotifIdRef.current = id;
+          });
+        }
+      },
+      endBoost: () => {
+        send({ override: null, setTemp: 28, fan: 'low' });
+        void cancelScheduledNotification(overrideNotifIdRef.current);
+        overrideNotifIdRef.current = null;
+      },
+      triggerGridRequest,
+      respondToGrid: (id, accept) => {
+        const event = pendingGridEvent;
+        setPendingGridEvent(null);
+        if (accept) {
+          // The grid only raises fan speed; the temperature set point never changes.
+          send({ fan: 'high' });
+          const end = new Date();
+          end.setHours(Math.floor(plan.peakEnd / 60), plan.peakEnd % 60, 0, 0);
+          if (end.getTime() <= Date.now()) {
+            end.setDate(end.getDate() + 1);
+          }
+          const nextActive: ActiveGridHelp = {
+            eventId: event?.id ?? id,
+            startedAt: Date.now(),
+            endsAt: end.getTime(),
+            untilLabel: formatClock(plan.peakEnd),
+            credits: event?.credits ?? 12,
+          };
+          setActiveGridHelp(nextActive);
+          void writeJson(STORAGE_KEYS.activeGridHelp, nextActive);
+        }
+      },
+      completeActiveGridHelp,
+      completeWelcome: () => {
+        setFlags((f) => {
+          const next = { ...f, welcomeDone: true };
+          void writeJson(STORAGE_KEYS.flags, next);
+          return next;
+        });
+      },
+      completeSetup: () => {
+        setFlags((f) => {
+          const next = { ...f, setupDone: true };
+          void writeJson(STORAGE_KEYS.flags, next);
+          return next;
+        });
+      },
+      updateSettings: (patch) => {
+        setSettings((s) => {
+          const next = { ...s, ...patch };
+          void writeJson(STORAGE_KEYS.settings, next);
+          if (userId && firebaseConfigured && !next.mockMode) {
+            void saveUserDoc(userId, { settings: next }).catch(() => undefined);
+          }
+          return next;
+        });
+      },
+      updatePlan: (patch) => {
+        setPlan((p) => {
+          const next = { ...p, ...patch };
+          void writeJson(STORAGE_KEYS.plan, next);
+          if (userId && firebaseConfigured && !settings.mockMode) {
+            void saveUserDoc(userId, { plan: next }).catch(() => undefined);
+          }
+          return next;
+        });
+      },
+    }),
+    [
+      isReady,
+      authReady,
+      session,
+      userId,
+      device,
+      devices,
+      telemetry,
+      telemetryByDevice,
+      connection,
+      connectionError,
+      settings,
+      plan,
+      flags,
+      dailyStats,
+      gridEvents,
+      totalCredits,
+      pendingGridEvent,
+      activeGridHelp,
+      selectDevice,
+      renameDevice,
+      removeDevice,
+      send,
+      triggerGridRequest,
+      completeActiveGridHelp,
+    ],
+  );
+
+  useEffect(
+    () =>
+      listenForGridRequests((event) =>
+        setPendingGridEvent((prev) => (prev?.id === event.id ? prev : event)),
+      ),
+    [],
+  );
+
+  useEffect(() => {
+    if (settings.notifications) void registerForPushNotifications();
+  }, [settings.notifications]);
+
+  // Grid requests arrive as notifications; this also lets the demo screen raise one directly.
+  useEffect(() => {
+    if (__DEV__ && config.useMock) {
+      (globalThis as { showGridRequest?: (event: GridEvent) => void }).showGridRequest = (event) =>
+        setPendingGridEvent(event);
+    }
+  }, []);
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+}
+
+export function useApp(): AppContextValue {
+  const value = useContext(AppContext);
+  if (!value) throw new Error('useApp must be used inside <AppProvider>');
+  return value;
+}
