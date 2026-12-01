@@ -1,5 +1,5 @@
 // Phones register their push token here, with their role (family or DISCOM) and feeder.
-// Two kinds: Expo tokens from the family app (ThandaGrid_main/mobile) and FCM tokens from the DISCOM app (Capacitor).
+// Two kinds: Expo tokens from the family app (family-app) and FCM tokens from the DISCOM app (Capacitor).
 
 import { isExpoToken } from "@/lib/server/expoPush";
 import { json, preflight, rateLimited } from "@/lib/server/http";

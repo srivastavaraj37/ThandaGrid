@@ -1,0 +1,5 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "npm ci && npm ci --prefix ../family-app",
+  "buildCommand": "node scripts/build-family.mjs --live && next build"
+}

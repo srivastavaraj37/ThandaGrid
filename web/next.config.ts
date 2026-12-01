@@ -13,7 +13,7 @@ const nextConfig: NextConfig = {
       }
     : {}),
   poweredByHeader: false,
-  // The family app (built from ThandaGrid_main/mobile into public/family) is a single-page app:
+  // The family app (built from family-app into public/family) is a single-page app:
   // any /family/... path that is not a file loads its index.html.
   async rewrites() {
     return {

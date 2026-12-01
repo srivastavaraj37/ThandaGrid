@@ -8,7 +8,7 @@ Three local files hold the values. They are git-ignored and already created for 
 | File | Used by |
 |---|---|
 | `web/.env.local` | the website (and Vercel, step 5) |
-| `ThandaGrid_main/mobile/.env.local` | the family app |
+| `family-app/.env.local` | the family app |
 | `firmware/ThandaPuck/secrets.h` | the ThandaPuck |
 
 `TELEMETRY_SECRET` (website) and `API_SECRET` (firmware) are already filled with the same random value. Keep them
@@ -74,9 +74,13 @@ npm run dev            # http://localhost:3000, try /home -> Saathi, /discom, /d
 
 ## 5. Vercel (the website, the API, and the family app at /home)
 
-1. Push this repository to your GitHub (a new repo; `ThandaGrid_main/` stays in its own repo).
+1. The repository is on GitHub: https://github.com/srivastavaraj37/ThandaGrid (web, family app, firmware,
+   simulation and hardware in one place).
 2. vercel.com -> Add New -> Project -> import the repo -> **Root Directory: `web`** -> Framework: Next.js.
-3. Settings -> Environment Variables: add every line of `web/.env.local` (Production and Preview).
+3. Settings -> Environment Variables: add every line of `web/.env.local` (Production and Preview), plus the family
+   app's `EXPO_PUBLIC_USE_MOCK=false`, `EXPO_PUBLIC_MQTT_URL`, `EXPO_PUBLIC_MQTT_USERNAME`, `EXPO_PUBLIC_MQTT_PASSWORD`
+   (leave `EXPO_PUBLIC_API_BASE` out). `web/vercel.json` rebuilds the family app at /home with these at deploy time,
+   so its password is never committed. Keep "Include files outside the root directory" on (Settings -> Build).
 4. Deploy. Then open `https://<your-site>.vercel.app/api/health?db=1`: every service should say
    `"configured": true` and every table `true`.
 5. Copy the site URL; you need it below.
@@ -93,13 +97,14 @@ npm run dev            # http://localhost:3000, try /home -> Saathi, /discom, /d
 The family app can also set up Wi-Fi over Bluetooth (QR -> Bluetooth -> Wi-Fi) once the puck is flashed; then
 `WIFI_SSID` in `secrets.h` is only the fallback.
 
-## 7. The family app (ThandaGrid_main/mobile)
+## 7. The family app (family-app)
 
 1. `mobile/.env.local`: `EXPO_PUBLIC_USE_MOCK=false` and `EXPO_PUBLIC_API_BASE=https://<your-site>.vercel.app`.
-2. Website copy: `cd web && node scripts/build-family.mjs`, then commit `web/public/family` and redeploy.
+2. Website copy: Vercel rebuilds it live on every deploy. `node scripts/build-family.mjs` (no flag) makes the safe
+   Demo-puck copy that is committed; never commit a `--live` build.
 3. Android APK (built in Expo's cloud, because this PC has no Android NDK):
    ```
-   cd ThandaGrid_main/mobile
+   cd family-app
    npx eas-cli@latest login          # free Expo account
    npx eas-cli@latest init           # links the project and adds its id (needed for push notifications)
    npx eas-cli@latest env:create --environment preview --name EXPO_PUBLIC_USE_MOCK --value false

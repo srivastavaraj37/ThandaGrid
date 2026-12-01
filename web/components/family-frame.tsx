@@ -4,7 +4,7 @@ import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
-/** The family app is built from ThandaGrid_main/mobile and served at /family. */
+/** The family app is built from family-app and served at /family. */
 const APP_URL = "/family/";
 
 /**

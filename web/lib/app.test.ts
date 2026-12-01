@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { topics as appTopics } from "../../ThandaGrid_main/mobile/src/lib/thandaContract";
+import { topics as appTopics } from "../../family-app/src/lib/thandaContract";
 import { topics } from "./contract";
 import { unknownNumbers } from "./server/gemini";
 import { isFresh } from "./use-device";
 import { FEEDERS, forecastFeeder } from "./sim/fleet";
 import { runCity } from "./sim/room";
 
-describe("family app (ThandaGrid_main/mobile) shares the tested logic", () => {
+describe("family app (family-app) shares the tested logic", () => {
   const read = (p: string) => readFileSync(resolve(__dirname, p), "utf8").replace(/\r/g, "");
   // the copies start with one or two comment lines saying where they come from
   const body = (src: string) =>
@@ -17,10 +17,10 @@ describe("family app (ThandaGrid_main/mobile) shares the tested logic", () => {
       .filter((l) => !l.startsWith("// Copied from") && !l.startsWith("// Keep it identical"))
       .join("\n");
   it("comfort rules are an exact copy of lib/tg-logic.ts", () => {
-    expect(body(read("../../ThandaGrid_main/mobile/src/lib/tg-logic.ts"))).toBe(read("tg-logic.ts"));
+    expect(body(read("../../family-app/src/lib/tg-logic.ts"))).toBe(read("tg-logic.ts"));
   });
   it("room model is an exact copy of lib/sim/room.ts", () => {
-    expect(body(read("../../ThandaGrid_main/mobile/src/lib/sim/room.ts"))).toBe(read("sim/room.ts"));
+    expect(body(read("../../family-app/src/lib/sim/room.ts"))).toBe(read("sim/room.ts"));
   });
   it("uses the same MQTT topics as the website and firmware", () => {
     for (const k of ["telemetry", "event", "status", "cmd"] as const) {

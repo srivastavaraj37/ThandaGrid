@@ -7,13 +7,13 @@ the fan on; the family can override at any time.
 Built with Expo SDK 58, Expo Router, TypeScript, Reanimated, react-native-svg,
 Firebase (Auth + Firestore), MQTT over WebSockets and react-native-ble-plx.
 
-> The app lives in `mobile/` so the empty native Android Studio project at the
-> workspace root is left untouched.
+> This app lives in `family-app/` of the ThandaGrid repository, next to the website (`web/`), firmware,
+> simulation and hardware.
 
 ## Run it
 
 ```bash
-cd mobile
+cd family-app
 npm install
 npm run start
 ```
@@ -50,7 +50,7 @@ $env:Path += ';C:\Program Files\Android\Android Studio\jbr\bin;C:\Users\gunut\Ap
 npx expo run:android
 ```
 
-This generates `mobile/android`, builds a development build, installs it on the
+This generates `family-app/android`, builds a development build, installs it on the
 connected phone and starts Metro. On later runs, `npm start` + opening the
 ThandaGrid dev client on the phone is enough. Check the connection with
 `adb devices` (USB debugging must be enabled on the phone).
@@ -86,9 +86,9 @@ last known values and **Updated X min ago**, and commands are not sent while off
 
 ### ESP32 + DHT11 firmware
 
-Use the main firmware in `../../firmware/ThandaPuck` (comfort rules, TLS, Bluetooth setup compatible with this
-app). The older sketch in `../esp32/ThandaPuck` speaks a previous contract and has no comfort rules; it is kept only
-for reference. For the old sketch:
+Use the firmware in `../firmware/ThandaPuck` (comfort rules, TLS, Bluetooth setup compatible with this app).
+The first prototype sketch (old contract, no comfort rules) stayed in the original app repository and is not part
+of this repo. The steps below described that old sketch:
 
 1. Install libraries: **DHT sensor library** (Adafruit), **Adafruit Unified Sensor**, **ArduinoJson**, and **PubSubClient**.
 2. Wire the DHT11 to **GPIO 4** (`3.3V`, `GND`, `DATA -> GPIO 4`).

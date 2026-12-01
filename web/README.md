@@ -6,7 +6,7 @@ Capacitor (`android/`) and installable as a PWA.
 | Route | Page |
 |---|---|
 | `/` | Overview |
-| `/home` | Family app from `ThandaGrid_main/mobile` (full screen on a phone, phone frame on a laptop) |
+| `/home` | Family app from `family-app` (full screen on a phone, phone frame on a laptop) |
 | `/family` | The family app's web build (`web/public/family`, rebuilt with `node scripts/build-family.mjs`) |
 | `/discom` | DISCOM dashboard: feeders, ask for help, forecast, AI brief, verified savings |
 | `/device` | The real ThandaPuck: live values, history, event log |
@@ -19,7 +19,7 @@ cp .env.example .env.local     # optional keys, see the comments in the file
 npm run dev                    # http://localhost:3000
 npm test                       # comfort rules vs C++, simulation vs Python, languages, honesty guards
 npm run typecheck && npm run lint
-node scripts/build-family.mjs  # rebuild the family app (ThandaGrid_main/mobile) into public/family
+node scripts/build-family.mjs  # rebuild the family app (family-app) into public/family
 npm run build:app              # static export for the DISCOM Android app, then: cd android && gradlew assembleDebug
 ```
 

@@ -24,5 +24,20 @@ ThandaGrid_ClaudeCode_Prompt.md
 *.mp4
 !reference/ThandaGrid_Explainer.mp4
 
-# the family app has its own repository (github.com/priyansh-24/ThandaGrid); clone it here as ThandaGrid_main
+# old local copy of the family app's separate repository; the app now lives in family-app/
 ThandaGrid_main/
+
+# secrets and signing material: never commit
+keys.txt
+*.jks
+*.keystore
+*.p8
+*.p12
+*.key
+*.pem
+!firmware/ThandaPuck/*.crt
+google-services.json
+GoogleService-Info.plist
+*service-account*.json
+*firebase-adminsdk*.json
+credentials.json

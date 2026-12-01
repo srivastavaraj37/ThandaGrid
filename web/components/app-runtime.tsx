@@ -22,7 +22,7 @@ export function AppRuntime({ role }: { role?: "family" | "discom" }) {
         }
         return;
       }
-      // The Android build of this site is the DISCOM app (the family app is ThandaGrid_main/mobile): open on the dashboard.
+      // The Android build of this site is the DISCOM app (the family app is family-app): open on the dashboard.
       if (window.location.pathname === "/" || window.location.pathname === "/index.html") {
         window.location.replace("/discom/");
         return;

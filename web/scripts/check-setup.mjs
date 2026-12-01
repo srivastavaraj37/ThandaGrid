@@ -16,7 +16,7 @@ function loadEnv(file) {
 }
 
 const web = loadEnv(resolve(".env.local"));
-const app = loadEnv(resolve("..", "ThandaGrid_main", "mobile", ".env.local"));
+const app = loadEnv(resolve("..", "family-app", ".env.local"));
 let failures = 0;
 // New-style Supabase keys (sb_...) go only in the apikey header.
 const sbHeaders = (key) => (key.startsWith("sb_") ? { apikey: key } : { apikey: key, Authorization: `Bearer ${key}` });
@@ -165,7 +165,7 @@ async function aclTest(label, url, username, password) {
 const fw = readFirmwareSecrets();
 await aclTest("website (thandagrid-web)", web.NEXT_PUBLIC_MQTT_URL, web.NEXT_PUBLIC_MQTT_USERNAME, web.NEXT_PUBLIC_MQTT_PASSWORD);
 if (app) await aclTest("family app (thandagrid-family)", app.EXPO_PUBLIC_MQTT_URL, app.EXPO_PUBLIC_MQTT_USERNAME, app.EXPO_PUBLIC_MQTT_PASSWORD);
-else skip("family app: ThandaGrid_main/mobile/.env.local not found (Demo puck until you add it)");
+else skip("family app: family-app/.env.local not found (Demo puck until you add it)");
 if (fw?.host) await aclTest("puck (thandapuck-device)", `mqtts://${fw.host}:${fw.port}`, fw.user, fw.pass);
 else skip("puck: MQTT_HOST in firmware/ThandaPuck/secrets.h not filled in yet");
 
@@ -184,7 +184,7 @@ if (web.FIREBASE_SERVICE_ACCOUNT) {
 } else skip("DISCOM app (FCM): FIREBASE_SERVICE_ACCOUNT not set (optional)");
 
 // 6. Family app on phones
-console.log("Family app (ThandaGrid_main/mobile/.env.local)");
+console.log("Family app (family-app/.env.local)");
 if (!app) skip("not configured: the app runs the Demo puck");
 else {
   if (app.EXPO_PUBLIC_USE_MOCK === "false") ok("live mode");

@@ -35,7 +35,7 @@ third-party data; climate normals, tariff and the field-study figure are sample 
 ## Repository
 
 ```
-ThandaGrid_main/mobile/  Family app (Expo / React Native): Android + iOS, and the web build served at /home
+family-app/   Family app (Expo / React Native): Android + iOS, and the web build served at /home
 web/          Next.js 15 website: DISCOM dashboard, Device, Lab, About data, API routes;
               web/android is the DISCOM Android app (Capacitor)
 firmware/     ESP32 firmware, comfort rules (tg_logic.h), 14 unit tests, Bluetooth setup, Wokwi demo
@@ -62,8 +62,8 @@ docs/         architecture diagram (SVG, PNG, PDF), screenshots
 2. `python roomsim.py && python feeder.py` (four cities, then the 1,000 home feeder)
 3. `python plots.py` for the figures; `python export_fixtures.py` refreshes the fixtures the web tests compare against
 
-**Family app (ThandaGrid_main/mobile)**
-1. `cd ThandaGrid_main/mobile && npm ci`, then copy `.env.example` to `.env.local` (`EXPO_PUBLIC_USE_MOCK=false`,
+**Family app (family-app)**
+1. `cd family-app && npm ci`, then copy `.env.example` to `.env.local` (`EXPO_PUBLIC_USE_MOCK=false`,
    the EMQX `wss://...:8084/mqtt` URL and the `thandagrid-family` credential, `EXPO_PUBLIC_API_BASE` = the deployed site)
 2. `npm start` (Expo Go / dev client), `npm run typecheck`, `npx expo lint`
 3. Android APK in the cloud: `npx eas-cli@latest build -p android --profile preview` (needs a free Expo account).

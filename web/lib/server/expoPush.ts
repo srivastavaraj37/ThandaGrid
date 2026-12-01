@@ -1,4 +1,4 @@
-// Expo push service, for the family app (ThandaGrid_main/mobile, expo-notifications). Free, no server key needed;
+// Expo push service, for the family app (family-app, expo-notifications). Free, no server key needed;
 // set EXPO_ACCESS_TOKEN only if "enhanced push security" is turned on for the Expo project.
 
 export const isExpoToken = (t: string) => /^Expo(nent)?PushToken\[[^\]]+\]$/.test(t);
