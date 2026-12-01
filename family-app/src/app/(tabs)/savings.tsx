@@ -110,7 +110,7 @@ export default function SavingsScreen() {
       </View>
 
       <T variant="caption" tone="faint" style={styles.note}>
-        {t('savings.modelNote')}
+        {t('savings.modelNote')} {t('savings.co2Source')}
       </T>
     </Screen>
   );

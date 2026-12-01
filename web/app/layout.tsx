@@ -7,7 +7,7 @@ const inter = Inter({ variable: "--font-inter", subsets: ["latin"], display: "sw
 
 export const metadata: Metadata = {
   title: { default: "ThandaGrid", template: "%s · ThandaGrid" },
-  description: "Cool rooms, calm grid. ThandaGrid cuts the evening AC peak in homes that already own an AC.",
+  description: "ThandaGrid cuts the evening AC peak without making the room hot, using the ACs homes already own.",
   manifest: "/manifest.webmanifest",
   applicationName: "ThandaGrid",
   appleWebApp: { capable: true, title: "ThandaGrid", statusBarStyle: "default" },

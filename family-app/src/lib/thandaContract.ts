@@ -88,5 +88,6 @@ export function fromPuckTelemetry(raw: PuckTelemetry, previousOverrideUntil: num
     firmware: raw.fw,
     demo: raw.demo,
     minute: raw.minute,
+    live: true,
   };
 }

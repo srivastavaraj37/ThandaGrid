@@ -20,7 +20,8 @@ export const config = {
   },
   /** Base URL for API routes. Empty on the website (same origin); the Android app sets the deployed URL. */
   apiBase: real(process.env.NEXT_PUBLIC_API_BASE),
-  demoVideo: process.env.NEXT_PUBLIC_DEMO_VIDEO_URL || "https://youtu.be/_PvnuCjrQC8",
+  /** The demo video (set when it is published). Empty hides the link. */
+  demoVideo: real(process.env.NEXT_PUBLIC_DEMO_VIDEO_URL),
   repoUrl: process.env.NEXT_PUBLIC_REPO_URL || "",
 } as const;
 

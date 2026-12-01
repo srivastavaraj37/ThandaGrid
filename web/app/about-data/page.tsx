@@ -63,7 +63,7 @@ const SOURCES: { name: string; kind: Kind; what: string; where: string }[] = [
   {
     name: "Tariff, rewards and emission factors",
     kind: "sample",
-    what: "Rs 7 per kWh (typical slab for an AC home). Reward rate Rs 5 per kWh saved in the peak (placeholder; the DISCOM sets it). 0.71 kg CO2 and 3.0 litres of power plant water per kWh (from the figures in our deck).",
+    what: "Rs 7 per kWh (typical slab for an AC home). Reward rate Rs 5 per kWh saved in the peak (placeholder; the DISCOM sets it). 0.71 kg CO2 per kWh (grid average, CEA CO2 Baseline Database, Central Electricity Authority) and 3.0 litres of power plant water per kWh (from the figures in our deck).",
     where: "Rupee savings, reward column, Summer Wrapped card",
   },
 ];

@@ -5,7 +5,7 @@
  */
 import { DAYS, MONTHS, runCity, TARIFF } from './sim/room';
 
-/** Indian grid average, kg of CO2 per kWh (same factor as the website). */
+/** Indian grid average emission factor, kg CO2 per kWh: CEA CO2 Baseline Database (Central Electricity Authority). */
 export const CO2_KG_PER_KWH = 0.71;
 
 export interface SavingsEstimate {

@@ -127,9 +127,6 @@ export const MOCK_DAY_PLAN: DayPlan = {
   precoolAt: 17 * 60 + 30,
 };
 
-/** Indian grid average, kg of CO2 per kWh. */
-export const CO2_PER_KWH = 0.71;
-
 /** A higher comfort limit means fewer hours spent above it. */
 export function hoursAboveComfortLimit(comfortLimit: number): number {
   return Math.max(0, Math.round((30 - comfortLimit) * 16));

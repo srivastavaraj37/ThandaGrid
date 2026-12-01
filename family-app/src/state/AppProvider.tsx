@@ -188,12 +188,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setFlags(cachedFlags);
       setGridEvents(cachedGridEvents);
       setActiveGridHelp(cachedActiveGridHelp);
-      if (config.useMock) setSession(cachedSession === true);
+      // Without Firebase (demo, or live mode before Firebase is set up) the local sign-in is remembered.
+      if (config.useMock || !firebaseConfigured) setSession(cachedSession === true);
       setReady(true);
     })();
     const stopAuth = watchAuth((user) => {
       setUserId(user?.uid ?? null);
-      if (!config.useMock) setSession(Boolean(user));
+      if (!config.useMock && firebaseConfigured) setSession(Boolean(user));
       setAuthReady(true);
     });
     return () => {
@@ -452,7 +453,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       activeGridHelp,
       signIn: () => {
         setSession(true);
-        if (settings.mockMode || config.useMock) void writeJson(STORAGE_KEYS.session, true);
+        if (settings.mockMode || config.useMock || !firebaseConfigured) void writeJson(STORAGE_KEYS.session, true);
       },
       signOut: () => {
         setSession(false);

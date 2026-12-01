@@ -40,7 +40,7 @@ export default function Overview() {
       <main className="mx-auto flex max-w-5xl flex-col gap-10 px-5 pt-8 pb-16">
         <section className="flex flex-col gap-5">
           <h1 className="m-0 text-5xl font-extrabold tracking-tight text-brand md:text-7xl">ThandaGrid</h1>
-          <p className="m-0 text-2xl font-semibold md:text-3xl">Cool rooms, calm grid.</p>
+          <p className="m-0 text-2xl font-semibold md:text-3xl">Cuts the evening AC peak without making the room hot.</p>
           <p className="m-0 max-w-2xl text-lg leading-relaxed text-ink-soft">
             India&apos;s power peak now comes around 8 PM, after solar drops, and air conditioners are 60 to 70 GW of it. Most ACs run at
             20 to 24 °C with the fan off. ThandaGrid runs the ACs people already own at 27 to 28 °C with the fan on, which feels
@@ -92,14 +92,16 @@ export default function Overview() {
                 <ArrowRight size={20} className="text-ink-soft" aria-hidden />
               </Link>
             ))}
-            <a href={config.demoVideo} target="_blank" rel="noreferrer" className="flex min-h-20 items-center gap-4 rounded-[22px] bg-surface px-5 py-4 text-ink no-underline transition-colors hover:bg-surface-2">
-              <PlayCircle size={24} className="shrink-0 text-brand" aria-hidden />
-              <span className="flex flex-1 flex-col">
-                <span className="text-lg font-extrabold">Demo video</span>
-                <span className="text-sm text-ink-soft">Real puck firmware driving a simulated Delhi bedroom</span>
-              </span>
-              <ArrowRight size={20} className="text-ink-soft" aria-hidden />
-            </a>
+            {config.demoVideo && (
+              <a href={config.demoVideo} target="_blank" rel="noreferrer" className="flex min-h-20 items-center gap-4 rounded-[22px] bg-surface px-5 py-4 text-ink no-underline transition-colors hover:bg-surface-2">
+                <PlayCircle size={24} className="shrink-0 text-brand" aria-hidden />
+                <span className="flex flex-1 flex-col">
+                  <span className="text-lg font-extrabold">Demo video</span>
+                  <span className="text-sm text-ink-soft">The prototype working end to end</span>
+                </span>
+                <ArrowRight size={20} className="text-ink-soft" aria-hidden />
+              </a>
+            )}
             {config.repoUrl && (
               <a href={config.repoUrl} target="_blank" rel="noreferrer" className="flex min-h-20 items-center gap-4 rounded-[22px] bg-surface px-5 py-4 text-ink no-underline transition-colors hover:bg-surface-2">
                 <Code2 size={24} className="shrink-0 text-brand" aria-hidden />
@@ -115,7 +117,7 @@ export default function Overview() {
 
         <footer className="flex flex-col gap-1 border-t border-line pt-6 text-sm text-ink-soft">
           <span>Yuva Yodha Energy Tech Hackathon 2026 by Schneider Electric · Challenge 02: Smart Buildings</span>
-          <span>Team: Saianshi Mohapatra (team leader), Esha Agarwal, Raj Srivastava</span>
+          <span>Team: Saianshi Mohapatra (team leader), Esha Agrawal, Raj Srivastava</span>
         </footer>
       </main>
     </div>

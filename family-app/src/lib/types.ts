@@ -26,6 +26,8 @@ export interface Telemetry {
   minute?: number;
   /** The family's choice while the puck waits to send it (it never sends IR more often than every 5 minutes). */
   pendingSet?: number;
+  /** True only for readings that really came from the puck (never for sample or demo values). */
+  live?: boolean;
 }
 
 /** What the app sends to `thanda/{deviceId}/cmd`. */

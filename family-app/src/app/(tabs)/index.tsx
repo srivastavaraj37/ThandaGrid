@@ -11,6 +11,7 @@ import Animated, {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, radii, spacing } from '@/theme';
 import { useApp } from '@/state/AppProvider';
+import { config } from '@/lib/config';
 import { useTranslation } from '@/i18n';
 import { useNow } from '@/lib/useNow';
 import {
@@ -42,6 +43,7 @@ export default function HomeScreen() {
     setSetTemp,
     boostComfort,
     respondToGrid,
+    updateSettings,
   } = useApp();
   const { t, language } = useTranslation();
   const now = useNow();
@@ -66,6 +68,10 @@ export default function HomeScreen() {
   const boosting = telemetry.overrideUntil !== null && telemetry.overrideUntil > now;
   const stale = connection !== 'online' || now - telemetry.ts > 90_000;
   const displaySetTemp = toDisplayTemp(telemetry.setTemp, settings.unit);
+  // Live mode: only readings that really came from the puck are shown, never sample values.
+  const noLiveReading = !settings.mockMode && !telemetry.live;
+  const offerDemo = !settings.mockMode && (connection !== 'online' || noLiveReading);
+  const readingAt = formatClock(new Date(telemetry.ts).getHours() * 60 + new Date(telemetry.ts).getMinutes());
   const minDisplay = toDisplayTemp(18, settings.unit);
   const maxDisplay = toDisplayTemp(30, settings.unit);
 
@@ -99,14 +105,25 @@ export default function HomeScreen() {
         </View>
 
         <View style={styles.hero}>
-          <TemperatureHero
-            tempC={telemetry.temp}
-            displayTemp={toDisplayTemp(telemetry.temp, settings.unit)}
-            unit={settings.unit}
-            humidity={telemetry.humidity}
-            status={statusLine(telemetry, now, language, settings.unit)}
-            updatedLabel={stale ? formatAgo(telemetry.ts, now, language) : undefined}
-          />
+          {noLiveReading ? (
+            <View style={styles.noReading} accessibilityRole="text">
+              <T variant="title" style={styles.centerText}>
+                {t('home.noReading')}
+              </T>
+              <T variant="body" tone="muted" style={styles.centerText}>
+                {t('home.noReadingHint')}
+              </T>
+            </View>
+          ) : (
+            <TemperatureHero
+              tempC={telemetry.temp}
+              displayTemp={toDisplayTemp(telemetry.temp, settings.unit)}
+              unit={settings.unit}
+              humidity={telemetry.humidity}
+              status={statusLine(telemetry, now, language, settings.unit)}
+              updatedLabel={stale ? `${formatAgo(telemetry.ts, now, language)} · ${readingAt}` : undefined}
+            />
+          )}
           <Link href="/plan" asChild>
             <Pressable accessibilityLabel={t('home.seeTodaysPlan')} hitSlop={12}>
               <T variant="caption" tone="blue" style={styles.planLink}>
@@ -118,6 +135,18 @@ export default function HomeScreen() {
             <T variant="caption" tone="muted" style={styles.demoNote}>
               {t('home.demoNote')}
             </T>
+          ) : null}
+          {settings.mockMode && !config.useMock ? (
+            <Pressable
+              onPress={() => updateSettings({ mockMode: false })}
+              accessibilityRole="button"
+              accessibilityLabel={t('home.backToPuck')}
+              hitSlop={8}
+              style={styles.linkButton}>
+              <T variant="caption" tone="blue">
+                {t('home.backToPuck')}
+              </T>
+            </Pressable>
           ) : null}
           {telemetry.demo && typeof telemetry.minute === 'number' ? (
             <T variant="caption" tone="peach" style={styles.gridHelpNote}>
@@ -132,11 +161,25 @@ export default function HomeScreen() {
         </View>
 
         <View style={styles.surface}>
-          {connection === 'offline' ? (
+          {connection === 'offline' && !settings.mockMode ? (
             <T variant="caption" tone="muted" style={styles.offlineNote}>
               {t('home.offlineNote')}
               {connectionError ? ` (${connectionError})` : ''}
             </T>
+          ) : null}
+          {offerDemo ? (
+            <Pressable
+              onPress={() => updateSettings({ mockMode: true })}
+              accessibilityRole="button"
+              accessibilityLabel={`${t('home.tryDemo')}, ${t('home.demoTag')}`}
+              style={({ pressed }) => [styles.demoButton, pressed && styles.pressed]}>
+              <T variant="button">{t('home.tryDemo')}</T>
+              <View style={styles.demoTag}>
+                <T variant="caption" tone="muted" style={styles.demoTagText}>
+                  {t('home.demoTag').toUpperCase()}
+                </T>
+              </View>
+            </Pressable>
           ) : null}
           <PowerToggle on={telemetry.acOn} onChange={setPower} />
           <TemperatureStepper
@@ -199,4 +242,28 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   offlineNote: { marginBottom: spacing.xs },
+  noReading: { alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.screen },
+  centerText: { textAlign: 'center' },
+  linkButton: { minHeight: 44, justifyContent: 'center', marginTop: spacing.xxs },
+  demoButton: {
+    minHeight: 52,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+    borderColor: colors.ink20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    marginBottom: spacing.xs,
+  },
+  demoTag: {
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: colors.ink40,
+    borderRadius: radii.chip,
+    paddingHorizontal: spacing.xs,
+    paddingVertical: 1,
+  },
+  demoTagText: { letterSpacing: 0.8 },
+  pressed: { opacity: 0.75 },
 });

@@ -1,4 +1,4 @@
-ThandaGrid: cool rooms, calm grid
+ThandaGrid: Cuts the evening AC peak without making the room hot.
 
 India set a new power peak of 270 GW on 21 May 2026, and the peak now comes around 8 PM, after solar has gone down. Air conditioners already take 60 to 70 GW of this peak, and a Berkeley study says this can reach 120 GW by 2030 and 180 GW by 2035, with shortages possible from 2028. New AC rules only help ACs not yet sold. The crores of ACs already on the wall keep running at 20 to 24 °C with the fan off, all starting in the same few evening hours.
 

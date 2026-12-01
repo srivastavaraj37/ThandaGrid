@@ -1,4 +1,6 @@
-# ThandaGrid: cool rooms, calm grid
+# ThandaGrid
+
+Cuts the evening AC peak without making the room hot.
 
 India's power peak (270 GW, 21 May 2026) now comes around 8 PM, after solar drops, and air conditioners are 60 to 70 GW
 of it. Most ACs run at 20 to 24 °C with the fan off. **ThandaGrid** runs the ACs people already own at 27 to 28 °C with
@@ -10,12 +12,12 @@ simulation of a 1,000 home Delhi feeder the evening peak falls from 746 kW to 50
 comfort limit.
 
 Yuva Yodha Energy Tech Hackathon 2026 by Schneider Electric, Challenge 02: Smart Buildings.
-Team: **Saianshi Mohapatra** (team leader), **Esha Agarwal**, **Raj Srivastava**.
+Team: **Saianshi Mohapatra** (team leader), **Esha Agrawal**, **Raj Srivastava**.
 
 ![Architecture](docs/architecture.png)
 
 - Live demo: deployed on Vercel from `web/` (link added after deployment)
-- Demo video: https://youtu.be/_PvnuCjrQC8
+- Demo video: linked on the website overview once published (`NEXT_PUBLIC_DEMO_VIDEO_URL`)
 - Architecture diagram: [PNG](docs/architecture.png) · [PDF](docs/architecture.pdf)
 
 **Going live** (EMQX Cloud, Supabase, Gemini, Vercel, the puck, the family app APK): follow [SETUP.md](SETUP.md), then
