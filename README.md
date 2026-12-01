@@ -98,3 +98,4 @@ docs/         architecture diagram (SVG, PNG, PDF), screenshots
 | 0 hours above the comfort limit | same room model, with ThandaGrid |
 | Transformer 77% → 67%, losses about 30% lower | `simulation/dss_feeder.py` (OpenDSS) |
 | 28 °C + fan vs 24 °C, 44% less power | field study (Gokarakonda et al., Energies 2023); our model gives 23 to 26%, shown in the Lab |
+| DISCOM help request: 28 °C held 6:30 PM to midnight, fan low; Feeder 1 about 23 kW lower at 6:30 PM and 25 to 30 kW lower 11 PM to 1 AM (simulated) | `web/scripts/sim-event-alt.ts`, table in `simulation/README.md` |

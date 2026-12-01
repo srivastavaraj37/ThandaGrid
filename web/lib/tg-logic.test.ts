@@ -36,9 +36,51 @@ describe("comfort rules (mirror of firmware/test_logic.cpp)", () => {
     const o = runTo(new Controller(1), 17 * 60 + 35, 17 * 60 + 45, 31.0, 50);
     expect(o.mode === Mode.PRE_COOL && o.setC === 25).toBe(true);
   });
-  it("DISCOM event: fan goes up, AC never above 28 C", () => {
+  it("DISCOM event: 28 C, fan stays low, AC never above 28 C", () => {
     const o = runTo(new Controller(1), 20 * 60, 20 * 60 + 10, 27.5, 50, true);
-    expect(o.mode === Mode.EVENT && o.setC === 28 && o.fanSpeed === 2).toBe(true);
+    expect(o.mode === Mode.EVENT && o.setC === 28 && o.fanSpeed === 1).toBe(true);
+  });
+  it("DISCOM event 6:45 PM, room 28 C: 28 C wins over pre cool", () => {
+    const o = runTo(new Controller(1), 18 * 60 + 30, 18 * 60 + 45, 28.0, 50, true);
+    expect(o.mode === Mode.EVENT && o.setC === 28).toBe(true);
+  });
+  it("DISCOM event 6:45 PM, room stuck at 31 C: comfort still wins", () => {
+    const o = runTo(new Controller(1), 18 * 60 + 30, 18 * 60 + 45, 31.0, 50, true);
+    expect(o.mode !== Mode.EVENT && o.setC <= 26).toBe(true);
+  });
+  it("DISCOM event before 6:30 PM: normal pre cool", () => {
+    expect(runTo(new Controller(1), 18 * 60, 18 * 60 + 25, 31.0, 50, true).mode).toBe(Mode.PRE_COOL);
+  });
+  it("DISCOM event 11:50 PM: still 28 C (window to midnight)", () => {
+    const o = runTo(new Controller(1), 23 * 60, 23 * 60 + 50, 27.0, 50, true);
+    expect(o.mode === Mode.EVENT && o.setC === 28).toBe(true);
+  });
+  it("DISCOM event: every home back to 27 C by 12:50 AM", () => {
+    const k = new Controller(1);
+    let o = k.step(inp(27, 50, 23 * 60, true));
+    for (let m = 23 * 60 + 1; m < 24 * 60 + 50; m++) o = k.step(inp(27, 50, m % 1440, true));
+    expect(o.mode === Mode.NORMAL && o.setC === 27).toBe(true);
+  });
+  it("DISCOM event ends at midnight plus each home's own spread slot", () => {
+    for (let id = 1; id <= 200; id++) {
+      const k = new Controller(id);
+      let end = -1;
+      for (let m = 23 * 60; m < 24 * 60 + 60; m++) if (k.step(inp(27, 50, m % 1440, true)).mode === Mode.EVENT) end = m;
+      expect(end, `device ${id}`).toBe(24 * 60 + k.spreadSlot() - 1);
+    }
+  });
+  it("DISCOM signal at 2 PM: outside the window, no effect", () => {
+    expect(runTo(new Controller(1), 14 * 60, 14 * 60 + 10, 27.0, 50, true).mode).toBe(Mode.NORMAL);
+  });
+  it("DISCOM event, room stuck at 29 C: comfort guard still wins", () => {
+    const o = runTo(new Controller(1), 21 * 60, 21 * 60 + 15, 29.2, 50, true);
+    expect(o.mode === Mode.COMFORT_GUARD && o.setC === 26).toBe(true);
+  });
+  it("DISCOM event, family presses 23 C: their choice still wins", () => {
+    const k = new Controller(1);
+    runTo(k, 20 * 60, 20 * 60 + 10, 27.5, 50, true);
+    const o = k.step(inp(27.5, 50, 20 * 60 + 10, true, true, 23));
+    expect(o.mode === Mode.USER_HOLD && o.setC === 23).toBe(true);
   });
   it("room stuck at 29 C for 10+ min: comfort wins over grid", () => {
     const o = runTo(new Controller(1), 21 * 60, 21 * 60 + 15, 29.2, 50);

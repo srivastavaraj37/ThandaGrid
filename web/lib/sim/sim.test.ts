@@ -3,6 +3,7 @@ import pyRoom from "../__fixtures__/python_room.json";
 import pyFeeder from "../__fixtures__/python_feeder.json";
 import { CITIES, type CityName, runCity } from "./room";
 import { feederStats, type Homes, makeHomes, roll, runFeeder } from "./feeder";
+import { EVENT_FROM, EVENT_TO, eventDelta, FEEDERS, PEAK_FROM, PEAK_TO } from "./fleet";
 
 // Published numbers (deck slide 10, description.txt), from plots.py: 9 minute mean, 7 to 11 PM.
 const PUBLISHED = { basePeak: 746, tgPeak: 509, cutPct: 31.7 };
@@ -72,4 +73,18 @@ describe("in-browser fleet (seeded TS random homes) stays within 2% of the publi
     const again = makeHomes();
     expect(Array.from(again.scale.slice(0, 5))).toEqual(Array.from(homes.scale.slice(0, 5)));
   });
+});
+
+describe("DISCOM grid help in the fleet simulation (rule: 28 C held 6:30 PM to midnight, fan low)", () => {
+  // Feeder 1, request sent at 6:30 PM and on until 12:45 AM (crosses midnight, as the dashboard sends it).
+  // Values are kW per minute (9 minute mean) compared with the same evening without a request.
+  const delta = eventDelta(FEEDERS[0], EVENT_FROM, EVENT_TO);
+  const range = (from: number, to: number) => Array.from(delta.subarray(from, to));
+  it("lower load from 6:30 to 7 PM (no 25 C pre cool)", () => expect(Math.min(...range(EVENT_FROM, PEAK_FROM))).toBeLessThan(-20));
+  it("no fan medium: 7:20 to 11 PM changes by less than 5 kW", () =>
+    expect(Math.max(...range(PEAK_FROM + 20, PEAK_TO).map(Math.abs))).toBeLessThan(5));
+  it("lower load from 11 PM to 12:30 AM (28 C held to midnight)", () =>
+    expect(Math.min(...range(PEAK_TO, PEAK_TO + 90))).toBeLessThan(-40));
+  it("small catch-up after 12:45 AM stays under 15 kW (spread return, no spike)", () =>
+    expect(Math.max(...range(EVENT_TO, EVENT_TO + 240))).toBeLessThan(15));
 });

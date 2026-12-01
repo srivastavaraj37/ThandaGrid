@@ -72,7 +72,7 @@ export const hi: DeepString<typeof en> = {
     statusPeak: 'पीक बचत: {{until}} तक एसी {{temp}} {{unit}} पर पंखे के साथ।',
     statusNormal: 'एसी {{temp}} {{unit}} पर पंखे के साथ। आरामदायक, और बिजली की बचत।',
     statusPreCool: 'शाम के पीक से पहले कमरे को {{temp}} {{unit}} तक ठंडा कर रहा है।',
-    statusEvent: 'ग्रिड की मदद: पंखा मध्यम, एसी {{temp}} {{unit}} पर ही।',
+    statusEvent: 'ग्रिड की मदद: {{until}} तक एसी {{temp}} {{unit}} पर, पंखा धीमा।',
     statusGuard: 'कमरा ज़्यादा गर्म हुआ, इसलिए एसी {{temp}} {{unit}} पर आया। आराम पहले।',
     statusHold: 'आपकी पसंद {{temp}} {{unit}} चल रही है।',
     statusHoldPending: 'आपकी पसंद: {{temp}} {{unit}}। एसी को यह 5 मिनट के अंदर मिलेगी।',

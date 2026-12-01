@@ -36,7 +36,7 @@ const MODE_WORDS: Record<string, string> = {
   NORMAL: 'normal: 27 °C with the fan on',
   PRE_COOL: 'pre-cool before the evening peak',
   PEAK: 'peak save: 28 °C with the fan on (7 to 11 PM)',
-  EVENT: 'helping the grid: fan on medium, AC stays at 28 °C',
+  EVENT: 'helping the grid: AC held at 28 °C until about midnight, fan on low',
   COMFORT_GUARD: 'comfort guard: the room was too warm, so the AC went down',
   USER_HOLD: "following the family's own choice for 2 hours",
 };

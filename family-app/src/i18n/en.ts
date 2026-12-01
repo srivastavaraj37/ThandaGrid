@@ -66,7 +66,7 @@ export const en = {
     statusPeak: 'Peak save: AC at {{temp}} {{unit}} with the fan on until {{until}}.',
     statusNormal: 'AC at {{temp}} {{unit}} with the fan on. Comfortable, and it saves power.',
     statusPreCool: 'Cooling the room to {{temp}} {{unit}} before the evening peak.',
-    statusEvent: 'Helping the grid: fan on medium, AC stays at {{temp}} {{unit}}.',
+    statusEvent: 'Helping the grid: AC at {{temp}} {{unit}} with the fan on low until {{until}}.',
     statusGuard: 'The room got too warm, so the AC went down to {{temp}} {{unit}}. Comfort comes first.',
     statusHold: 'Following your choice of {{temp}} {{unit}}.',
     statusHoldPending: 'Your choice: {{temp}} {{unit}}. The AC gets it within 5 minutes.',

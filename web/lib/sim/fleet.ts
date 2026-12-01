@@ -25,6 +25,10 @@ export const POWER_FACTOR = 0.95;
 export const SERIES_LEN = 840; // 5 PM to 7 AM, one value per minute
 export const PEAK_FROM = 120; // 7 PM
 export const PEAK_TO = 360; // 11 PM
+/** DISCOM grid help: homes hold 28 C from 6:30 PM to midnight, each ending within its 45 min spread slot. */
+export const EVENT_FROM = 90; // 6:30 PM
+export const ASK_UNTIL = 420; // midnight: no new requests after this
+export const EVENT_TO = 465; // 12:45 AM, so every home can finish its slot
 
 /** Non-AC load per home (kW) at series index i, as house_load() in dss_feeder.py. */
 export function houseLoadKw(i: number): number {
@@ -75,8 +79,9 @@ export function simulateFeeder(def: FeederDef): FeederResult {
 /**
  * Effect of a DISCOM event on a feeder, in kW per minute (9 minute mean).
  * Runs every home with the real comfort rules, with and without the event, and returns the difference.
- * Under the rules the AC stays at 28 C and only the fan goes to medium, so this difference is the
- * extra fan power. We show it honestly; it is not a reduction.
+ * Under the rules homes hold the 28 C peak setting from 6:30 PM to midnight (instead of pre cooling at 25 C
+ * before 7 PM and returning to 27 C after 11 PM); the fan stays low. Negative values are a lower load.
+ * Inside 7 to 11 PM the setting is the same as without a request, so the difference there is about zero.
  */
 export function eventDelta(def: FeederDef, startIdx: number, endIdx: number): Float64Array {
   const homes = makeHomes(def.homes, def.seed);

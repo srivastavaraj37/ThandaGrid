@@ -461,7 +461,7 @@ void stepMinute() {
     if (out.mode == tg::USER_HOLD && prevMode != tg::USER_HOLD) sendEvent("USER_OVERRIDE", String("family setting ") + out.setC + " C held for 2 hours");
   }
   bool inEvent = out.mode == tg::EVENT;
-  if (inEvent != prevEvent) sendEvent(inEvent ? "EVENT_START" : "EVENT_END", inEvent ? "DISCOM help: fan to medium, AC stays 28 C" : "DISCOM help ended");
+  if (inEvent != prevEvent) sendEvent(inEvent ? "EVENT_START" : "EVENT_END", inEvent ? "DISCOM help: 28 C held to midnight, fan low" : "DISCOM help ended");
   prevMode = out.mode;
   prevEvent = inEvent;
 

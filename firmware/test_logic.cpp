@@ -25,7 +25,32 @@ int main() {
   { Controller k(1); auto o = runTo(k, 17 * 60 + 35, 17 * 60 + 45, 31.0f, 50);
     CHECK(o.mode == PRE_COOL && o.setC == 25, "5:40 PM hot room: pre cool to 25 C"); }
   { Controller k(1); auto o = runTo(k, 20 * 60, 20 * 60 + 10, 27.5f, 50, true);
-    CHECK(o.mode == EVENT && o.setC == 28 && o.fanSpeed == 2, "DISCOM event: fan goes up, AC never above 28 C"); }
+    CHECK(o.mode == EVENT && o.setC == 28 && o.fanSpeed == 1, "DISCOM event: 28 C, fan stays low, AC never above 28 C"); }
+  { Controller k(1); auto o = runTo(k, 18 * 60 + 30, 18 * 60 + 45, 28.0f, 50, true);
+    CHECK(o.mode == EVENT && o.setC == 28, "DISCOM event 6:45 PM, room 28 C: 28 C wins over pre cool"); }
+  { Controller k(1); auto o = runTo(k, 18 * 60 + 30, 18 * 60 + 45, 31.0f, 50, true);
+    CHECK(o.mode != EVENT && o.setC <= 26, "DISCOM event 6:45 PM, room stuck at 31 C: comfort still wins"); }
+  { Controller k(1); auto o = runTo(k, 18 * 60, 18 * 60 + 25, 31.0f, 50, true);
+    CHECK(o.mode == PRE_COOL, "DISCOM event before 6:30 PM: normal pre cool"); }
+  { Controller k(1); auto o = runTo(k, 23 * 60, 23 * 60 + 50, 27.0f, 50, true);
+    CHECK(o.mode == EVENT && o.setC == 28, "DISCOM event 11:50 PM: still 28 C (window to midnight)"); }
+  { Controller k(1); Outputs o{};
+    for (int m = 23 * 60; m < 24 * 60 + 50; m++) o = k.step(in(27.0f, 50, m % 1440, true));
+    CHECK(o.mode == NORMAL && o.setC == 27, "DISCOM event: every home back to 27 C by 12:50 AM"); }
+  { bool ok = true;
+    for (uint32_t id = 1; id <= 200; id++) {
+      Controller k(id); int end = -1;
+      for (int m = 23 * 60; m < 24 * 60 + 60; m++) { Outputs o = k.step(in(27.0f, 50, m % 1440, true)); if (o.mode == EVENT) end = m; }
+      if (end != 24 * 60 + k.spreadSlot() - 1) ok = false;
+    }
+    CHECK(ok, "DISCOM event ends at midnight plus each home's own spread slot"); }
+  { Controller k(1); auto o = runTo(k, 14 * 60, 14 * 60 + 10, 27.0f, 50, true);
+    CHECK(o.mode == NORMAL, "DISCOM signal at 2 PM: outside the window, no effect"); }
+  { Controller k(1); auto o = runTo(k, 21 * 60, 21 * 60 + 15, 29.2f, 50, true);
+    CHECK(o.mode == COMFORT_GUARD && o.setC == 26, "DISCOM event, room stuck at 29 C: comfort guard still wins"); }
+  { Controller k(1); runTo(k, 20 * 60, 20 * 60 + 10, 27.5f, 50, true);
+    auto o = k.step(in(27.5f, 50, 20 * 60 + 10, true, true, 23));
+    CHECK(o.mode == USER_HOLD && o.setC == 23, "DISCOM event, family presses 23 C: their choice still wins"); }
   { Controller k(1); auto o = runTo(k, 21 * 60, 21 * 60 + 15, 29.2f, 50);
     CHECK(o.mode == COMFORT_GUARD && o.setC == 26, "room stuck at 29 C for 10+ min: comfort wins over grid"); }
   { Controller k(1); runTo(k, 20 * 60, 20 * 60 + 10, 27.5f, 50);

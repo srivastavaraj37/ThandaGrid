@@ -105,7 +105,7 @@ export function LoadChart({ base, tg, tgNoStagger, stagger, eventDelta, eventFro
               isAnimationActive={false}
             />
             <Line
-              name="With grid help (fans on medium)"
+              name="With grid help (28 °C held to midnight)"
               dataKey="event"
               stroke={c["chart-event"]}
               strokeWidth={3}
@@ -130,7 +130,7 @@ export function LoadChart({ base, tg, tgNoStagger, stagger, eventDelta, eventFro
         {eventDelta && (
           <li className="flex items-center gap-2">
             <span aria-hidden className="w-5 border-t-[3px] border-dotted" style={{ borderColor: c["chart-event"] }} />
-            With grid help (fans on medium)
+            With grid help (28 °C held to midnight)
           </li>
         )}
       </ul>

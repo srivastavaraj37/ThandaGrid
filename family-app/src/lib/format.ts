@@ -86,7 +86,7 @@ export function statusLine(
       case 'PRE_COOL':
         return translate(language, 'home.statusPreCool', p);
       case 'EVENT':
-        return translate(language, 'home.statusEvent', p);
+        return translate(language, 'home.statusEvent', { ...p, until: formatClock((24 * 60 + (t.slot ?? 0)) % (24 * 60)) });
       case 'COMFORT_GUARD':
         return translate(language, 'home.statusGuard', p);
       case 'USER_HOLD':

@@ -1,5 +1,3 @@
-// Copied from web/lib/tg-logic.ts (TypeScript port of firmware/ThandaPuck/tg_logic.h, tested against the C++).
-// Keep it identical to that file; do not edit the rules here.
 // TypeScript port of firmware/ThandaPuck/tg_logic.h. Behaviour must match the C++ exactly:
 // firmware/ThandaPuck/tg_logic.h is the single source of the comfort rules, this file only mirrors it.
 // Tests in tg-logic.test.ts mirror the 14 tests in firmware/test_logic.cpp.
@@ -26,6 +24,8 @@ export interface Config {
   peakStart: number;
   peakEnd: number;
   spreadMinutes: number; // homes leave the peak setting spread over this many minutes
+  eventStart: number; // DISCOM event: 28 C from 6:30 PM (before pre cool)
+  eventEnd: number; // ... to midnight (minute 1440), each home ends within its spread slot
   userHoldMin: number; // respect a manual remote change for 2 hours
   minGapMin: number; // never send IR more often than this
 }
@@ -42,6 +42,8 @@ export const DEFAULT_CONFIG: Readonly<Config> = Object.freeze({
   peakStart: 19 * 60,
   peakEnd: 23 * 60,
   spreadMinutes: 45,
+  eventStart: 18 * 60 + 30,
+  eventEnd: 24 * 60,
   userHoldMin: 120,
   minGapMin: 5,
 });
@@ -58,7 +60,7 @@ export interface Inputs {
 export interface Outputs {
   acOn: boolean;
   setC: number;
-  fanSpeed: number; // 0 off, 1 low, 2 medium
+  fanSpeed: number; // 0 off, 1 low, 2 medium (medium only for the comfort guard)
   sendIr: boolean; // true when the AC needs a new command
   mode: Mode;
 }
@@ -120,16 +122,18 @@ export class Controller {
     this.hotMinutes = input.roomC > c.guardTemp ? this.hotMinutes + 1 : 0;
 
     const inPeak = t >= c.peakStart && t < c.peakEnd + this.slot;
-    if (t >= c.preCoolStart && t < c.peakStart && input.roomC > c.normalSet) {
+    const te = t < 6 * 60 ? t + 24 * 60 : t; // after midnight still counts as the same evening
+    const inEvent = input.eventSignal && te >= c.eventStart && te < c.eventEnd + this.slot;
+    if (inEvent && this.hotMinutes < c.guardMinutes) {
+      // DISCOM event: 28 C held longer, wins over pre cool; fan stays low
+      o.setC = c.peakSet - humid;
+      o.mode = Mode.EVENT;
+    } else if (t >= c.preCoolStart && t < c.peakStart && input.roomC > c.normalSet) {
       o.setC = c.preCoolSet;
       o.mode = Mode.PRE_COOL;
     } else if (this.hotMinutes >= c.guardMinutes) {
       o.setC = c.normalSet - 1 - humid;
       o.mode = Mode.COMFORT_GUARD;
-      o.fanSpeed = 2;
-    } else if (inPeak && input.eventSignal) {
-      o.setC = c.peakSet - humid;
-      o.mode = Mode.EVENT;
       o.fanSpeed = 2;
     } else if (inPeak) {
       o.setC = c.peakSet - humid;

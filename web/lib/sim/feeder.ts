@@ -43,7 +43,7 @@ export interface FeederOptions {
   city?: R.CityName; // default Delhi
   month?: number; // 0 = April ... default 1 = May
   weather?: { tmax: number; tmin: number }; // use this day's outdoor max and min (C) instead of the city month
-  /** DISCOM event window (minute of day, end exclusive), only used by "tgLogic" */
+  /** DISCOM request signal (minute of day, end exclusive; may cross midnight), only used by "tgLogic" */
   event?: { start: number; end: number };
   roomRH?: number; // sensor humidity for "tgLogic" (default 45, a dry Delhi May evening)
   idOffset?: number; // device IDs are idOffset + 1 ... idOffset + n (tgLogic spread slots)
@@ -54,7 +54,7 @@ export interface FeederOptions {
   };
 }
 
-/** Medium fan power for "tgLogic" (EVENT and COMFORT modes). Our assumption, not in feeder.py. */
+/** Medium fan power for "tgLogic" (COMFORT guard mode). Our assumption, not in feeder.py. */
 export const FAN_MED_W = 75;
 
 /** Feeder AC load in kW per minute, 5 PM to 7 AM (840 values), as feeder.py returns. */
@@ -82,7 +82,8 @@ export function runFeeder(mode: FeederMode, homes: Homes, opts: FeederOptions = 
       const qmax = R.Q_MAX * (1 - 0.01 * Math.max(0, toK - 35));
       const solar = R.solarGain(hk);
       const dev = hk >= 18 || hk < 0.5 ? 120 : 60;
-      const eventOn = !!opts.event && k >= opts.event.start && k < opts.event.end;
+      const ev = opts.event;
+      const eventOn = !!ev && (ev.start <= ev.end ? k >= ev.start && k < ev.end : k >= ev.start || k < ev.end);
       const measure = day === 1 && k >= 19 * 60 && k < 23 * 60; // the evening that becomes the output series
       let total = 0;
       for (let i = 0; i < N; i++) {

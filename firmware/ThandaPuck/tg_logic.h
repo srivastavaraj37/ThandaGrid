@@ -19,6 +19,8 @@ struct Config {
   uint16_t peakStart     = 19 * 60;
   uint16_t peakEnd       = 23 * 60;
   uint8_t  spreadMinutes = 45;      // homes leave the peak setting spread over this many minutes
+  uint16_t eventStart    = 18 * 60 + 30;  // DISCOM event: 28 C from 6:30 PM (before pre cool)
+  uint16_t eventEnd      = 24 * 60;       // ... to midnight, each home ends within its spread slot
   uint16_t userHoldMin   = 120;     // respect a manual remote change for 2 hours
   uint8_t  minGapMin     = 5;       // never send IR more often than this
 };
@@ -35,7 +37,7 @@ struct Inputs {
 struct Outputs {
   bool    acOn;
   uint8_t setC;
-  uint8_t fanSpeed;       // 0 off, 1 low, 2 medium
+  uint8_t fanSpeed;       // 0 off, 1 low, 2 medium (medium only for the comfort guard)
   bool    sendIr;         // true when the AC needs a new command
   Mode    mode;
 };
@@ -73,12 +75,14 @@ class Controller {
     hotMinutes = in.roomC > cfg.guardTemp ? hotMinutes + 1 : 0;
 
     const bool inPeak = t >= cfg.peakStart && t < cfg.peakEnd + slot;
-    if (t >= cfg.preCoolStart && t < cfg.peakStart && in.roomC > cfg.normalSet) {
+    const uint16_t te = t < 6 * 60 ? t + 24 * 60 : t;    // after midnight still counts as the same evening
+    const bool inEvent = in.eventSignal && te >= cfg.eventStart && te < cfg.eventEnd + slot;
+    if (inEvent && hotMinutes < cfg.guardMinutes) {      // DISCOM event: 28 C held longer, wins over pre cool
+      o.setC = (uint8_t)(cfg.peakSet - humid); o.mode = EVENT;                   // fan stays low
+    } else if (t >= cfg.preCoolStart && t < cfg.peakStart && in.roomC > cfg.normalSet) {
       o.setC = cfg.preCoolSet; o.mode = PRE_COOL;           // already the coolest setting
     } else if (hotMinutes >= cfg.guardMinutes) {          // comfort first, always
       o.setC = (uint8_t)(cfg.normalSet - 1 - humid); o.mode = COMFORT_GUARD; o.fanSpeed = 2;
-    } else if (inPeak && in.eventSignal) {
-      o.setC = (uint8_t)(cfg.peakSet - humid); o.mode = EVENT; o.fanSpeed = 2;   // fan up, not AC down
     } else if (inPeak) {
       o.setC = (uint8_t)(cfg.peakSet - humid); o.mode = PEAK;
     } else {

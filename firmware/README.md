@@ -64,5 +64,5 @@ pause after 5 minutes without a valid reading.
 2. Add a file named `tg_logic.h` and paste `ThandaPuck/tg_logic.h`. Replace `diagram.json` with `wokwi/diagram.json`,
    add the libraries from `wokwi/libraries.txt`.
 3. Press Play: 1 second = 1 minute from 5:20 PM. 5:30 PM pre cool to 25 C, 7 PM peak save at 28 C with fan.
-   Red button = DISCOM asks for help (fan up, AC stays 28 C). Push the DHT22 to 30 C: after 10 minutes comfort guard.
+   Red button = DISCOM asks for help (28 C held from 6:30 PM to midnight, fan low). Push the DHT22 to 30 C: after 10 minutes comfort guard.
    Blue button = family presses 22 C: respected for 2 hours.

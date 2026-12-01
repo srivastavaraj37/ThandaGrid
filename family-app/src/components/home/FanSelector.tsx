@@ -13,7 +13,7 @@ import type { FanSpeed } from '@/lib/types';
 import { T } from '@/components/ui/T';
 
 // The comfort rules choose the ceiling fan: off with the AC off or on the family's own setting, low normally,
-// medium for comfort guard and DISCOM help. So this shows the fan; it is not a control.
+// medium for the comfort guard. So this shows the fan; it is not a control.
 const OPTIONS: { value: FanSpeed; labelKey: TranslationKey }[] = [
   { value: 'off', labelKey: 'home.fanOff' },
   { value: 'low', labelKey: 'home.fanLow' },

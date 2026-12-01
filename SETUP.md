@@ -25,9 +25,15 @@ equal and never share them.
    |---|---|
    | `thandapuck-device` | `secrets.h`: `MQTT_USER`, `MQTT_PASSWORD` |
    | `thandagrid-web` | `web/.env.local`: `NEXT_PUBLIC_MQTT_USERNAME`, `NEXT_PUBLIC_MQTT_PASSWORD` |
-   | `thandagrid-family` | `mobile/.env.local`: `EXPO_PUBLIC_MQTT_USERNAME`, `EXPO_PUBLIC_MQTT_PASSWORD` |
+   | `thandagrid-family` | `family-app/.env.local`: `EXPO_PUBLIC_MQTT_USERNAME`, `EXPO_PUBLIC_MQTT_PASSWORD` |
 
-4. Access Control -> Authorization, rules per username (allow rules first):
+4. Access Control -> Authorization. First choose the mode for topics that no rule matches:
+   - **Blacklist mode** (EMQX default): anything not denied is **allowed**. The limits below then only hold if you
+     also add a final **deny publish `#`** rule for `thandagrid-family` and `thandagrid-web`.
+   - **Whitelist mode** (recommended, what we use): anything not allowed is **denied**. Keep the "All Users"
+     default rule as Topic `#`, Publish & Subscribe, **Deny**, and add only the allow rules below.
+
+   Allow rules per username:
 
    | Username | Subscribe | Publish |
    |---|---|---|
@@ -35,17 +41,21 @@ equal and never share them.
    | `thandagrid-web` | `thandagrid/v1/#` | `thandagrid/v1/+/cmd` and `thandagrid/v1/feeder/+/dr` |
    | `thandapuck-device` | `thandagrid/v1/#` | `thandagrid/v1/#` (telemetry, events, status) |
 
-   Check what your deployment does with topics no rule matches. If it allows them, add a final **deny publish
-   `#`** rule for `thandagrid-family` and `thandagrid-web`, otherwise their limits do not hold.
-   `npm run check` measures the real ACL of each account and compares it with this table.
+   `npm run check` measures the real ACL of each account (it logs in and tries each topic) and compares it with
+   this table, so it tells you if the mode or a rule is wrong.
 5. Addresses:
    - `secrets.h`: `MQTT_HOST` = the deployment address (no scheme), `MQTT_PORT` = `8883` (MQTT over TLS)
    - `web/.env.local`: `NEXT_PUBLIC_MQTT_URL=wss://<deployment>.emqxsl.com:8084/mqtt`
-   - `mobile/.env.local`: `EXPO_PUBLIC_MQTT_URL=wss://<deployment>.emqxsl.com:8084/mqtt`
+   - `family-app/.env.local`: `EXPO_PUBLIC_MQTT_URL=wss://<deployment>.emqxsl.com:8084/mqtt`
+
+   Use the same deployment address in all three files.
 
 The browser and app passwords end up inside the app bundle. That is why they are separate, limited accounts.
-Some school, office and public networks block ports 8084 and 8883; if `npm run check` says a port is not
-reachable, try a phone hotspot.
+Some school, office and public networks block ports 8084 and 8883 (this happens on our development PC's
+network). If `npm run check` says a port is not reachable, run it on a phone hotspot.
+
+The family app's settings live in `family-app/.env.local` (copy `family-app/.env.example`). The old
+`ThandaGrid_main/mobile/.env.local` is no longer read by anything.
 
 ## 2. Supabase (device history, event log, push tokens)
 
@@ -87,8 +97,12 @@ npm run dev            # http://localhost:3000, try /home -> Saathi, /discom, /d
 
 ## 6. The ThandaPuck
 
-1. `secrets.h`: `WIFI_SSID`, `WIFI_PASSWORD` (2.4 GHz network), the EMQX values from step 1,
+1. `secrets.h`: `WIFI_SSID`, `WIFI_PASSWORD`, the EMQX values from step 1,
    `API_TELEMETRY_URL=https://<your-site>.vercel.app/api/telemetry`.
+   The Wi-Fi must be **2.4 GHz** (the ESP32 has no 5 GHz) and must allow **outbound TLS on port 8883**. Many
+   school and office networks block it; a phone hotspot set to 2.4 GHz ("Maximise compatibility" on iPhone,
+   "2.4 GHz band" on Android) works. Signs of a blocked port: Wi-Fi connects but the serial monitor keeps showing
+   `[mqtt] connect failed`.
 2. Arduino IDE 2, board "ESP32 Dev Module" (or ESP32-C3), **Tools -> Partition Scheme -> Huge APP**.
 3. Libraries: PubSubClient, ArduinoJson, DHT sensor library for ESPx. Upload `firmware/ThandaPuck/ThandaPuck.ino`.
 4. Serial monitor (115200): `[mqtt] connected`, then one line a minute. `/device` on the website now shows
@@ -99,7 +113,7 @@ The family app can also set up Wi-Fi over Bluetooth (QR -> Bluetooth -> Wi-Fi) o
 
 ## 7. The family app (family-app)
 
-1. `mobile/.env.local`: `EXPO_PUBLIC_USE_MOCK=false` and `EXPO_PUBLIC_API_BASE=https://<your-site>.vercel.app`.
+1. `family-app/.env.local`: `EXPO_PUBLIC_USE_MOCK=false` and `EXPO_PUBLIC_API_BASE=https://<your-site>.vercel.app`.
 2. Website copy: Vercel rebuilds it live on every deploy. `node scripts/build-family.mjs` (no flag) makes the safe
    Demo-puck copy that is committed; never commit a `--live` build.
 3. Android APK (built in Expo's cloud, because this PC has no Android NDK):

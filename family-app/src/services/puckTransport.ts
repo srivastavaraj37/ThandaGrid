@@ -130,7 +130,10 @@ export class MockPuckTransport implements PuckTransport {
       this.acWanted = true;
       this.pendingUserSet = Math.min(30, Math.max(16, Math.round(cmd.setC)));
     } else if (cmd.type === 'EVENT_REPLY') {
-      this.eventUntil = cmd.accept ? Date.now() + 2 * 3600_000 : 0;
+      // like a real DISCOM request: on until 12:45 AM, the comfort rules decide when 28 °C applies (6:30 PM to midnight)
+      const m = minuteOfDay(Date.now());
+      const toEnd = (24 * 60 + 45 - m + 24 * 60) % (24 * 60);
+      this.eventUntil = cmd.accept ? Date.now() + toEnd * 60_000 : 0;
     }
     this.step();
     this.handlers?.onTelemetry({ ...this.state });

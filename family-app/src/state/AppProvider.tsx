@@ -491,8 +491,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const event = pendingGridEvent;
         setPendingGridEvent(null);
         answeredRef.current.add(id);
-        // The puck does the rest: only the fan goes to medium, the AC stays at 28 °C.
-        command({ type: 'EVENT_REPLY', accept }, accept ? { fan: 'medium', puckMode: 'EVENT' } : {});
+        // The puck does the rest: it holds 28 °C from 6:30 PM to midnight (its own slot), fan on low.
+        command({ type: 'EVENT_REPLY', accept }, accept ? { puckMode: 'EVENT' } : {});
         if (accept) {
           const dr = drRef.current;
           const end = new Date();

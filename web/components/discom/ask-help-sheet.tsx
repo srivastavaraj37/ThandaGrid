@@ -1,9 +1,7 @@
 "use client";
 
-import { Fan, ShieldCheck, Thermometer, Users, X, Zap } from "lucide-react";
+import { Clock, ShieldCheck, Thermometer, Users, X, Zap } from "lucide-react";
 import { useEffect, useRef } from "react";
-import { FAN_MED_W } from "@/lib/sim/feeder";
-import { FAN_W } from "@/lib/sim/room";
 import { clockLabel, fmtInt } from "@/lib/format";
 
 export function AskHelpSheet({
@@ -30,8 +28,6 @@ export function AskHelpSheet({
     if (open && !d.open) d.showModal();
     if (!open && d.open) d.close();
   }, [open]);
-
-  const extraKw = (homes * (FAN_MED_W - FAN_W)) / 1000;
 
   return (
     <dialog
@@ -77,15 +73,15 @@ export function AskHelpSheet({
             </span>
           </li>
           <li className="flex items-center gap-3 border-b border-line px-4 py-3">
-            <Fan size={20} className="shrink-0 text-ink-soft" aria-hidden />
+            <Clock size={20} className="shrink-0 text-ink-soft" aria-hidden />
             <span className="text-[15px]">
-              Fans go from <b>low to medium</b>
+              Homes hold <b>28 °C from 6:30 PM to midnight</b>, each ending within its own 45 min slot
             </span>
           </li>
           <li className="flex items-center gap-3 px-4 py-3">
             <Thermometer size={20} className="shrink-0 text-ink-soft" aria-hidden />
             <span className="text-[15px]">
-              AC stays at <b>28 °C</b>, never set warmer
+              Never warmer than <b>28 °C</b>, fan stays on low
             </span>
           </li>
         </ul>
@@ -93,8 +89,8 @@ export function AskHelpSheet({
         <div className="flex flex-col gap-1 rounded-2xl bg-surface-2 px-4 py-3">
           <span className="text-sm font-bold">Effect on feeder load (simulated)</span>
           <span className="text-sm leading-relaxed text-ink-soft">
-            Fans add about <b className="text-ink">+{fmtInt(extraKw)} kW</b>. The AC load does not drop further: the extra
-            fan speed keeps rooms at 28 °C comfortable on a hot evening, so families keep the peak setting.
+            Lower load before 7 PM (no 25 °C pre cool) and after 11 PM (28 °C held to midnight). From 7 to 11 PM the
+            setting is already 28 °C, so the load there does not change. The kW are shown once the request is sent.
           </span>
         </div>
 

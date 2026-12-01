@@ -11,7 +11,7 @@ import { BriefCard } from "./brief-card";
 import { ForecastCard } from "./forecast-card";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { clockLabel, cn, fmtInt } from "@/lib/format";
-import { FEEDERS, type FeederResult, loadingPct, PEAK_FROM, PEAK_TO } from "@/lib/sim/fleet";
+import { ASK_UNTIL, EVENT_FROM, EVENT_TO, FEEDERS, type FeederResult, loadingPct, PEAK_FROM, PEAK_TO } from "@/lib/sim/fleet";
 import { CLOCK_MAX, type FeederEvent, useFleet, useSimClock } from "@/lib/use-fleet";
 import { AskHelpSheet } from "./ask-help-sheet";
 import { FeederCard } from "./feeder-card";
@@ -50,7 +50,7 @@ export function DiscomApp() {
   const sel = feeders[selectedId];
   const selDef = FEEDERS.find((f) => f.id === selectedId)!;
   const selEvent = events[selectedId];
-  const inPeak = idx >= PEAK_FROM && idx < PEAK_TO;
+  const canAsk = idx >= EVENT_FROM && idx < ASK_UNTIL;
 
   const alerts = useMemo(() => {
     const list: { id: string; tone: "warm" | "info"; text: string }[] = [];
@@ -72,14 +72,14 @@ export function DiscomApp() {
   }, [feeders, idx, stagger, events]);
 
   const confirmAsk = () => {
-    startEvent(selectedId, idx, PEAK_TO);
+    startEvent(selectedId, idx, EVENT_TO);
     setAskOpen(false);
     // real devices on this feeder get the retained DR message (only Feeder 1 has the real puck)
     const now = Math.floor(Date.now() / 1000);
     void device.publishDr(selectedId, {
       active: true,
       start: now,
-      end: now + (PEAK_TO - idx) * 60,
+      end: now + (EVENT_TO - idx) * 60,
       reason: `${selDef.name}: DISCOM asks for help in the evening peak`,
     });
     void fetch(apiUrl("/api/notify"), {
@@ -140,7 +140,7 @@ export function DiscomApp() {
     };
   }, [sel, selDef, events, selectedId, stagger, idx]);
 
-  const askDisabledReason = !sel ? "Simulation is loading" : !inPeak ? "Grid help runs in the 7 to 11 PM peak" : null;
+  const askDisabledReason = !sel ? "Simulation is loading" : !canAsk ? "Grid help can be asked from 6:30 PM to midnight" : null;
 
   return (
     <div className="min-h-dvh bg-canvas pb-32 lg:pb-10">
@@ -310,11 +310,9 @@ export function DiscomApp() {
                   <div className="flex items-start gap-2.5 rounded-2xl border border-warm/40 bg-warm-soft px-4 py-3 text-warm-ink">
                     <Zap size={19} className="mt-0.5 shrink-0" aria-hidden />
                     <span className="text-[15px]">
-                      Grid help on, {clockLabel(selEvent.startIdx)} to {clockLabel(selEvent.endIdx)}. Fans on medium, AC
-                      stays at 28 °C.{" "}
-                      {selEvent.delta
-                        ? `Extra fan load: about +${fmtInt(Math.max(...selEvent.delta))} kW.`
-                        : "Simulating homes…"}
+                      Grid help on, {clockLabel(selEvent.startIdx)} to {clockLabel(selEvent.endIdx)}. Homes hold 28 °C to
+                      midnight, fan on low.{" "}
+                      {selEvent.delta ? eventEffect(selEvent.delta, selEvent.startIdx) : "Simulating homes…"}
                       {selDef.hasLiveDevice && (
                         <span className="mt-1 block">
                           Real ThandaPuck:{" "}
@@ -393,12 +391,23 @@ export function DiscomApp() {
         feederName={selDef.name}
         homes={selDef.homes}
         fromIdx={idx}
-        toIdx={PEAK_TO}
+        toIdx={EVENT_TO}
         onConfirm={confirmAsk}
         onClose={() => setAskOpen(false)}
       />
     </div>
   );
+}
+
+/** Simulated effect of grid help, compared with the same evening without a request. */
+function eventEffect(delta: Float64Array, from: number): string {
+  let low = 0;
+  let peakMax = 0;
+  for (let i = from; i < delta.length; i++) {
+    low = Math.min(low, delta[i]);
+    if (i >= PEAK_FROM && i < PEAK_TO) peakMax = Math.max(peakMax, Math.abs(delta[i]));
+  }
+  return `Simulated: up to ${fmtInt(-low)} kW lower outside 7 to 11 PM, about ${fmtInt(peakMax)} kW change inside it.`;
 }
 
 function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {

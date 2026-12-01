@@ -73,7 +73,7 @@ export const ta: DeepString<typeof en> = {
     statusPeak: 'உச்ச சேமிப்பு: {{until}} வரை மின்விசிறியுடன் AC {{temp}} {{unit}} இல்.',
     statusNormal: 'மின்விசிறியுடன் AC {{temp}} {{unit}} இல். வசதியாகவும் மின்சாரச் சேமிப்பாகவும்.',
     statusPreCool: 'மாலை உச்ச நேரத்திற்கு முன் அறையை {{temp}} {{unit}} க்கு குளிர்விக்கிறது.',
-    statusEvent: 'மின் கட்டமைப்புக்கு உதவுகிறது: மின்விசிறி நடுத்தரம், AC {{temp}} {{unit}} இலேயே.',
+    statusEvent: 'மின் கட்டமைப்புக்கு உதவுகிறது: {{until}} வரை AC {{temp}} {{unit}} இல், மின்விசிறி மெது.',
     statusGuard: 'அறை அதிகம் சூடானதால் AC {{temp}} {{unit}} க்கு குறைந்தது. வசதியே முதலில்.',
     statusHold: 'உங்கள் தேர்வான {{temp}} {{unit}} பின்பற்றப்படுகிறது.',
     statusHoldPending: 'உங்கள் தேர்வு: {{temp}} {{unit}}. 5 நிமிடங்களுக்குள் AC க்குச் சேரும்.',
