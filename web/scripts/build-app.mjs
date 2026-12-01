@@ -13,12 +13,18 @@ if (existsSync(ASIDE)) {
   console.error(`${ASIDE} exists from an earlier interrupted build: move it back to ${API} first.`);
   process.exit(1);
 }
+// The Android build of the site is the DISCOM app; the family app has its own native build, so leave it out.
+const FAMILY = "public/family";
+const FAMILY_ASIDE = ".family-aside";
 let status;
 renameSync(API, ASIDE);
+const hadFamily = existsSync(FAMILY);
+if (hadFamily) renameSync(FAMILY, FAMILY_ASIDE);
 try {
   status = run("npx", ["next", "build"], { BUILD_TARGET: "capacitor" });
 } finally {
   renameSync(ASIDE, API);
+  if (hadFamily) renameSync(FAMILY_ASIDE, FAMILY);
 }
 if (status !== 0 || !existsSync("out/index.html")) {
   console.error("static export failed");

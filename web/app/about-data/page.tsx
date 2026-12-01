@@ -19,6 +19,12 @@ const SOURCES: { name: string; kind: Kind; what: string; where: string }[] = [
     where: "Family app, Device page, Feeder 1 row on the DISCOM dashboard",
   },
   {
+    name: "Family app Demo puck",
+    kind: "simulated",
+    what: "When no ThandaPuck is connected, the family app runs a demo puck: the real comfort rules (the same code as the firmware) against a simulated room. Home shows a Demo puck label and note; Savings are model estimates marked Simulated.",
+    where: "Family app (/home)",
+  },
+  {
     name: "Open-Meteo weather forecast",
     kind: "real",
     what: "Tomorrow's forecast maximum and minimum temperature for Delhi (free API, model output from national weather services). Real third-party forecast data, not a measurement.",

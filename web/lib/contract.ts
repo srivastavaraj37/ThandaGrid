@@ -39,7 +39,8 @@ export type Command =
   | { type: "FEEL_HOT" }
   | { type: "AC"; on: boolean }
   | { type: "DEMO_TIME"; minuteOfDay: number }
-  | { type: "EVENT_REPLY"; accept: boolean };
+  | { type: "EVENT_REPLY"; accept: boolean }
+  | { type: "SET"; setC: number };
 
 /** DISCOM -> all devices on a feeder, retained. */
 export interface DrMessage {

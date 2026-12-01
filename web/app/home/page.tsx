@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
-import { FamilyApp } from "@/components/family/family-app";
+import { FamilyFrame } from "@/components/family-frame";
 
 export const metadata: Metadata = {
   title: "Family app",
-  description: "Your room, your AC and your savings, in Hindi, Tamil or English.",
+  description: "The ThandaGrid family app: your room, your AC and your savings.",
 };
 
 export default function HomePage() {
-  return <FamilyApp />;
+  return <FamilyFrame />;
 }

@@ -19,3 +19,10 @@ firmware/ThandaPuck/secrets.h
 # working files kept out of the repo (the deck PDF is in reference/)
 *.pptx
 ThandaGrid_ClaudeCode_Prompt.md
+
+# personal recordings and working files
+*.mp4
+!reference/ThandaGrid_Explainer.mp4
+
+# the family app has its own repository (github.com/priyansh-24/ThandaGrid); clone it here as ThandaGrid_main
+ThandaGrid_main/

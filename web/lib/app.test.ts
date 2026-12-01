@@ -1,41 +1,32 @@
 import { describe, expect, it } from "vitest";
-import { STRINGS, timeOfMinute, translate } from "./i18n";
-import { homeSavings, peakEndMinute, tonightPlan } from "./family-model";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { topics as appTopics } from "../../ThandaGrid_main/mobile/src/lib/thandaContract";
+import { topics } from "./contract";
 import { unknownNumbers } from "./server/gemini";
 import { isFresh } from "./use-device";
 import { FEEDERS, forecastFeeder } from "./sim/fleet";
 import { runCity } from "./sim/room";
 
-describe("languages", () => {
-  const keys = Object.keys(STRINGS.en).sort();
-  for (const lang of ["hi", "ta"] as const) {
-    it(`${lang} has every English string, none empty, same placeholders`, () => {
-      expect(Object.keys(STRINGS[lang]).sort()).toEqual(keys);
-      for (const k of keys) {
-        const en = STRINGS.en[k as keyof typeof STRINGS.en];
-        const tr = STRINGS[lang][k as keyof typeof STRINGS.en];
-        expect(tr.trim().length, k).toBeGreaterThan(0);
-        expect((tr.match(/\{\w+\}/g) || []).sort(), k).toEqual((en.match(/\{\w+\}/g) || []).sort());
-      }
-    });
-  }
-  it("fills placeholders", () => {
-    expect(translate("en", "humidity", { v: 62 })).toBe("Humidity 62%");
-    expect(timeOfMinute(23 * 60 + 17, "en")).toBe("11:17 PM");
+describe("family app (ThandaGrid_main/mobile) shares the tested logic", () => {
+  const read = (p: string) => readFileSync(resolve(__dirname, p), "utf8").replace(/\r/g, "");
+  // the copies start with one or two comment lines saying where they come from
+  const body = (src: string) =>
+    src
+      .split("\n")
+      .filter((l) => !l.startsWith("// Copied from") && !l.startsWith("// Keep it identical"))
+      .join("\n");
+  it("comfort rules are an exact copy of lib/tg-logic.ts", () => {
+    expect(body(read("../../ThandaGrid_main/mobile/src/lib/tg-logic.ts"))).toBe(read("tg-logic.ts"));
   });
-});
-
-describe("family app numbers", () => {
-  it("season savings match the room model (Delhi, 22 °C habit)", () => {
-    const s = homeSavings(new Date("2026-05-15"));
-    expect(Math.round(s.seasonKwhSaved)).toBe(Math.round(runCity("Delhi", "base").kwh - runCity("Delhi", "tg").kwh));
-    expect(s.hotHours).toBe(0);
+  it("room model is an exact copy of lib/sim/room.ts", () => {
+    expect(body(read("../../ThandaGrid_main/mobile/src/lib/sim/room.ts"))).toBe(read("sim/room.ts"));
   });
-  it("evening plan follows the comfort rules, with the device's spread slot", () => {
-    const p = tonightPlan(17);
-    expect(p.segments.map((x) => x.setC)).toEqual([25, 28, 27]);
-    expect(p.segments[1].to).toBe(peakEndMinute(17));
-    expect(peakEndMinute(17)).toBe(23 * 60 + 17);
+  it("uses the same MQTT topics as the website and firmware", () => {
+    for (const k of ["telemetry", "event", "status", "cmd"] as const) {
+      expect(appTopics[k]("tgpuck-01")).toBe(topics[k]("tgpuck-01"));
+    }
+    expect(appTopics.dr("f1")).toBe(topics.dr("f1"));
   });
 });
 

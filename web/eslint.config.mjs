@@ -19,6 +19,7 @@ const eslintConfig = [
       "build/**",
       "android/**",
       "public/sw.js",
+      "public/family/**",
       "next-env.d.ts",
     ],
   },

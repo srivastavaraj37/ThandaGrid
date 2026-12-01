@@ -22,6 +22,11 @@ export function AppRuntime({ role }: { role?: "family" | "discom" }) {
         }
         return;
       }
+      // The Android build of this site is the DISCOM app (the family app is ThandaGrid_main/mobile): open on the dashboard.
+      if (window.location.pathname === "/" || window.location.pathname === "/index.html") {
+        window.location.replace("/discom/");
+        return;
+      }
       if (!role || process.env.NEXT_PUBLIC_PUSH_ENABLED !== "1") return;
       const { PushNotifications } = await import("@capacitor/push-notifications");
       await PushNotifications.createChannel({ id: "alerts", name: "Alerts", description: "DISCOM requests and feeder alerts", importance: 5, visibility: 1 }).catch(() => {});

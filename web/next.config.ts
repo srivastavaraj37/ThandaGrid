@@ -13,6 +13,16 @@ const nextConfig: NextConfig = {
       }
     : {}),
   poweredByHeader: false,
+  // The family app (built from ThandaGrid_main/mobile into public/family) is a single-page app:
+  // any /family/... path that is not a file loads its index.html.
+  async rewrites() {
+    return {
+      beforeFiles: [{ source: "/family", destination: "/family/index.html" }],
+      afterFiles: [],
+      // only page paths (no file extension), so a missing script is a 404 and not HTML
+      fallback: [{ source: "/family/:path((?!.*\\.).*)", destination: "/family/index.html" }],
+    };
+  },
   async headers() {
     return [
       {
@@ -26,4 +36,4 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default capacitor ? { ...nextConfig, headers: undefined } : nextConfig;
+export default capacitor ? { ...nextConfig, headers: undefined, rewrites: undefined } : nextConfig;

@@ -20,7 +20,9 @@ Team: **Saianshi Mohapatra** (team leader), **Esha Agarwal**, **Raj Srivastava**
 
 ## Real vs simulated data
 
-There is **one real device**: our breadboard ThandaPuck with a DHT11 sensor. Its readings are shown with a
+There is **one real device**: our breadboard ThandaPuck with a DHT11 sensor. The family app shows its readings
+when it is connected (live mode); without a puck it runs a **Demo puck**, labelled as such on Home, which runs the
+real comfort rules against a simulated room. Its readings are shown with a
 **LIVE DEVICE** badge and stored exactly as sent; if it is offline the apps say "Device offline, last seen at ..." and
 never fill the gap. **Everything else is simulation** and carries a **SIMULATED** badge: the 1,960 homes on three
 feeders, the season results, the other cities and the savings in rupees. The Open-Meteo weather forecast is real
@@ -30,8 +32,10 @@ third-party data; climate normals, tariff and the field-study figure are sample 
 ## Repository
 
 ```
-web/          Next.js 15 app (Family app, DISCOM dashboard, Device, Lab, About data) + web/android (Capacitor)
-firmware/     ESP32 firmware, comfort rules (tg_logic.h), 14 unit tests, Wokwi demo
+ThandaGrid_main/mobile/  Family app (Expo / React Native): Android + iOS, and the web build served at /home
+web/          Next.js 15 website: DISCOM dashboard, Device, Lab, About data, API routes;
+              web/android is the DISCOM Android app (Capacitor)
+firmware/     ESP32 firmware, comfort rules (tg_logic.h), 14 unit tests, Bluetooth setup, Wokwi demo
 simulation/   Python room and feeder models, OpenDSS check
 hardware/     schematic, PCB, STEP enclosure, bill of materials
 docs/         architecture diagram (SVG, PNG, PDF), screenshots
@@ -55,12 +59,19 @@ docs/         architecture diagram (SVG, PNG, PDF), screenshots
 2. `python roomsim.py && python feeder.py` (four cities, then the 1,000 home feeder)
 3. `python plots.py` for the figures; `python export_fixtures.py` refreshes the fixtures the web tests compare against
 
-**Android app**
+**Family app (ThandaGrid_main/mobile)**
+1. `cd ThandaGrid_main/mobile && npm ci`, then copy `.env.example` to `.env.local` (`EXPO_PUBLIC_USE_MOCK=false`,
+   the HiveMQ `wss://` URL and the read-mostly web credential, `EXPO_PUBLIC_API_BASE` = the deployed site)
+2. `npm start` (Expo Go / dev client), `npm run typecheck`, `npx expo lint`
+3. Android APK in the cloud: `npx eas-cli@latest build -p android --profile preview` (needs a free Expo account).
+   For the website: `cd web && node scripts/build-family.mjs` rebuilds `web/public/family`.
+
+**DISCOM Android app**
 1. Set `NEXT_PUBLIC_API_BASE` in `web/.env.local` to the deployed site URL
-2. `cd web && npm run build:app` (static export copied into `web/android`)
+2. `cd web && npm run build:app` (static export copied into `web/android`; the family app is left out)
 3. `cd android && gradlew assembleDebug` (needs Android Studio's JDK), then install
-   `app/build/outputs/apk/debug/app-debug.apk`. For push, add Firebase's `google-services.json` to
-   `web/android/app/` and set `NEXT_PUBLIC_PUSH_ENABLED=1`.
+   `app/build/outputs/apk/debug/app-debug.apk` ("ThandaGrid DISCOM"). For push, add Firebase's
+   `google-services.json` to `web/android/app/` and set `NEXT_PUBLIC_PUSH_ENABLED=1`.
 
 ## Services (all free tiers)
 

@@ -2,7 +2,7 @@ import type { CapacitorConfig } from "@capacitor/cli";
 
 const config: CapacitorConfig = {
   appId: "in.thandagrid.app",
-  appName: "ThandaGrid",
+  appName: "ThandaGrid DISCOM",
   webDir: "out",
   android: {
     // the web build is bundled in the APK; API calls go to NEXT_PUBLIC_API_BASE (the deployed site)
