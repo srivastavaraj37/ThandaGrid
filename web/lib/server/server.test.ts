@@ -1,0 +1,62 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { generate, geminiModel } from "./gemini";
+import { isExpoToken } from "./expoPush";
+
+const answer = (parts: object[]) =>
+  new Response(JSON.stringify({ candidates: [{ content: { parts } }] }), { status: 200, headers: { "Content-Type": "application/json" } });
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+describe("Gemini client (Saathi, feeder brief)", () => {
+  it("defaults to a current model", () => {
+    vi.stubEnv("GEMINI_MODEL", "");
+    expect(geminiModel()).toBe("gemini-3.8-flash");
+  });
+
+  it("returns only the answer, not the model's thought parts, with low thinking on Gemini 3", async () => {
+    vi.stubEnv("GEMINI_API_KEY", "test-key");
+    vi.stubEnv("GEMINI_MODEL", "gemini-3.8-flash");
+    const fetchMock = vi.fn(async () => answer([{ text: "thinking about it", thought: true }, { text: "AC 28 par hai." }]));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await generate("system", "question")).toBe("AC 28 par hai.");
+    const body = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+    expect(body.generationConfig.thinkingConfig).toEqual({ thinkingLevel: "low" });
+    expect(body.systemInstruction.parts[0].text).toBe("system");
+  });
+
+  it("retries once without the thinking setting if the model rejects it", async () => {
+    vi.stubEnv("GEMINI_API_KEY", "test-key");
+    vi.stubEnv("GEMINI_MODEL", "gemini-3.8-flash");
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("bad thinking level", { status: 400 }))
+      .mockResolvedValueOnce(answer([{ text: "ok" }]));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await generate("s", "q")).toBe("ok");
+    const second = JSON.parse((fetchMock.mock.calls[1] as unknown as [string, RequestInit])[1].body as string);
+    expect(second.generationConfig.thinkingConfig).toBeUndefined();
+  });
+
+  it("says which setting to change when the model no longer exists", async () => {
+    vi.stubEnv("GEMINI_API_KEY", "test-key");
+    vi.stubEnv("GEMINI_MODEL", "gemini-old");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("not found", { status: 404 })));
+    await expect(generate("s", "q")).rejects.toThrow(/GEMINI_MODEL/);
+  });
+
+  it("refuses to run without a key", async () => {
+    vi.stubEnv("GEMINI_API_KEY", "");
+    await expect(generate("s", "q")).rejects.toThrow(/GEMINI_API_KEY/);
+  });
+});
+
+describe("push tokens", () => {
+  it("tells Expo tokens (family app) from FCM tokens (DISCOM app)", () => {
+    expect(isExpoToken("ExponentPushToken[abcDEF123]")).toBe(true);
+    expect(isExpoToken("ExpoPushToken[abc]")).toBe(true);
+    expect(isExpoToken("dQw4w9WgXcQ:APA91bH-fcm-token")).toBe(false);
+  });
+});

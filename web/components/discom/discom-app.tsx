@@ -85,7 +85,7 @@ export function DiscomApp() {
     void fetch(apiUrl("/api/notify"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ type: "dr-request", feeder: selectedId }),
+      body: JSON.stringify({ type: "dr-request", feeder: selectedId, start: now }),
     }).catch(() => {});
   };
 

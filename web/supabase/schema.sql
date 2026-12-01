@@ -36,8 +36,10 @@ create table if not exists push_tokens (
   token      text primary key,
   role       text not null check (role in ('family', 'discom')),
   feeder     text,
+  kind       text not null default 'fcm' check (kind in ('fcm', 'expo')),  -- expo: family app, fcm: DISCOM app
   updated_at timestamptz not null default now()
 );
+alter table push_tokens add column if not exists kind text not null default 'fcm';
 
 alter table telemetry   enable row level security;
 alter table events      enable row level security;

@@ -1,5 +1,8 @@
 // Public (browser) configuration. Secrets never go here: server-only keys are read in app/api routes.
 
+/** Template placeholders from .env.example ("your-cluster", "your-project") count as not set. */
+export const real = (v: string | undefined) => (v && !/your-/i.test(v) ? v : "");
+
 export const config = {
   /** The one real ThandaPuck. */
   deviceId: process.env.NEXT_PUBLIC_DEVICE_ID || "tgpuck-01",
@@ -7,16 +10,16 @@ export const config = {
   deviceFeeder: "f1",
   mqtt: {
     /** e.g. wss://xxxx.s1.eu.hivemq.cloud:8884/mqtt */
-    url: process.env.NEXT_PUBLIC_MQTT_URL || "",
+    url: real(process.env.NEXT_PUBLIC_MQTT_URL),
     username: process.env.NEXT_PUBLIC_MQTT_USERNAME || "",
     password: process.env.NEXT_PUBLIC_MQTT_PASSWORD || "",
   },
   supabase: {
-    url: process.env.NEXT_PUBLIC_SUPABASE_URL || "",
+    url: real(process.env.NEXT_PUBLIC_SUPABASE_URL),
     anonKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "",
   },
   /** Base URL for API routes. Empty on the website (same origin); the Android app sets the deployed URL. */
-  apiBase: process.env.NEXT_PUBLIC_API_BASE || "",
+  apiBase: real(process.env.NEXT_PUBLIC_API_BASE),
   demoVideo: process.env.NEXT_PUBLIC_DEMO_VIDEO_URL || "https://youtu.be/_PvnuCjrQC8",
   repoUrl: process.env.NEXT_PUBLIC_REPO_URL || "",
 } as const;

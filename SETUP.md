@@ -1,0 +1,118 @@
+# ThandaGrid: going live (your part)
+
+Everything below is free. It takes about an hour. After each step run `cd web && npm run check`: it tests every key
+you have filled in and says exactly what to fix. It never prints a key.
+
+Three local files hold the values. They are git-ignored and already created for you:
+
+| File | Used by |
+|---|---|
+| `web/.env.local` | the website (and Vercel, step 5) |
+| `ThandaGrid_main/mobile/.env.local` | the family app |
+| `firmware/ThandaPuck/secrets.h` | the ThandaPuck |
+
+`TELEMETRY_SECRET` (website) and `API_SECRET` (firmware) are already filled with the same random value. Keep them
+equal and never share them.
+
+## 1. HiveMQ Cloud (live data between the puck and the apps)
+
+1. hivemq.com -> Sign up -> create a free **Serverless** cluster.
+2. Overview tab: copy the cluster URL, e.g. `abc123.s1.eu.hivemq.cloud`.
+3. Access Management -> Credentials, create three:
+
+   | Username | Permission | Goes in |
+   |---|---|---|
+   | `thandapuck-device` | publish and subscribe `thandagrid/v1/#` | `secrets.h`: `MQTT_USER`, `MQTT_PASSWORD` |
+   | `thandagrid-web` | subscribe `thandagrid/v1/#`; publish `thandagrid/v1/+/cmd` and `thandagrid/v1/feeder/+/dr` | `web/.env.local`: `NEXT_PUBLIC_MQTT_USERNAME`, `NEXT_PUBLIC_MQTT_PASSWORD` |
+   | `thandagrid-family` | subscribe `thandagrid/v1/#`; publish `thandagrid/v1/+/cmd` | `mobile/.env.local`: `EXPO_PUBLIC_MQTT_USERNAME`, `EXPO_PUBLIC_MQTT_PASSWORD` |
+
+   If your plan only offers "publish and subscribe" for everything, use that for now; still keep three separate
+   passwords so you can change one without the others.
+4. URLs:
+   - `secrets.h`: `MQTT_HOST` = the cluster URL (no `https://`), `MQTT_PORT` = `8883`
+   - `web/.env.local`: `NEXT_PUBLIC_MQTT_URL=wss://<cluster>:8884/mqtt`
+   - `mobile/.env.local`: `EXPO_PUBLIC_MQTT_URL=wss://<cluster>:8884/mqtt`
+
+The browser and app passwords end up inside the app bundle. That is why they are separate, limited credentials.
+
+## 2. Supabase (device history, event log, push tokens)
+
+1. supabase.com -> New project (region Mumbai `ap-south-1`).
+2. SQL Editor -> paste all of `web/supabase/schema.sql` -> Run.
+3. Project settings -> API -> copy into `web/.env.local`:
+   - Project URL -> `NEXT_PUBLIC_SUPABASE_URL`
+   - `anon` `public` key -> `NEXT_PUBLIC_SUPABASE_ANON_KEY` (read only, safe in the browser)
+   - `service_role` key -> `SUPABASE_SERVICE_ROLE_KEY` (server only: never in the app or the firmware)
+
+## 3. Gemini (Saathi and the AI feeder brief)
+
+1. aistudio.google.com/apikey -> Create API key.
+2. `web/.env.local`: `GEMINI_API_KEY=<key>`. Leave `GEMINI_MODEL=gemini-3.8-flash`
+   (`gemini-2.5-flash` was deprecated on 1 December 2026).
+
+The key stays on the server: the app and website only call `/api/saathi` and `/api/brief`.
+
+## 4. Check everything locally
+
+```
+cd web
+npm run check          # every line should show a tick
+npm run dev            # http://localhost:3000, try /home -> Saathi, /discom, /device
+```
+
+## 5. Vercel (the website, the API, and the family app at /home)
+
+1. Push this repository to your GitHub (a new repo; `ThandaGrid_main/` stays in its own repo).
+2. vercel.com -> Add New -> Project -> import the repo -> **Root Directory: `web`** -> Framework: Next.js.
+3. Settings -> Environment Variables: add every line of `web/.env.local` (Production and Preview).
+4. Deploy. Then open `https://<your-site>.vercel.app/api/health?db=1`: every service should say
+   `"configured": true` and every table `true`.
+5. Copy the site URL; you need it below.
+
+## 6. The ThandaPuck
+
+1. `secrets.h`: `WIFI_SSID`, `WIFI_PASSWORD` (2.4 GHz network), the HiveMQ values from step 1,
+   `API_TELEMETRY_URL=https://<your-site>.vercel.app/api/telemetry`.
+2. Arduino IDE 2, board "ESP32 Dev Module" (or ESP32-C3), **Tools -> Partition Scheme -> Huge APP**.
+3. Libraries: PubSubClient, ArduinoJson, DHT sensor library for ESPx. Upload `firmware/ThandaPuck/ThandaPuck.ino`.
+4. Serial monitor (115200): `[mqtt] connected`, then one line a minute. `/device` on the website now shows
+   LIVE DEVICE.
+
+The family app can also set up Wi-Fi over Bluetooth (QR -> Bluetooth -> Wi-Fi) once the puck is flashed; then
+`WIFI_SSID` in `secrets.h` is only the fallback.
+
+## 7. The family app (ThandaGrid_main/mobile)
+
+1. `mobile/.env.local`: `EXPO_PUBLIC_USE_MOCK=false` and `EXPO_PUBLIC_API_BASE=https://<your-site>.vercel.app`.
+2. Website copy: `cd web && node scripts/build-family.mjs`, then commit `web/public/family` and redeploy.
+3. Android APK (built in Expo's cloud, because this PC has no Android NDK):
+   ```
+   cd ThandaGrid_main/mobile
+   npx eas-cli@latest login          # free Expo account
+   npx eas-cli@latest init           # links the project and adds its id (needed for push notifications)
+   npx eas-cli@latest env:create --environment preview --name EXPO_PUBLIC_USE_MOCK --value false
+   # repeat env:create for EXPO_PUBLIC_MQTT_URL, EXPO_PUBLIC_MQTT_USERNAME, EXPO_PUBLIC_MQTT_PASSWORD, EXPO_PUBLIC_API_BASE
+   npx eas-cli@latest build -p android --profile preview
+   ```
+   EAS does not upload `.env.local`, which is why the values go in with `env:create`. The build ends with a link
+   to the APK.
+4. Install on a phone, sign in, Settings -> Notifications on. The phone registers for DISCOM requests.
+
+## 8. Optional: push for the DISCOM app (Capacitor, FCM)
+
+1. console.firebase.google.com -> new project -> add an Android app with package `in.thandagrid.app`.
+2. Download `google-services.json` -> `web/android/app/`.
+3. Project settings -> Service accounts -> Generate new private key -> paste the JSON (or its base64) as
+   `FIREBASE_SERVICE_ACCOUNT` in Vercel.
+4. `web/.env.local`: `NEXT_PUBLIC_PUSH_ENABLED=1` and `NEXT_PUBLIC_API_BASE=https://<your-site>.vercel.app`,
+   then `cd web && npm run build:app && cd android && gradlew assembleDebug`.
+
+## End-to-end test
+
+1. Puck on, `/device` shows LIVE DEVICE with the DHT11 reading.
+2. Family app Home shows **Live · Puck online** and the same reading. Press **I feel hot**: the puck's serial log
+   shows `FEEL_HOT`, and within 5 minutes the AC setting drops 2 °C.
+3. On `/discom`, move the simulated clock into 7 to 11 PM and press **Ask for help** on Feeder 1: the family app
+   shows the request (on screen and as a push), the puck's mode becomes GRID HELP, and the DISCOM banner shows the
+   real puck's mode.
+4. Ask Saathi "AC 28 pe kyun hai?" in the app and on the website.

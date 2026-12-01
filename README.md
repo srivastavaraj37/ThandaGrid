@@ -18,6 +18,9 @@ Team: **Saianshi Mohapatra** (team leader), **Esha Agarwal**, **Raj Srivastava**
 - Demo video: https://youtu.be/_PvnuCjrQC8
 - Architecture diagram: [PNG](docs/architecture.png) · [PDF](docs/architecture.pdf)
 
+**Going live** (HiveMQ, Supabase, Gemini, Vercel, the puck, the family app APK): follow [SETUP.md](SETUP.md), then
+run `cd web && npm run check`.
+
 ## Real vs simulated data
 
 There is **one real device**: our breadboard ThandaPuck with a DHT11 sensor. The family app shows its readings
