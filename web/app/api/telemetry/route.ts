@@ -3,7 +3,8 @@
 
 import { isTelemetry, type DeviceEvent } from "@/lib/contract";
 import { json, preflight } from "@/lib/server/http";
-import { serverInsert, telemetryToRow } from "@/lib/supabase";
+import { serverInsert } from "@/lib/server/supabaseAdmin";
+import { telemetryToRow } from "@/lib/supabase";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

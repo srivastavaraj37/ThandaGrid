@@ -6,7 +6,7 @@
 import { isExpoToken, sendExpoPush } from "@/lib/server/expoPush";
 import { fcmConfigured, sendPush } from "@/lib/server/fcm";
 import { json, preflight, rateLimited } from "@/lib/server/http";
-import { serverSelect } from "@/lib/supabase";
+import { serverSelect } from "@/lib/server/supabaseAdmin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

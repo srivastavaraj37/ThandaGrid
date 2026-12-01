@@ -3,7 +3,7 @@
 
 import { isExpoToken } from "@/lib/server/expoPush";
 import { json, preflight, rateLimited } from "@/lib/server/http";
-import { serverInsert } from "@/lib/supabase";
+import { serverInsert } from "@/lib/server/supabaseAdmin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

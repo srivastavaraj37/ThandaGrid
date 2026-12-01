@@ -1,5 +1,5 @@
 // Supabase over its REST API (PostgREST). Browser reads with the anon key (read-only by RLS);
-// the server writes with the service role key in app/api routes. Schema: /web/supabase/schema.sql.
+// the server writes with the service role key in lib/server/supabaseAdmin.ts (server only). Schema: /web/supabase/schema.sql.
 
 import { config, supabaseConfigured } from "./config";
 import type { DeviceEvent, DeviceMode, Telemetry } from "./contract";
@@ -76,29 +76,3 @@ export const fetchLatestTelemetry = async (deviceId: string) =>
 
 export const fetchEvents = (deviceId: string, limit = 50) =>
   read<EventRow>(`events?device_id=eq.${encodeURIComponent(deviceId)}&order=ts.desc&limit=${limit}`);
-
-/** Server only: insert rows with the service role key. */
-export async function serverInsert(table: "telemetry" | "events" | "push_tokens", rows: object | object[], upsertOn?: string) {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) throw new Error("Supabase is not configured on the server");
-  const res = await fetch(`${url}/rest/v1/${table}${upsertOn ? `?on_conflict=${upsertOn}` : ""}`, {
-    method: "POST",
-    headers: {
-      ...supabaseHeaders(key),
-      "Content-Type": "application/json",
-      Prefer: upsertOn ? "resolution=merge-duplicates,return=minimal" : "return=minimal",
-    },
-    body: JSON.stringify(rows),
-  });
-  if (!res.ok) throw new Error(`Supabase insert ${res.status}: ${await res.text()}`);
-}
-
-/** Server only: read with the service role key. */
-export async function serverSelect<T>(path: string): Promise<T[]> {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) return [];
-  const res = await fetch(`${url}/rest/v1/${path}`, { headers: supabaseHeaders(key), cache: "no-store" });
-  return res.ok ? res.json() : [];
-}
