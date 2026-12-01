@@ -1,6 +1,7 @@
 import { config } from '@/lib/config';
 import type { ConnectionState, Telemetry } from '@/lib/types';
 import { INITIAL_TELEMETRY } from '@/data/mock';
+import { asDemoReading } from '@/lib/liveState';
 import { Controller, Mode } from '@/lib/tg-logic';
 import {
   type DrMessage,
@@ -67,7 +68,7 @@ export class MockPuckTransport implements PuckTransport {
   async start(_deviceId: string, handlers: TransportHandlers, options?: TransportStartOptions): Promise<void> {
     this.handlers = handlers;
     this.online = options?.online ?? true;
-    this.state = { ...(options?.initialTelemetry ?? INITIAL_TELEMETRY), overrideUntil: null };
+    this.state = asDemoReading({ ...(options?.initialTelemetry ?? INITIAL_TELEMETRY), overrideUntil: null });
     this.acWanted = this.state.acOn;
     this.rh = this.state.humidity;
     handlers.onConnection(this.online ? 'online' : 'offline');

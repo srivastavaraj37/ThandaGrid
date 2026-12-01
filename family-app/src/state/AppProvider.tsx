@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { apiUrl, config, firebaseConfigured } from '@/lib/config';
+import { usesLocalSession } from '@/lib/liveState';
 import { FEEDER_ID } from '@/lib/thandaContract';
 import type {
   ActiveGridHelp,
@@ -189,12 +190,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setGridEvents(cachedGridEvents);
       setActiveGridHelp(cachedActiveGridHelp);
       // Without Firebase (demo, or live mode before Firebase is set up) the local sign-in is remembered.
-      if (config.useMock || !firebaseConfigured) setSession(cachedSession === true);
+      if (usesLocalSession(config.useMock, firebaseConfigured)) setSession(cachedSession === true);
       setReady(true);
     })();
     const stopAuth = watchAuth((user) => {
       setUserId(user?.uid ?? null);
-      if (!config.useMock && firebaseConfigured) setSession(Boolean(user));
+      if (!usesLocalSession(config.useMock, firebaseConfigured)) setSession(Boolean(user));
       setAuthReady(true);
     });
     return () => {
@@ -453,7 +454,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       activeGridHelp,
       signIn: () => {
         setSession(true);
-        if (settings.mockMode || config.useMock || !firebaseConfigured) void writeJson(STORAGE_KEYS.session, true);
+        if (usesLocalSession(config.useMock, firebaseConfigured, settings.mockMode)) void writeJson(STORAGE_KEYS.session, true);
       },
       signOut: () => {
         setSession(false);

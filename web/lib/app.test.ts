@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { topics as appTopics } from "../../family-app/src/lib/thandaContract";
+import { topics as appTopics, fromPuckTelemetry } from "../../family-app/src/lib/thandaContract";
+import { asDemoReading, homeReadingState, usesLocalSession } from "../../family-app/src/lib/liveState";
 import { topics } from "./contract";
 import { unknownNumbers } from "./server/gemini";
 import { isFresh } from "./use-device";
@@ -56,5 +57,34 @@ describe("lab and forecast", () => {
     const hot = forecastFeeder(FEEDERS[2], 44, 30);
     expect(hot.basePeak).toBeGreaterThan(cool.basePeak);
     expect(hot.tgPeak).toBeLessThan(hot.basePeak);
+  });
+});
+
+describe("family app live mode: no sample readings, sign-in kept (approved fixes)", () => {
+  const sample = { temp: 26, humidity: 50, acOn: true, setTemp: 27, fan: "low" as const, mode: "cool" as const, overrideUntil: null, ts: 0, live: undefined as boolean | undefined }; // sample: no live flag
+  const puck = { roomC: 28.1, roomRH: 61, acOn: true, setC: 28, fan: 1, mode: "PEAK" as const, ts: 1_780_000_000 };
+  it("readings parsed from the real puck are marked live", () => {
+    expect(fromPuckTelemetry(puck as never, null).live).toBe(true);
+  });
+  it("live mode: sample values (not from the puck) are never shown; demo puck offered", () => {
+    expect(homeReadingState(false, sample, "online")).toEqual({ noLiveReading: true, offerDemo: true });
+  });
+  it("live mode, puck offline: last real reading shown, demo puck offered", () => {
+    expect(homeReadingState(false, { ...sample, live: true }, "offline")).toEqual({ noLiveReading: false, offerDemo: true });
+  });
+  it("live mode, puck online with a real reading: no demo offer", () => {
+    expect(homeReadingState(false, { ...sample, live: true }, "online")).toEqual({ noLiveReading: false, offerDemo: false });
+  });
+  it("demo puck: shows its own readings, no demo offer", () => {
+    expect(homeReadingState(true, sample, "online")).toEqual({ noLiveReading: false, offerDemo: false });
+  });
+  it("demo puck readings are never live, even when started from a cached real reading", () => {
+    expect(asDemoReading({ ...sample, live: true }).live).toBe(false);
+  });
+  it("sign-in kept on the phone without Firebase (live or demo), Firebase restores it otherwise", () => {
+    expect(usesLocalSession(false, false)).toBe(true); // live mode, Firebase not set up
+    expect(usesLocalSession(true, true)).toBe(true); // demo build
+    expect(usesLocalSession(false, true, true)).toBe(true); // demo puck switched on
+    expect(usesLocalSession(false, true)).toBe(false); // live with Firebase: Firebase keeps the session
   });
 });

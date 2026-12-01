@@ -12,6 +12,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, radii, spacing } from '@/theme';
 import { useApp } from '@/state/AppProvider';
 import { config } from '@/lib/config';
+import { homeReadingState } from '@/lib/liveState';
 import { useTranslation } from '@/i18n';
 import { useNow } from '@/lib/useNow';
 import {
@@ -69,8 +70,7 @@ export default function HomeScreen() {
   const stale = connection !== 'online' || now - telemetry.ts > 90_000;
   const displaySetTemp = toDisplayTemp(telemetry.setTemp, settings.unit);
   // Live mode: only readings that really came from the puck are shown, never sample values.
-  const noLiveReading = !settings.mockMode && !telemetry.live;
-  const offerDemo = !settings.mockMode && (connection !== 'online' || noLiveReading);
+  const { noLiveReading, offerDemo } = homeReadingState(settings.mockMode, telemetry, connection);
   const readingAt = formatClock(new Date(telemetry.ts).getHours() * 60 + new Date(telemetry.ts).getMinutes());
   const minDisplay = toDisplayTemp(18, settings.unit);
   const maxDisplay = toDisplayTemp(30, settings.unit);
