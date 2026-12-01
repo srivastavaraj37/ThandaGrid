@@ -1,0 +1,95 @@
+/** Ceiling fan speed. The puck uses off, low and medium; high is never chosen by the comfort rules. */
+export type FanSpeed = 'off' | 'low' | 'medium' | 'high';
+export type AcMode = 'cool' | 'fan';
+
+/** Last state reported by a puck. `ts` is epoch milliseconds. */
+export interface Telemetry {
+  temp: number;
+  humidity: number;
+  acOn: boolean;
+  setTemp: number;
+  fan: FanSpeed;
+  mode: AcMode;
+  overrideUntil: number | null;
+  ts: number;
+  /** Fields below come from the real ThandaPuck firmware (see lib/thandaContract.ts). */
+  /** Comfort-rule mode the puck is in right now. */
+  puckMode?: import('./thandaContract').PuckMode;
+  /** Minutes after 11 PM this home returns from the peak setting (spread so the grid sees no spike). */
+  slot?: number;
+  /** Sensor model, e.g. DHT11 (whole degrees) or SHT31. */
+  sensor?: string;
+  firmware?: string;
+  /** The puck runs its demo clock (DEMO_MODE). */
+  demo?: boolean;
+  /** The puck's clock, minute of day. */
+  minute?: number;
+  /** The family's choice while the puck waits to send it (it never sends IR more often than every 5 minutes). */
+  pendingSet?: number;
+}
+
+/** What the app sends to `thanda/{deviceId}/cmd`. */
+export interface PuckCommand {
+  power: boolean;
+  setTemp: number;
+  fan: FanSpeed;
+  mode: AcMode;
+  override: number | null;
+}
+
+export interface Device {
+  id: string;
+  name: string;
+  room: string;
+  online: boolean;
+  firmwareVersion: string;
+  /** Wi-Fi RSSI in dBm (e.g. -52). */
+  wifiSignal?: number;
+}
+
+export interface DailyStat {
+  /** yyyy-mm-dd */
+  date: string;
+  kWh: number;
+  rupeesSaved: number;
+}
+
+export type GridEventStatus = 'pending' | 'accepted' | 'declined';
+
+export interface GridEvent {
+  id: string;
+  title: string;
+  message: string;
+  createdAt: number;
+  status: GridEventStatus;
+  credits: number;
+  durationMinutes?: number;
+}
+
+export interface ActiveGridHelp {
+  eventId: string;
+  startedAt: number;
+  endsAt: number;
+  untilLabel: string;
+  credits: number;
+}
+
+export type ConnectionState = 'connecting' | 'online' | 'offline';
+
+export interface AppSettings {
+  language: 'english' | 'hindi' | 'tamil';
+  unit: 'celsius' | 'fahrenheit';
+  notifications: boolean;
+  comfortLimit: number;
+  mockMode: boolean;
+}
+
+/** Minutes since midnight. The daily plan is deliberately simple and local to the device. */
+export interface DayPlan {
+  /** Start of the grid peak window. */
+  peakStart: number;
+  /** End of the grid peak window. */
+  peakEnd: number;
+  /** When the room is pre-cooled ahead of the peak. */
+  precoolAt: number;
+}

@@ -1,0 +1,144 @@
+import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import { Wind } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useReducedMotion } from 'react-native-reanimated';
+import { colors, radii, spacing } from '@/theme';
+import type { GridEvent } from '@/lib/types';
+import { haptic } from '@/lib/haptics';
+import { PressableScale } from '@/components/ui/PressableScale';
+import { T } from '@/components/ui/T';
+
+interface Props {
+  event: GridEvent | null;
+  onAccept: (id: string) => void;
+  onDecline: (id: string) => void;
+}
+
+/** Peach-toned bottom sheet inviting the user to help ease grid peak load. */
+export function GridRequestSheet({ event, onAccept, onDecline }: Props) {
+  const insets = useSafeAreaInsets();
+  const reduced = useReducedMotion();
+
+  if (!event) return null;
+
+  return (
+    <Modal
+      visible
+      transparent
+      animationType={reduced ? 'none' : 'slide'}
+      onRequestClose={() => onDecline(event.id)}>
+      <View style={styles.overlay}>
+        <Pressable
+          style={styles.backdrop}
+          onPress={() => {
+            haptic.tap();
+            onDecline(event.id);
+          }}
+          accessibilityLabel="Dismiss grid request"
+        />
+        <View
+          style={[
+            styles.sheet,
+            { paddingBottom: Math.max(insets.bottom, spacing.lg) },
+          ]}>
+          <View style={styles.header}>
+            <View style={styles.badge}>
+              <Wind size={18} strokeWidth={1.75} color={colors.ink} />
+            </View>
+            <T variant="section">{event.title || 'Grid help'}</T>
+          </View>
+
+          <T variant="body" style={styles.message}>
+            {event.message}
+          </T>
+
+          <View style={styles.actions}>
+            <PressableScale
+              onPress={() => {
+                haptic.confirm();
+                onAccept(event.id);
+              }}
+              accessibilityLabel="Help"
+              accessibilityHint="Turns the fan up while keeping your AC at 28 degrees"
+              style={styles.primaryTouch}>
+              <View style={styles.primaryButton}>
+                <T variant="button" style={styles.primaryLabel}>
+                  Help
+                </T>
+              </View>
+            </PressableScale>
+
+            <Pressable
+              onPress={() => {
+                haptic.tap();
+                onDecline(event.id);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Not tonight"
+              hitSlop={8}
+              style={styles.textButton}>
+              <T variant="button" tone="muted">
+                Not tonight
+              </T>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  overlay: { flex: 1, justifyContent: 'flex-end' },
+  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: colors.ink20 },
+  sheet: {
+    backgroundColor: colors.peachSoft,
+    borderTopLeftRadius: radii.surface,
+    borderTopRightRadius: radii.surface,
+    paddingHorizontal: spacing.screen,
+    paddingTop: spacing.lg,
+    gap: spacing.md,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  badge: {
+    width: 36,
+    height: 36,
+    borderRadius: radii.pill,
+    backgroundColor: colors.peach,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  message: {
+    color: colors.ink,
+  },
+  actions: {
+    marginTop: spacing.xs,
+    gap: spacing.xs,
+  },
+  primaryTouch: {
+    minHeight: 56,
+    justifyContent: 'center',
+  },
+  primaryButton: {
+    minHeight: 56,
+    borderRadius: radii.pill,
+    backgroundColor: colors.peach,
+    borderWidth: 1,
+    borderColor: colors.peachDeep,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.lg,
+  },
+  primaryLabel: {
+    color: colors.ink,
+  },
+  textButton: {
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});
