@@ -18,7 +18,7 @@ Team: **Saianshi Mohapatra** (team leader), **Esha Agarwal**, **Raj Srivastava**
 - Demo video: https://youtu.be/_PvnuCjrQC8
 - Architecture diagram: [PNG](docs/architecture.png) · [PDF](docs/architecture.pdf)
 
-**Going live** (HiveMQ, Supabase, Gemini, Vercel, the puck, the family app APK): follow [SETUP.md](SETUP.md), then
+**Going live** (EMQX Cloud, Supabase, Gemini, Vercel, the puck, the family app APK): follow [SETUP.md](SETUP.md), then
 run `cd web && npm run check`.
 
 ## Real vs simulated data
@@ -64,7 +64,7 @@ docs/         architecture diagram (SVG, PNG, PDF), screenshots
 
 **Family app (ThandaGrid_main/mobile)**
 1. `cd ThandaGrid_main/mobile && npm ci`, then copy `.env.example` to `.env.local` (`EXPO_PUBLIC_USE_MOCK=false`,
-   the HiveMQ `wss://` URL and the read-mostly web credential, `EXPO_PUBLIC_API_BASE` = the deployed site)
+   the EMQX `wss://...:8084/mqtt` URL and the `thandagrid-family` credential, `EXPO_PUBLIC_API_BASE` = the deployed site)
 2. `npm start` (Expo Go / dev client), `npm run typecheck`, `npx expo lint`
 3. Android APK in the cloud: `npx eas-cli@latest build -p android --profile preview` (needs a free Expo account).
    For the website: `cd web && node scripts/build-family.mjs` rebuilds `web/public/family`.
@@ -80,7 +80,7 @@ docs/         architecture diagram (SVG, PNG, PDF), screenshots
 
 | Service | Used for | Setup |
 |---|---|---|
-| HiveMQ Cloud | MQTT broker for the puck and the apps | create a cluster and two credentials: `thandapuck-device` (publish and subscribe `thandagrid/v1/#`) and `thandagrid-web` (subscribe `thandagrid/v1/#`, publish only `thandagrid/v1/+/cmd` and `thandagrid/v1/feeder/+/dr`) |
+| EMQX Cloud Serverless | MQTT broker for the puck (TLS 8883) and the apps (WebSocket TLS 8084, `/mqtt`) | three credentials and ACL rules, see SETUP.md step 1 |
 | Supabase | device history and events | run `web/supabase/schema.sql` in the SQL editor |
 | Vercel | hosting the web app and API routes | import the repo, root directory `web`, add the variables from `.env.example` |
 | Google Gemini | Saathi assistant and AI feeder brief | `GEMINI_API_KEY` on the server only |

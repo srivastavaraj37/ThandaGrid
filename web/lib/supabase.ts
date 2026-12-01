@@ -4,6 +4,14 @@
 import { config, supabaseConfigured } from "./config";
 import type { DeviceEvent, DeviceMode, Telemetry } from "./contract";
 
+/**
+ * Request headers for a Supabase key. New-style keys (sb_publishable_..., sb_secret_...) are not JWTs and go only in
+ * the apikey header; legacy JWT keys (eyJ...) also go in Authorization.
+ */
+export function supabaseHeaders(key: string): Record<string, string> {
+  return key.startsWith("sb_") ? { apikey: key } : { apikey: key, Authorization: `Bearer ${key}` };
+}
+
 export interface TelemetryRow {
   device_id: string;
   ts: string; // ISO
@@ -50,7 +58,7 @@ export function telemetryToRow(deviceId: string, t: Telemetry): TelemetryRow {
 async function read<T>(path: string): Promise<T[]> {
   if (!supabaseConfigured()) return [];
   const res = await fetch(`${config.supabase.url}/rest/v1/${path}`, {
-    headers: { apikey: config.supabase.anonKey, Authorization: `Bearer ${config.supabase.anonKey}` },
+    headers: supabaseHeaders(config.supabase.anonKey),
     cache: "no-store",
   });
   if (!res.ok) throw new Error(`Supabase ${res.status}`);
@@ -77,8 +85,7 @@ export async function serverInsert(table: "telemetry" | "events" | "push_tokens"
   const res = await fetch(`${url}/rest/v1/${table}${upsertOn ? `?on_conflict=${upsertOn}` : ""}`, {
     method: "POST",
     headers: {
-      apikey: key,
-      Authorization: `Bearer ${key}`,
+      ...supabaseHeaders(key),
       "Content-Type": "application/json",
       Prefer: upsertOn ? "resolution=merge-duplicates,return=minimal" : "return=minimal",
     },
@@ -92,6 +99,6 @@ export async function serverSelect<T>(path: string): Promise<T[]> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) return [];
-  const res = await fetch(`${url}/rest/v1/${path}`, { headers: { apikey: key, Authorization: `Bearer ${key}` }, cache: "no-store" });
+  const res = await fetch(`${url}/rest/v1/${path}`, { headers: supabaseHeaders(key), cache: "no-store" });
   return res.ok ? res.json() : [];
 }

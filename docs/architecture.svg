@@ -57,7 +57,7 @@
 
   <!-- CLOUD -->
   <rect x="560" y="150" width="460" height="110" rx="20" class="box"/>
-  <text x="584" y="188" class="t">HiveMQ Cloud (MQTT broker)</text>
+  <text x="584" y="188" class="t">EMQX Cloud (MQTT broker)</text>
   <text x="584" y="216" class="b">thandagrid/v1/{device}/telemetry · event · status</text>
   <text x="584" y="240" class="b">…/{device}/cmd · feeder/{id}/dr (retained)</text>
 
@@ -121,7 +121,7 @@
   <!-- CLOUD <-> APPS -->
   <path d="M1022 196 H1178" class="ln" marker-start="url(#a)" marker-end="url(#a)"/>
   <text x="1032" y="186" class="l">live data, commands</text>
-  <text x="1032" y="216" class="s">MQTT over WebSockets</text>
+  <text x="1032" y="216" class="s">WebSockets TLS, 8084</text>
   <path d="M1178 380 H1022" class="ln" marker-end="url(#a)"/>
   <text x="1032" y="370" class="l">Saathi, AI brief,</text>
   <text x="1032" y="400" class="s">push (HTTPS)</text>

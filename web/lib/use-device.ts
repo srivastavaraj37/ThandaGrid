@@ -1,6 +1,6 @@
 "use client";
 
-// Live data from the one real ThandaPuck over MQTT (HiveMQ Cloud, WebSockets + TLS).
+// Live data from the one real ThandaPuck over MQTT (EMQX Cloud Serverless, WebSockets + TLS on port 8084).
 // Never invents values: if there is no message, the UI shows "offline" with the last time seen.
 
 import type { MqttClient } from "mqtt";

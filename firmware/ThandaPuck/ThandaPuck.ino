@@ -1,6 +1,6 @@
 // ThandaPuck firmware 0.3.0 (ESP32 / ESP32-C3), Arduino core 3.x.
 // The comfort rules live only in tg_logic.h (tested on a laptop with ../test_logic.cpp). This file connects them to
-// the sensor, the IR LED / receiver, Wi-Fi, MQTT (HiveMQ Cloud, TLS) and the ThandaGrid web API.
+// the sensor, the IR LED / receiver, Wi-Fi, MQTT (EMQX Cloud Serverless, TLS on 8883) and the ThandaGrid web API.
 //
 // Libraries: PubSubClient, ArduinoJson (7.x), DHT sensor library for ESPx, Adafruit SHT31 (if SENSOR_SHT31),
 // IRremoteESP8266 (if USE_IR), Adafruit SSD1306 + Adafruit GFX (if USE_OLED). BLE and Preferences are in the core.
@@ -131,7 +131,7 @@ void blink(uint32_t ms) { ledUntil = millis() + ms; }
 void postJson(const String& body) {
   if (WiFi.status() != WL_CONNECTED) return;
   WiFiClientSecure net;
-  net.setCACert(ROOT_CA);
+  net.setCACert(HTTPS_ROOT_CA);   // Vercel
   HTTPClient http;
   http.setTimeout(6000);
   if (!http.begin(net, API_TELEMETRY_URL)) return;
@@ -516,7 +516,7 @@ void setup() {
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
 #endif
   configTzTime(TZ_INFO, "pool.ntp.org", "time.google.com");
-  mqttNet.setCACert(ROOT_CA);
+  mqttNet.setCACert(MQTT_ROOT_CA);   // EMQX Cloud, port 8883
   mqtt.setServer(MQTT_HOST, MQTT_PORT);
   mqtt.setBufferSize(512);
   mqtt.setKeepAlive(30);

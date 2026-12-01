@@ -41,6 +41,14 @@ create table if not exists push_tokens (
 );
 alter table push_tokens add column if not exists kind text not null default 'fcm';
 
+-- Table privileges. New Supabase projects do not grant these automatically to tables made in SQL,
+-- so without them every request fails with "permission denied for table" (42501), even with valid keys.
+-- Row level security below still decides which rows each role may see.
+grant usage on schema public to anon, authenticated, service_role;
+grant select on telemetry, events to anon, authenticated;
+grant select, insert, update, delete on telemetry, events, push_tokens to service_role;
+grant usage, select on all sequences in schema public to service_role;
+
 alter table telemetry   enable row level security;
 alter table events      enable row level security;
 alter table push_tokens enable row level security;

@@ -14,26 +14,38 @@ Three local files hold the values. They are git-ignored and already created for 
 `TELEMETRY_SECRET` (website) and `API_SECRET` (firmware) are already filled with the same random value. Keep them
 equal and never share them.
 
-## 1. HiveMQ Cloud (live data between the puck and the apps)
+## 1. EMQX Cloud Serverless (live data between the puck and the apps)
 
-1. hivemq.com -> Sign up -> create a free **Serverless** cluster.
-2. Overview tab: copy the cluster URL, e.g. `abc123.s1.eu.hivemq.cloud`.
-3. Access Management -> Credentials, create three:
+1. cloud.emqx.com -> create a **Serverless** deployment (region close to India, e.g. Singapore).
+2. Overview -> Connection information: note the address (`<deployment>.ala.<region>.emqxsl.com`) and download the
+   CA certificate (already saved as `firmware/ThandaPuck/emqxsl-ca.crt`, built into `ca_cert.h`).
+3. Access Control -> Authentication: the three users
 
-   | Username | Permission | Goes in |
+   | Username | Goes in |
+   |---|---|
+   | `thandapuck-device` | `secrets.h`: `MQTT_USER`, `MQTT_PASSWORD` |
+   | `thandagrid-web` | `web/.env.local`: `NEXT_PUBLIC_MQTT_USERNAME`, `NEXT_PUBLIC_MQTT_PASSWORD` |
+   | `thandagrid-family` | `mobile/.env.local`: `EXPO_PUBLIC_MQTT_USERNAME`, `EXPO_PUBLIC_MQTT_PASSWORD` |
+
+4. Access Control -> Authorization, rules per username (allow rules first):
+
+   | Username | Subscribe | Publish |
    |---|---|---|
-   | `thandapuck-device` | publish and subscribe `thandagrid/v1/#` | `secrets.h`: `MQTT_USER`, `MQTT_PASSWORD` |
-   | `thandagrid-web` | subscribe `thandagrid/v1/#`; publish `thandagrid/v1/+/cmd` and `thandagrid/v1/feeder/+/dr` | `web/.env.local`: `NEXT_PUBLIC_MQTT_USERNAME`, `NEXT_PUBLIC_MQTT_PASSWORD` |
-   | `thandagrid-family` | subscribe `thandagrid/v1/#`; publish `thandagrid/v1/+/cmd` | `mobile/.env.local`: `EXPO_PUBLIC_MQTT_USERNAME`, `EXPO_PUBLIC_MQTT_PASSWORD` |
+   | `thandagrid-family` | `thandagrid/v1/#` | `thandagrid/v1/+/cmd` only |
+   | `thandagrid-web` | `thandagrid/v1/#` | `thandagrid/v1/+/cmd` and `thandagrid/v1/feeder/+/dr` |
+   | `thandapuck-device` | `thandagrid/v1/#` | `thandagrid/v1/#` (telemetry, events, status) |
 
-   If your plan only offers "publish and subscribe" for everything, use that for now; still keep three separate
-   passwords so you can change one without the others.
-4. URLs:
-   - `secrets.h`: `MQTT_HOST` = the cluster URL (no `https://`), `MQTT_PORT` = `8883`
-   - `web/.env.local`: `NEXT_PUBLIC_MQTT_URL=wss://<cluster>:8884/mqtt`
-   - `mobile/.env.local`: `EXPO_PUBLIC_MQTT_URL=wss://<cluster>:8884/mqtt`
+   Check what your deployment does with topics no rule matches. If it allows them, add a final **deny publish
+   `#`** rule for `thandagrid-family` and `thandagrid-web`, otherwise their limits do not hold.
+   `npm run check` measures the real ACL of each account and compares it with this table.
+5. Addresses:
+   - `secrets.h`: `MQTT_HOST` = the deployment address (no scheme), `MQTT_PORT` = `8883` (MQTT over TLS)
+   - `web/.env.local`: `NEXT_PUBLIC_MQTT_URL=wss://<deployment>.emqxsl.com:8084/mqtt`
+   - `mobile/.env.local`: `EXPO_PUBLIC_MQTT_URL=wss://<deployment>.emqxsl.com:8084/mqtt`
 
-The browser and app passwords end up inside the app bundle. That is why they are separate, limited credentials.
+The browser and app passwords end up inside the app bundle. That is why they are separate, limited accounts.
+Some school, office and public networks block ports 8084 and 8883; if `npm run check` says a port is not
+reachable, try a phone hotspot.
 
 ## 2. Supabase (device history, event log, push tokens)
 
@@ -71,7 +83,7 @@ npm run dev            # http://localhost:3000, try /home -> Saathi, /discom, /d
 
 ## 6. The ThandaPuck
 
-1. `secrets.h`: `WIFI_SSID`, `WIFI_PASSWORD` (2.4 GHz network), the HiveMQ values from step 1,
+1. `secrets.h`: `WIFI_SSID`, `WIFI_PASSWORD` (2.4 GHz network), the EMQX values from step 1,
    `API_TELEMETRY_URL=https://<your-site>.vercel.app/api/telemetry`.
 2. Arduino IDE 2, board "ESP32 Dev Module" (or ESP32-C3), **Tools -> Partition Scheme -> Huge APP**.
 3. Libraries: PubSubClient, ArduinoJson, DHT sensor library for ESPx. Upload `firmware/ThandaPuck/ThandaPuck.ino`.

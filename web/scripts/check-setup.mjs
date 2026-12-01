@@ -18,6 +18,8 @@ function loadEnv(file) {
 const web = loadEnv(resolve(".env.local"));
 const app = loadEnv(resolve("..", "ThandaGrid_main", "mobile", ".env.local"));
 let failures = 0;
+// New-style Supabase keys (sb_...) go only in the apikey header.
+const sbHeaders = (key) => (key.startsWith("sb_") ? { apikey: key } : { apikey: key, Authorization: `Bearer ${key}` });
 const ok = (msg) => console.log(`  ✓ ${msg}`);
 const bad = (msg, fix) => {
   failures++;
@@ -53,18 +55,22 @@ const sb = web.NEXT_PUBLIC_SUPABASE_URL;
 if (!sb || !web.NEXT_PUBLIC_SUPABASE_ANON_KEY) bad("Supabase URL or anon key is empty", "Supabase -> Project settings -> API");
 else {
   const anon = await fetch(`${sb}/rest/v1/telemetry?select=ts&limit=1`, {
-    headers: { apikey: web.NEXT_PUBLIC_SUPABASE_ANON_KEY, Authorization: `Bearer ${web.NEXT_PUBLIC_SUPABASE_ANON_KEY}` },
+    headers: sbHeaders(web.NEXT_PUBLIC_SUPABASE_ANON_KEY),
   }).catch(() => null);
+  const anonBody = anon && !anon.ok ? await anon.text() : "";
   if (anon?.ok) ok("browser can read telemetry (anon key, read only)");
+  else if (anonBody.includes("42501")) bad("keys accepted, but the tables have no grants (permission denied)", "run the updated web/supabase/schema.sql again (it now includes GRANT statements)");
   else if (anon?.status === 404 || anon?.status === 400) bad("table telemetry missing", "run web/supabase/schema.sql in the Supabase SQL editor");
   else bad(`anon read failed (${anon?.status ?? "network"})`, "check the URL and anon key");
   if (!web.SUPABASE_SERVICE_ROLE_KEY) bad("SUPABASE_SERVICE_ROLE_KEY is empty", "Supabase -> Project settings -> API -> service_role (server only)");
   else {
     for (const t of ["events", "push_tokens"]) {
       const r = await fetch(`${sb}/rest/v1/${t}?select=*&limit=1`, {
-        headers: { apikey: web.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${web.SUPABASE_SERVICE_ROLE_KEY}` },
+        headers: sbHeaders(web.SUPABASE_SERVICE_ROLE_KEY),
       }).catch(() => null);
+      const body = r && !r.ok ? await r.text() : "";
       if (r?.ok) ok(`table ${t} reachable (service key)`);
+      else if (body.includes("42501")) bad(`table ${t}: permission denied`, "run the updated web/supabase/schema.sql again (GRANT statements)");
       else bad(`table ${t} not reachable (${r?.status ?? "network"})`, "run web/supabase/schema.sql");
     }
   }
@@ -75,27 +81,93 @@ console.log("Device telemetry (/api/telemetry)");
 if ((web.TELEMETRY_SECRET || "").length >= 16) ok("TELEMETRY_SECRET is set (put the same value in firmware secrets.h as API_SECRET)");
 else bad("TELEMETRY_SECRET missing or shorter than 16 characters", "use a long random string, e.g. `openssl rand -hex 24`");
 
-// 4. HiveMQ (website login, family app login)
-console.log("HiveMQ Cloud (MQTT over WebSockets)");
+// 4. EMQX Cloud Serverless: reachability, login and the ACL each account really has
+console.log("EMQX Cloud (MQTT: WebSocket TLS 8084 /mqtt for apps, TLS 8883 for the puck)");
 const mqtt = (await import("mqtt")).default;
-async function tryMqtt(label, url, username, password) {
-  if (!url || !username) return skip(`${label}: not set`);
-  if (!url.startsWith("wss://")) return bad(`${label}: URL must start with wss:// (port 8884, path /mqtt)`);
-  await new Promise((done) => {
-    const c = mqtt.connect(url, { username, password, connectTimeout: 10_000, reconnectPeriod: 0, clientId: `tg-check-${Math.random().toString(16).slice(2, 8)}` });
-    const finish = (fn) => {
-      fn();
-      c.end(true);
-      done();
-    };
-    c.on("connect", () => finish(() => ok(`${label}: connected as ${username}`)));
-    c.on("error", (e) => finish(() => bad(`${label}: ${e.message}`, "check the cluster URL and this credential in HiveMQ -> Access Management")));
-    setTimeout(() => finish(() => bad(`${label}: no answer in 12 s`, "check the URL (wss://<cluster>:8884/mqtt)")), 12_000);
-  });
+const net = await import("node:net");
+
+function readFirmwareSecrets() {
+  const p = resolve("..", "firmware", "ThandaPuck", "secrets.h");
+  if (!existsSync(p)) return null;
+  const s = readFileSync(p, "utf8");
+  const d = (n) => (s.match(new RegExp(`#define\\s+${n}\\s+"?([^"\\n]*)"?`)) || [])[1]?.trim() || "";
+  const host = d("MQTT_HOST");
+  return { host: /xxxx|example|your-/i.test(host) ? "" : host, port: Number(d("MQTT_PORT")) || 8883, user: d("MQTT_USER"), pass: /^(device-password)?$/.test(d("MQTT_PASSWORD")) ? "" : d("MQTT_PASSWORD") };
 }
-await tryMqtt("website", web.NEXT_PUBLIC_MQTT_URL, web.NEXT_PUBLIC_MQTT_USERNAME, web.NEXT_PUBLIC_MQTT_PASSWORD);
-if (app) await tryMqtt("family app", app.EXPO_PUBLIC_MQTT_URL, app.EXPO_PUBLIC_MQTT_USERNAME, app.EXPO_PUBLIC_MQTT_PASSWORD);
+
+const reachable = (host, port) =>
+  new Promise((done) => {
+    const s = net.connect({ host, port, timeout: 7000 }, () => {
+      s.destroy();
+      done(true);
+    });
+    s.on("timeout", () => {
+      s.destroy();
+      done(false);
+    });
+    s.on("error", () => done(false));
+  });
+
+// Topics under a harmless test device id; nothing is retained.
+const PROBES = {
+  cmd: "thandagrid/v1/acltest/cmd",
+  dr: "thandagrid/v1/feeder/acltest/dr",
+  telemetry: "thandagrid/v1/acltest/telemetry",
+};
+const EXPECTED = {
+  "thandagrid-family": { subscribeAll: true, cmd: true, dr: false, telemetry: false },
+  "thandagrid-web": { subscribeAll: true, cmd: true, dr: true, telemetry: false },
+  "thandapuck-device": { subscribeAll: true, cmd: true, dr: true, telemetry: true }, // documented plan: thandagrid/v1/#
+};
+
+async function aclTest(label, url, username, password) {
+  if (!url || !username || !password) return skip(`${label}: not filled in yet`);
+  const u = new URL(url);
+  if (u.protocol === "wss:" && (u.port !== "8084" || u.pathname !== "/mqtt")) return bad(`${label}: use wss://<deployment>.emqxsl.com:8084/mqtt`);
+  if (u.protocol === "mqtts:" && u.port !== "8883") return bad(`${label}: MQTT over TLS must use port 8883`);
+  if (!(await reachable(u.hostname, Number(u.port)))) {
+    return bad(`${label}: port ${u.port} is not reachable from this network`, "this network blocks MQTT ports; run the check on another network (e.g. phone hotspot)");
+  }
+  const c = mqtt.connect(url, { username, password, protocolVersion: 5, connectTimeout: 12_000, reconnectPeriod: 0, clientId: `tg-acl-${Math.random().toString(16).slice(2, 8)}` });
+  const connected = await new Promise((done) => {
+    c.once("connect", () => done(true));
+    c.once("error", (e) => {
+      bad(`${label}: login failed (${e.message})`, `check the ${username} password, and that this user exists in EMQX -> Access Control -> Authentication`);
+      done(false);
+    });
+    setTimeout(() => done(false), 13_000);
+  });
+  if (!connected) return c.end(true);
+  ok(`${label}: logged in as ${username}`);
+
+  const got = new Set();
+  c.on("message", (topic) => got.add(topic));
+  const granted = await new Promise((done) =>
+    c.subscribe(["thandagrid/v1/#"], { qos: 1 }, (err, g) => done(!err && g?.[0] && g[0].qos < 128)),
+  );
+  const results = { subscribeAll: granted };
+  for (const [name, topic] of Object.entries(PROBES)) {
+    await new Promise((done) => c.publish(topic, JSON.stringify({ type: "ACL_TEST" }), { qos: 1 }, () => done()));
+    await new Promise((r) => setTimeout(r, 1500));
+    results[name] = got.has(topic); // only delivered if EMQX allowed the publish (and the subscription)
+  }
+  c.end(true);
+  const want = EXPECTED[username];
+  const describe = (r) => `subscribe thandagrid/v1/#: ${r.subscribeAll ? "allowed" : "denied"}; publish cmd: ${r.cmd ? "allowed" : "denied"}, DISCOM dr: ${r.dr ? "allowed" : "denied"}, telemetry: ${r.telemetry ? "allowed" : "denied"}`;
+  console.log(`      measured ACL  ${describe(results)}`);
+  if (!want) return;
+  const wrong = Object.keys(want).filter((k) => want[k] !== results[k]);
+  if (!granted) bad(`${label}: cannot subscribe to thandagrid/v1/#, so publish results could not be seen`, "allow subscribe thandagrid/v1/# for this user in EMQX -> Access Control -> Authorization");
+  else if (wrong.length === 0) ok(`${label}: ACL matches the plan`);
+  else bad(`${label}: ACL differs from the plan for ${wrong.join(", ")}`, `expected ${describe(want)}`);
+}
+
+const fw = readFirmwareSecrets();
+await aclTest("website (thandagrid-web)", web.NEXT_PUBLIC_MQTT_URL, web.NEXT_PUBLIC_MQTT_USERNAME, web.NEXT_PUBLIC_MQTT_PASSWORD);
+if (app) await aclTest("family app (thandagrid-family)", app.EXPO_PUBLIC_MQTT_URL, app.EXPO_PUBLIC_MQTT_USERNAME, app.EXPO_PUBLIC_MQTT_PASSWORD);
 else skip("family app: ThandaGrid_main/mobile/.env.local not found (Demo puck until you add it)");
+if (fw?.host) await aclTest("puck (thandapuck-device)", `mqtts://${fw.host}:${fw.port}`, fw.user, fw.pass);
+else skip("puck: MQTT_HOST in firmware/ThandaPuck/secrets.h not filled in yet");
 
 // 5. Push
 console.log("Push notifications");

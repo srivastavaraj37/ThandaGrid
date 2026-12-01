@@ -5,6 +5,7 @@ import { fcmConfigured } from "@/lib/server/fcm";
 import { geminiConfigured, geminiModel } from "@/lib/server/gemini";
 import { json, preflight } from "@/lib/server/http";
 import { real } from "@/lib/config";
+import { supabaseHeaders } from "@/lib/supabase";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,7 +25,7 @@ export async function GET(req: Request) {
     const tables: Record<string, boolean> = {};
     for (const t of ["telemetry", "events", "push_tokens"]) {
       const r = await fetch(`${supabaseUrl}/rest/v1/${t}?select=*&limit=1`, {
-        headers: { apikey: service, Authorization: `Bearer ${service}` },
+        headers: supabaseHeaders(service),
         cache: "no-store",
       }).catch(() => null);
       tables[t] = !!r?.ok;

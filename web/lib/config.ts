@@ -9,7 +9,7 @@ export const config = {
   /** Feeder the real device is assigned to (simulated Feeder 1). */
   deviceFeeder: "f1",
   mqtt: {
-    /** e.g. wss://xxxx.s1.eu.hivemq.cloud:8884/mqtt */
+    /** EMQX Cloud Serverless: wss://<deployment>.emqxsl.com:8084/mqtt */
     url: real(process.env.NEXT_PUBLIC_MQTT_URL),
     username: process.env.NEXT_PUBLIC_MQTT_USERNAME || "",
     password: process.env.NEXT_PUBLIC_MQTT_PASSWORD || "",

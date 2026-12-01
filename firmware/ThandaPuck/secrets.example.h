@@ -4,8 +4,8 @@
 #define WIFI_SSID        "your-wifi-name"
 #define WIFI_PASSWORD    "your-wifi-password"
 
-// HiveMQ Cloud cluster (Overview page of your cluster). TLS on port 8883.
-#define MQTT_HOST        "xxxxxxxxxxxxxxxx.s1.eu.hivemq.cloud"
+// EMQX Cloud Serverless deployment (Overview -> Connection information). MQTT over TLS on port 8883.
+#define MQTT_HOST        "xxxxxxxx.ala.asia-southeast1.emqxsl.com"
 #define MQTT_PORT        8883
 #define MQTT_USER        "thandapuck-device"
 #define MQTT_PASSWORD    "device-password"

@@ -7,7 +7,8 @@ ThandaPuck/
   ThandaPuck.ino      production sketch: sensor, IR send/receive, Wi-Fi, MQTT over TLS, HTTP telemetry, demo mode
   tg_config.h         board pins, sensor, IR, OLED and DEMO_MODE switches (one place)
   secrets.example.h   copy to secrets.h (git-ignored) and fill in Wi-Fi, MQTT and API values
-  ca_cert.h           ISRG Root X1, used to verify HiveMQ Cloud and Vercel over TLS
+  ca_cert.h           MQTT_ROOT_CA: DigiCert Global Root G2 for EMQX Cloud (8883); HTTPS_ROOT_CA: ISRG Root X1 for Vercel
+  emqxsl-ca.crt       the EMQX CA certificate as downloaded (same as MQTT_ROOT_CA)
 test_logic.cpp        14 unit tests for tg_logic.h
 tools/dump_trace.cpp  golden trace used to check the TypeScript port in web/lib/tg-logic.ts
 wokwi/                the original Wokwi demo (sketch.ino, diagram.json, libraries.txt)
