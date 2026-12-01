@@ -6,7 +6,7 @@ import Animated, {
   useSharedValue,
   withSpring,
 } from 'react-native-reanimated';
-import { colors, radii } from '@/theme';
+import { colors, radii, spacing } from '@/theme';
 import { springConfig } from '@/lib/motion';
 import { haptic } from '@/lib/haptics';
 import { useTranslation } from '@/i18n';
@@ -36,7 +36,7 @@ export function PowerToggle({ on, onChange }: Props) {
 
   return (
     <View style={styles.row}>
-      <View>
+      <View style={styles.title}>
         <T variant="section">{t('home.acPower')}</T>
         <T variant="caption" tone="muted">
           {on ? t('home.running') : t('home.off')}
@@ -64,7 +64,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     minHeight: 56,
+    gap: spacing.sm,
   },
+  title: { flex: 1, flexShrink: 1 },
   track: {
     width: TRACK_W,
     height: TRACK_H,

@@ -17,8 +17,9 @@ const TICKS: TranslationKey[] = [
 
 interface Props {
   plan: DayPlan;
-  onPrecoolPress: () => void;
-  onPeakPress: () => void;
+  /** Omit both to show the plan without letting it be changed (the puck's rules are fixed). */
+  onPrecoolPress?: () => void;
+  onPeakPress?: () => void;
 }
 
 /** A quiet 24-hour strip: blue normally, peach for the peak, one ink pre-cool mark. */
@@ -43,11 +44,12 @@ export function DayStrip({ plan, onPrecoolPress, onPeakPress }: Props) {
 
       <Pressable
         style={[styles.peakTouch, { left: `${start}%`, width: `${peak}%` }]}
+        disabled={!onPeakPress}
         onPress={() => {
           haptic.tap();
-          onPeakPress();
+          onPeakPress?.();
         }}
-        accessibilityRole="button"
+        accessibilityRole={onPeakPress ? 'button' : 'text'}
         accessibilityLabel={t('plan.peakA11y', {
           start: formatClock(plan.peakStart),
           end: formatClock(plan.peakEnd),
@@ -56,11 +58,12 @@ export function DayStrip({ plan, onPrecoolPress, onPeakPress }: Props) {
 
       <Pressable
         style={[styles.markerTouch, { left: `${precool}%` }]}
+        disabled={!onPrecoolPress}
         onPress={() => {
           haptic.tap();
-          onPrecoolPress();
+          onPrecoolPress?.();
         }}
-        accessibilityRole="button"
+        accessibilityRole={onPrecoolPress ? 'button' : 'text'}
         accessibilityLabel={t('plan.precoolA11y', { time: formatClock(plan.precoolAt) })}>
         <View style={styles.marker} />
       </Pressable>

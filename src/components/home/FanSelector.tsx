@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useReducedMotion,
@@ -8,28 +8,28 @@ import Animated, {
 } from 'react-native-reanimated';
 import { colors, radii, spacing } from '@/theme';
 import { springConfig } from '@/lib/motion';
-import { haptic } from '@/lib/haptics';
 import { useTranslation, type TranslationKey } from '@/i18n';
 import type { FanSpeed } from '@/lib/types';
 import { T } from '@/components/ui/T';
 
+// The comfort rules choose the ceiling fan: off with the AC off or on the family's own setting, low normally,
+// medium for comfort guard and DISCOM help. So this shows the fan; it is not a control.
 const OPTIONS: { value: FanSpeed; labelKey: TranslationKey }[] = [
+  { value: 'off', labelKey: 'home.fanOff' },
   { value: 'low', labelKey: 'home.fanLow' },
   { value: 'medium', labelKey: 'home.fanMid' },
-  { value: 'high', labelKey: 'home.fanHigh' },
 ];
 
 interface Props {
   value: FanSpeed;
-  onChange: (fan: FanSpeed) => void;
 }
 
-export function FanSelector({ value, onChange }: Props) {
+export function FanSelector({ value }: Props) {
   const { t } = useTranslation();
   const reduced = useReducedMotion();
   const indicator = useSharedValue(0);
   const width = useSharedValue(0);
-  const index = OPTIONS.findIndex((option) => option.value === value);
+  const index = Math.max(0, OPTIONS.findIndex((option) => option.value === (value === 'high' ? 'medium' : value)));
 
   useEffect(() => {
     const target = 4 + ((width.get() - 8) / OPTIONS.length) * index;
@@ -43,8 +43,11 @@ export function FanSelector({ value, onChange }: Props) {
 
   return (
     <View style={styles.row}>
-      <View>
+      <View style={styles.titleCol}>
         <T variant="section">{t('home.fanSpeed')}</T>
+        <T variant="caption" tone="muted">
+          {t('home.fanByPuck')}
+        </T>
       </View>
       <View
         style={styles.segments}
@@ -61,20 +64,17 @@ export function FanSelector({ value, onChange }: Props) {
           const active = option.value === value;
           const label = t(option.labelKey);
           return (
-            <Pressable
+            <View
               key={option.value}
-              onPress={() => {
-                haptic.tap();
-                onChange(option.value);
-              }}
-              accessibilityRole="button"
+              accessible
               accessibilityState={{ selected: active }}
-              accessibilityLabel={t('home.fanSpeedA11y', { label })}
+              accessibilityLabel={active ? t('home.fanSpeedA11y', { label }) : undefined}
+              importantForAccessibility={active ? 'yes' : 'no-hide-descendants'}
               style={styles.segment}>
               <T variant="caption" style={{ color: active ? colors.blueDeep : colors.ink60 }}>
                 {label}
               </T>
-            </Pressable>
+            </View>
           );
         })}
       </View>
@@ -91,8 +91,8 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   segments: {
-    flex: 1,
-    maxWidth: 210,
+    width: 176,
+    flexShrink: 0,
     height: 44,
     borderRadius: radii.control,
     backgroundColor: colors.creamDeep,
@@ -108,4 +108,5 @@ const styles = StyleSheet.create({
     backgroundColor: colors.creamLight,
   },
   segment: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  titleCol: { flex: 1, flexShrink: 1, gap: 2 },
 });

@@ -1,10 +1,24 @@
 import { config } from '@/lib/config';
-import type { ConnectionState, PuckCommand, Telemetry } from '@/lib/types';
+import type { ConnectionState, Telemetry } from '@/lib/types';
 import { INITIAL_TELEMETRY } from '@/data/mock';
+import { Controller, Mode } from '@/lib/tg-logic';
+import {
+  type DrMessage,
+  FAN_FROM_PUCK,
+  FEEDER_ID,
+  fromPuckTelemetry,
+  isPuckTelemetry,
+  type PuckCmd,
+  type PuckMode,
+  topicId,
+  topics,
+} from '@/lib/thandaContract';
 
 export interface TransportHandlers {
   onTelemetry: (telemetry: Telemetry) => void;
   onConnection: (state: ConnectionState, error?: string | null) => void;
+  /** DISCOM help request for the puck's feeder (null when cleared). */
+  onGridRequest?: (dr: DrMessage | null) => void;
 }
 
 export interface TransportStartOptions {
@@ -14,81 +28,113 @@ export interface TransportStartOptions {
 
 export interface PuckTransport {
   start(deviceId: string, handlers: TransportHandlers, options?: TransportStartOptions): Promise<void>;
-  send(deviceId: string, command: PuckCommand): Promise<void>;
+  /** Sends one command to the puck. Resolves false when it could not be sent (offline). */
+  command(deviceId: string, cmd: PuckCmd): Promise<boolean>;
   stop(): void;
 }
 
-/** A simulated puck: the app is fully usable with no hardware and no network. */
+const MODE_NAMES: Record<Mode, PuckMode> = {
+  [Mode.OFF]: 'OFF',
+  [Mode.NORMAL]: 'NORMAL',
+  [Mode.PRE_COOL]: 'PRE_COOL',
+  [Mode.PEAK]: 'PEAK',
+  [Mode.EVENT]: 'EVENT',
+  [Mode.COMFORT_GUARD]: 'COMFORT_GUARD',
+  [Mode.USER_HOLD]: 'USER_HOLD',
+};
+
+const minuteOfDay = (ms = Date.now()) => {
+  const d = new Date(ms);
+  return d.getHours() * 60 + d.getMinutes();
+};
+
+/**
+ * Demo puck. It runs the real comfort rules (tg-logic.ts, the same code as the firmware) against a simulated room,
+ * so the app behaves exactly like it will with hardware. Everything it reports is SIMULATED and the app labels it so.
+ */
 export class MockPuckTransport implements PuckTransport {
+  private ctrl = new Controller(1);
   private state: Telemetry = { ...INITIAL_TELEMETRY };
   private handlers: TransportHandlers | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
-  private restoreTemp: number | null = null;
   private online = true;
+  private acWanted = true;
+  private pendingUserSet = -1;
+  private eventUntil = 0;
+  private lastStep = 0;
+  private rh = 60;
 
-  async start(
-    _deviceId: string,
-    handlers: TransportHandlers,
-    options?: TransportStartOptions,
-  ): Promise<void> {
+  async start(_deviceId: string, handlers: TransportHandlers, options?: TransportStartOptions): Promise<void> {
     this.handlers = handlers;
     this.online = options?.online ?? true;
-    this.state = { ...(options?.initialTelemetry ?? INITIAL_TELEMETRY) };
+    this.state = { ...(options?.initialTelemetry ?? INITIAL_TELEMETRY), overrideUntil: null };
+    this.acWanted = this.state.acOn;
+    this.rh = this.state.humidity;
     handlers.onConnection(this.online ? 'online' : 'offline');
-    handlers.onTelemetry({ ...this.state, ts: this.online ? Date.now() : this.state.ts });
-
+    this.step();
     this.timer = setInterval(() => this.tick(), 2500);
+  }
+
+  /** One minute of the comfort rules. */
+  private step() {
+    const now = Date.now();
+    this.lastStep = now;
+    const out = this.ctrl.step({
+      roomC: this.state.temp,
+      roomRH: Math.round(this.rh),
+      acWanted: this.acWanted,
+      userSet: this.pendingUserSet,
+      eventSignal: now < this.eventUntil,
+      minuteOfDay: minuteOfDay(now),
+    });
+    // the family's choice is held for 2 hours (the comfort rules count it down in minutes)
+    const overrideUntil =
+      out.mode !== Mode.USER_HOLD
+        ? null
+        : this.pendingUserSet >= 16
+          ? now + 2 * 3600_000
+          : (this.state.overrideUntil ?? now + 2 * 3600_000);
+    this.pendingUserSet = -1;
+    this.state = {
+      ...this.state,
+      acOn: out.acOn,
+      setTemp: out.setC,
+      fan: FAN_FROM_PUCK[out.fanSpeed] ?? 'low',
+      puckMode: MODE_NAMES[out.mode],
+      slot: this.ctrl.spreadSlot(),
+      overrideUntil,
+      sensor: 'Simulated',
+      ts: now,
+    };
   }
 
   private tick() {
     const now = Date.now();
-
-    if (this.restoreTemp !== null && this.state.overrideUntil !== null && now >= this.state.overrideUntil) {
-      this.state = {
-        ...this.state,
-        setTemp: this.restoreTemp,
-        fan: 'low',
-        overrideUntil: null,
-      };
-      this.restoreTemp = null;
-    }
-
-    const target = this.state.acOn ? this.state.setTemp - 0.4 : 31.2;
-    const step = this.state.acOn ? 0.11 : 0.06;
-    const drift = Math.sin(now / 18_000) * 0.06;
-    const temp = this.state.temp + (target - this.state.temp) * step + drift;
-
-    this.state = {
-      ...this.state,
-      temp: Number(Math.min(34, Math.max(22, temp)).toFixed(1)),
-      humidity: Number(
-        Math.min(72, Math.max(48, this.state.humidity + Math.sin(now / 24_000) * 0.25)).toFixed(0),
-      ),
-      ts: now,
-    };
-
+    // simulated room: drifts toward the AC setting when it runs, warms up when it is off
+    const target = this.state.acOn ? this.state.setTemp - 0.3 : 31.2;
+    const temp = this.state.temp + (target - this.state.temp) * (this.state.acOn ? 0.08 : 0.04) + Math.sin(now / 18_000) * 0.04;
+    this.rh = Math.min(72, Math.max(45, this.rh + Math.sin(now / 24_000) * 0.2));
+    this.state = { ...this.state, temp: Number(Math.min(34, Math.max(22, temp)).toFixed(1)), humidity: Math.round(this.rh), ts: now };
+    if (now - this.lastStep >= 60_000) this.step();
     if (this.online) this.handlers?.onTelemetry({ ...this.state });
   }
 
-  async send(_deviceId: string, command: PuckCommand): Promise<void> {
-    const now = Date.now();
-    if (command.override !== null && command.override !== this.state.overrideUntil) {
-      this.restoreTemp = this.state.setTemp;
+  async command(_deviceId: string, cmd: PuckCmd): Promise<boolean> {
+    if (!this.online) return false;
+    if (cmd.type === 'FEEL_HOT') {
+      this.acWanted = true;
+      this.pendingUserSet = Math.max(16, (this.state.acOn ? this.state.setTemp : 27) - 2);
+    } else if (cmd.type === 'AC') {
+      this.acWanted = cmd.on;
+    } else if (cmd.type === 'SET') {
+      this.acWanted = true;
+      this.pendingUserSet = Math.min(30, Math.max(16, Math.round(cmd.setC)));
+    } else if (cmd.type === 'EVENT_REPLY') {
+      this.eventUntil = cmd.accept ? Date.now() + 2 * 3600_000 : 0;
     }
-    if (command.override === null && this.restoreTemp !== null) {
-      this.restoreTemp = null;
-    }
-
-    this.state = {
-      ...this.state,
-      acOn: command.power,
-      setTemp: command.setTemp,
-      fan: command.fan,
-      mode: command.mode,
-      overrideUntil: command.override,
-      ts: now,
-    };
+    this.step();
     this.handlers?.onTelemetry({ ...this.state });
+    return true;
   }
 
   /** Available for demos of the offline state. */
@@ -104,27 +150,39 @@ export class MockPuckTransport implements PuckTransport {
   }
 }
 
-/** MQTT over WebSockets. Only created in live mode; mock mode never imports mqtt.js. */
+/**
+ * The real ThandaPuck over MQTT (WebSockets + TLS, e.g. HiveMQ Cloud on port 8884).
+ * "online" means the broker is connected AND the puck itself reports online; otherwise the app shows offline
+ * with the last reading and when it arrived. Commands are not sent while offline.
+ */
 export class MqttPuckTransport implements PuckTransport {
   private client: import('mqtt').MqttClient | null = null;
   private handlers: TransportHandlers | null = null;
-  private activeTopicDeviceId: string | null = null;
+  private brokerUp = false;
+  private puckOnline: boolean | null = null;
+  private overrideUntil: number | null = null;
+
+  private emitConnection(error?: string | null) {
+    if (!this.handlers) return;
+    if (!this.brokerUp) this.handlers.onConnection('offline', error);
+    else if (this.puckOnline === false) this.handlers.onConnection('offline', 'puck offline');
+    else this.handlers.onConnection('online', null);
+  }
 
   async start(deviceId: string, handlers: TransportHandlers): Promise<void> {
     if (!config.mqttUrl) {
-      handlers.onConnection('offline');
+      handlers.onConnection('offline', 'live connection not set up');
       return;
     }
     this.handlers = handlers;
-    this.activeTopicDeviceId = deviceId;
     handlers.onConnection('connecting');
+    const id = topicId(deviceId);
+    const subs = [topics.telemetry(id), topics.status(id), topics.dr(FEEDER_ID)];
 
     try {
       // Static require ensures Metro bundles the self-contained browser/RN build.
       // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const mqttMod = require('mqtt/dist/mqtt.esm') as typeof import('mqtt') & {
-        default?: typeof import('mqtt');
-      };
+      const mqttMod = require('mqtt/dist/mqtt.esm') as typeof import('mqtt') & { default?: typeof import('mqtt') };
       const connect = mqttMod.connect ?? mqttMod.default?.connect;
       if (!connect) {
         handlers.onConnection('offline', 'MQTT client missing connect()');
@@ -133,6 +191,7 @@ export class MqttPuckTransport implements PuckTransport {
       const client = connect(config.mqttUrl, {
         username: config.mqttUsername || undefined,
         password: config.mqttPassword || undefined,
+        clientId: `tg-app-${Math.random().toString(16).slice(2, 10)}`,
         keepalive: 30,
         clean: true,
         connectTimeout: 10_000,
@@ -143,56 +202,51 @@ export class MqttPuckTransport implements PuckTransport {
           const ws = new WebSocket(url, protocols);
           ws.binaryType = 'arraybuffer';
           ws.addEventListener('error', (event) => {
-            const msg = (event as { message?: string } | null)?.message || 'WebSocket error';
-            handlers.onConnection('offline', msg);
-          });
-          ws.addEventListener('close', (event) => {
-            const e = event as { code?: number; reason?: string } | null;
-            if (e?.code && e.code !== 1000) {
-              handlers.onConnection('offline', `WS closed ${e.code}${e.reason ? `: ${e.reason}` : ''}`);
-            }
+            this.brokerUp = false;
+            this.emitConnection((event as { message?: string } | null)?.message || 'WebSocket error');
           });
           return ws as unknown as ReturnType<NonNullable<import('mqtt').IClientOptions['createWebsocket']>>;
         },
       });
       this.client = client;
 
-      const upperId = deviceId.toUpperCase();
-      const topics =
-        upperId !== deviceId
-          ? [`thanda/${deviceId}/telemetry`, `thanda/${upperId}/telemetry`]
-          : [`thanda/${deviceId}/telemetry`];
-
       client.on('connect', () => {
-        handlers.onConnection('online', null);
-        for (const topic of topics) {
-          client.subscribe(topic, { qos: 0 });
-        }
+        this.brokerUp = true;
+        this.emitConnection(null);
+        client.subscribe(subs, { qos: 1 });
       });
       client.on('reconnect', () => handlers.onConnection('connecting'));
-      client.on('offline', () => handlers.onConnection('offline'));
-      client.on('close', () => handlers.onConnection('offline'));
-      client.on('error', (err) => handlers.onConnection('offline', err?.message ?? 'MQTT error'));
+      client.on('offline', () => {
+        this.brokerUp = false;
+        this.emitConnection();
+      });
+      client.on('close', () => {
+        this.brokerUp = false;
+        this.emitConnection();
+      });
+      client.on('error', (err) => {
+        this.brokerUp = false;
+        this.emitConnection(err?.message ?? 'MQTT error');
+      });
 
       client.on('message', (topic, payload) => {
-        if (!topics.includes(topic)) return;
-        const parts = topic.split('/');
-        if (parts[1]) this.activeTopicDeviceId = parts[1];
+        const text = payload.toString();
         try {
-          const data = JSON.parse(payload.toString()) as Partial<Telemetry>;
-          if (typeof data.temp !== 'number' || typeof data.humidity !== 'number') return;
-          handlers.onTelemetry({
-            temp: data.temp,
-            humidity: data.humidity,
-            acOn: Boolean(data.acOn),
-            setTemp: data.setTemp ?? 28,
-            fan: data.fan ?? 'low',
-            mode: data.mode ?? 'cool',
-            overrideUntil: data.overrideUntil ?? null,
-            ts: data.ts ?? Date.now(),
-          });
+          if (topic === topics.status(id)) {
+            this.puckOnline = text.trim().toLowerCase() !== 'offline';
+            this.emitConnection();
+          } else if (topic === topics.telemetry(id)) {
+            const data = JSON.parse(text);
+            if (!isPuckTelemetry(data)) return;
+            if (data.mode !== 'USER_HOLD') this.overrideUntil = null;
+            this.puckOnline = true;
+            this.emitConnection();
+            handlers.onTelemetry(fromPuckTelemetry(data, this.overrideUntil));
+          } else if (topic === topics.dr(FEEDER_ID)) {
+            handlers.onGridRequest?.(text ? (JSON.parse(text) as DrMessage) : null);
+          }
         } catch {
-          // Ignore malformed telemetry; the last known values stay on screen.
+          // Malformed messages are ignored; the last real reading stays on screen with its time.
         }
       });
     } catch (err) {
@@ -200,10 +254,11 @@ export class MqttPuckTransport implements PuckTransport {
     }
   }
 
-  async send(deviceId: string, command: PuckCommand): Promise<void> {
-    if (!this.client?.connected) return;
-    const targetId = this.activeTopicDeviceId ?? deviceId;
-    this.client.publish(`thanda/${targetId}/cmd`, JSON.stringify(command), { qos: 0 });
+  async command(deviceId: string, cmd: PuckCmd): Promise<boolean> {
+    if (!this.client?.connected || this.puckOnline === false) return false;
+    if (cmd.type === 'FEEL_HOT' || cmd.type === 'SET') this.overrideUntil = Date.now() + 2 * 3600_000;
+    await this.client.publishAsync(topics.cmd(topicId(deviceId)), JSON.stringify(cmd), { qos: 1 });
+    return true;
   }
 
   stop() {

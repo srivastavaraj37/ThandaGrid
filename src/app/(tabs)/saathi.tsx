@@ -1,0 +1,433 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+  View,
+  type ScrollViewInstance,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import * as Speech from 'expo-speech';
+import { AlertTriangle, MessageCircle, Mic, Send, ShieldCheck, Volume2 } from 'lucide-react-native';
+import { colors, radii, spacing } from '@/theme';
+import { useApp } from '@/state/AppProvider';
+import { useTranslation } from '@/i18n';
+import { LOCALES } from '@/i18n/translate';
+import { config } from '@/lib/config';
+import { formatClock, toDisplayTemp } from '@/lib/format';
+import { savingsEstimate } from '@/lib/savingsModel';
+import { useNow } from '@/lib/useNow';
+import { T } from '@/components/ui/T';
+
+interface Msg {
+  role: 'user' | 'saathi';
+  text: string;
+  error?: boolean;
+  unverified?: boolean;
+}
+
+/** Same comfort rules the puck runs, in words, for the facts list. */
+const MODE_WORDS: Record<string, string> = {
+  OFF: 'AC off',
+  NORMAL: 'normal: 27 °C with the fan on',
+  PRE_COOL: 'pre-cool before the evening peak',
+  PEAK: 'peak save: 28 °C with the fan on (7 to 11 PM)',
+  EVENT: 'helping the grid: fan on medium, AC stays at 28 °C',
+  COMFORT_GUARD: 'comfort guard: the room was too warm, so the AC went down',
+  USER_HOLD: "following the family's own choice for 2 hours",
+};
+
+const LANG_CODE = { english: 'en', hindi: 'hi', tamil: 'ta' } as const;
+
+// Web Speech API (browser only). The mic button only appears where speech recognition exists.
+interface WebRecognition {
+  lang: string;
+  interimResults: boolean;
+  start: () => void;
+  stop: () => void;
+  onresult: ((e: { results: { 0: { 0: { transcript: string } } } }) => void) | null;
+  onend: (() => void) | null;
+  onerror: (() => void) | null;
+}
+type RecognitionCtor = new () => WebRecognition;
+const webRecognition = (): RecognitionCtor | null => {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return null;
+  const w = window as unknown as { SpeechRecognition?: RecognitionCtor; webkitSpeechRecognition?: RecognitionCtor };
+  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
+};
+
+/** On the website the app sits next to the API, so same-origin works; native builds need EXPO_PUBLIC_API_BASE. */
+const apiUrl = (path: string) => (config.apiBase ? `${config.apiBase}${path}` : Platform.OS === 'web' ? path : '');
+
+const clockOf = (ms: number) => formatClock(new Date(ms).getHours() * 60 + new Date(ms).getMinutes());
+
+export default function SaathiScreen() {
+  const { t, language } = useTranslation();
+  const { telemetry, device, settings, plan, activeGridHelp, totalCredits, connection } = useApp();
+  const [msgs, setMsgs] = useState<Msg[]>([]);
+  const [input, setInput] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [off, setOff] = useState(false);
+  const [listening, setListening] = useState(false);
+  const recRef = useRef<WebRecognition | null>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const canListen = webRecognition() !== null;
+  const locale = LOCALES[language];
+  const now = useNow();
+
+  const facts = useMemo(() => {
+    const unit = settings.unit === 'fahrenheit' ? 'F' : 'C';
+    const est = savingsEstimate();
+    const source = settings.mockMode ? 'SIMULATED demo puck (no real device connected)' : 'LIVE from the real ThandaPuck';
+    const lines = [`Time now: ${clockOf(now)}`, `Room: ${device.room}`, `Readings below are ${source}.`];
+    if (!settings.mockMode && connection !== 'online') {
+      lines.push(`The puck is offline. Last reading at ${clockOf(telemetry.ts)}. Do not guess new readings.`);
+    }
+    lines.push(
+      `Room temperature: ${toDisplayTemp(telemetry.temp, settings.unit)} °${unit}${telemetry.sensor === 'DHT11' ? ' (DHT11 sensor, whole degrees)' : ''}`,
+      `Humidity: ${Math.round(telemetry.humidity)}%`,
+      `AC: ${telemetry.acOn ? `on, set to ${toDisplayTemp(telemetry.setTemp, settings.unit)} °${unit}` : 'off'}; ceiling fan: ${telemetry.fan}`,
+      telemetry.puckMode ? `Comfort rule now: ${MODE_WORDS[telemetry.puckMode] ?? telemetry.puckMode}` : '',
+      telemetry.overrideUntil && telemetry.overrideUntil > now
+        ? `Family's own choice kept until ${clockOf(telemetry.overrideUntil)}`
+        : '',
+      `Tonight: pre-cool from ${formatClock(plan.precoolAt)}, peak ${formatClock(plan.peakStart)} to ${formatClock(plan.peakEnd)}; this home returns to 27 °C at ${formatClock(23 * 60 + (telemetry.slot ?? 0))}`,
+      `DISCOM grid help now: ${activeGridHelp ? `yes, until ${activeGridHelp.untilLabel}` : 'no'}. Grid credits earned so far: ${totalCredits}`,
+      `SIMULATED savings estimate for a summer season: about Rs ${est.seasonRs} (${Math.round(est.seasonKwhSaved)} kWh), compared with 22 °C and the fan off. In a typical week of ${new Date(2026, 3 + est.weekMonthIndex, 15).toLocaleDateString('en-IN', { month: 'long' })}: about Rs ${Math.round(est.weekDailyRs * 7)}.`,
+      'There is no power meter yet, so exact savings for this home are not known.',
+    );
+    return lines.filter(Boolean).join('\n');
+  }, [telemetry, device.room, settings, plan, activeGridHelp, totalCredits, connection, now]);
+
+  useEffect(() => {
+    scrollRef.current?.scrollToEnd({ animated: true });
+  }, [msgs, busy]);
+
+  useEffect(
+    () => () => {
+      void Speech.stop();
+    },
+    [],
+  );
+
+  const ask = async (question: string) => {
+    const q = question.trim();
+    if (!q || busy) return;
+    setInput('');
+    setMsgs((m) => [...m, { role: 'user', text: q }]);
+    setBusy(true);
+    try {
+      const url = apiUrl('/api/saathi');
+      if (!url) {
+        setMsgs((m) => [...m, { role: 'saathi', text: t('saathi.offline'), error: true }]);
+        return;
+      }
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question: q, lang: LANG_CODE[language], facts }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 503 && data.error === 'not-configured') {
+        setOff(true);
+        setMsgs((m) => [...m, { role: 'saathi', text: t('saathi.offline'), error: true }]);
+      } else if (!res.ok || !data.answer) {
+        setMsgs((m) => [...m, { role: 'saathi', text: t('saathi.error'), error: true }]);
+      } else {
+        setMsgs((m) => [...m, { role: 'saathi', text: String(data.answer), unverified: (data.unverified?.length ?? 0) > 0 }]);
+      }
+    } catch {
+      setMsgs((m) => [...m, { role: 'saathi', text: t('saathi.error'), error: true }]);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const listen = () => {
+    const Ctor = webRecognition();
+    if (!Ctor) return;
+    if (listening) {
+      recRef.current?.stop();
+      return;
+    }
+    const rec = new Ctor();
+    rec.lang = locale;
+    rec.interimResults = false;
+    rec.onresult = (e) => void ask(e.results[0][0].transcript);
+    rec.onend = () => setListening(false);
+    rec.onerror = () => setListening(false);
+    recRef.current = rec;
+    setListening(true);
+    rec.start();
+  };
+
+  const speak = (text: string) => {
+    void Speech.stop();
+    Speech.speak(text, { language: locale, rate: 0.95 });
+  };
+
+  const suggestions = [t('saathi.q1'), t('saathi.q2'), t('saathi.q3')];
+  const showMic = canListen && !input.trim();
+
+  return (
+    <SafeAreaView style={styles.safe} edges={['top']}>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 12 : 0}>
+        <View style={styles.header}>
+          <View style={styles.iconWrap}>
+            <MessageCircle size={24} strokeWidth={1.75} color={colors.creamLight} />
+          </View>
+          <View style={styles.headerText}>
+            <T variant="title">{t('saathi.title')}</T>
+            <T variant="caption" tone="muted">
+              {t('saathi.subtitle')}
+            </T>
+          </View>
+        </View>
+
+        <View style={styles.grounded}>
+          <ShieldCheck size={16} strokeWidth={1.75} color={colors.blueDeep} />
+          <T variant="caption" tone="blue" style={styles.groundedText}>
+            {t('saathi.grounded')}
+          </T>
+        </View>
+
+        <ScrollView
+          ref={scrollRef}
+          style={styles.flex}
+          contentContainerStyle={styles.messages}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}>
+          {msgs.map((m, i) =>
+            m.role === 'user' ? (
+              <View key={i} style={[styles.bubble, styles.userBubble]}>
+                <T variant="body" style={styles.userText}>
+                  {m.text}
+                </T>
+              </View>
+            ) : (
+              <View key={i} style={styles.saathiWrap}>
+                <View style={[styles.bubble, styles.saathiBubble, m.error && styles.errorBubble]}>
+                  <T variant="body" tone={m.error ? 'muted' : 'ink'}>
+                    {m.text}
+                  </T>
+                </View>
+                {m.unverified ? (
+                  <View style={styles.warnRow}>
+                    <AlertTriangle size={14} strokeWidth={1.75} color={colors.peachDeep} />
+                    <T variant="caption" tone="peach" style={styles.warnText}>
+                      {t('saathi.unverified')}
+                    </T>
+                  </View>
+                ) : null}
+                {!m.error ? (
+                  <Pressable
+                    onPress={() => speak(m.text)}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('saathi.listen')}
+                    style={({ pressed }) => [styles.listenBtn, pressed && styles.pressed]}>
+                    <Volume2 size={16} strokeWidth={1.75} color={colors.blueDeep} />
+                    <T variant="caption" tone="blue">
+                      {t('saathi.listen')}
+                    </T>
+                  </Pressable>
+                ) : null}
+              </View>
+            ),
+          )}
+          {busy ? (
+            <View style={[styles.bubble, styles.saathiBubble, styles.thinking]}>
+              <ActivityIndicator size="small" color={colors.blue} />
+              <T variant="caption" tone="muted">
+                {t('saathi.thinking')}
+              </T>
+            </View>
+          ) : null}
+
+          {msgs.length === 0 && !off ? (
+            <View style={styles.suggestions}>
+              <T variant="caption" tone="muted">
+                {t('saathi.tryAsking')}
+              </T>
+              <View style={styles.suggestionList}>
+                {suggestions.map((s) => (
+                  <Pressable
+                    key={s}
+                    onPress={() => void ask(s)}
+                    accessibilityRole="button"
+                    style={({ pressed }) => [styles.suggestion, pressed && styles.pressed]}>
+                    <T variant="body" tone="blue">
+                      {s}
+                    </T>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+          ) : null}
+        </ScrollView>
+
+        <View style={styles.composer}>
+          <TextInput
+            value={input}
+            onChangeText={setInput}
+            placeholder={listening ? t('saathi.listening') : t('saathi.placeholder')}
+            placeholderTextColor={colors.ink40}
+            multiline
+            maxLength={300}
+            style={styles.input}
+            returnKeyType="send"
+            submitBehavior="blurAndSubmit"
+            onSubmitEditing={() => void ask(input)}
+            accessibilityLabel={t('saathi.placeholder')}
+          />
+          {showMic ? (
+            <Pressable
+              onPress={listen}
+              accessibilityRole="button"
+              accessibilityLabel={t('saathi.speak')}
+              accessibilityState={{ selected: listening }}
+              style={({ pressed }) => [styles.sendBtn, listening && styles.listeningBtn, pressed && styles.pressed]}>
+              <Mic size={22} strokeWidth={1.75} color={colors.creamLight} />
+            </Pressable>
+          ) : (
+            <Pressable
+              onPress={() => void ask(input)}
+              accessibilityRole="button"
+              accessibilityLabel={t('saathi.send')}
+              disabled={!input.trim() || busy}
+              style={({ pressed }) => [
+                styles.sendBtn,
+                (!input.trim() || busy) && styles.sendBtnDisabled,
+                pressed && input.trim() && !busy && styles.pressed,
+              ]}>
+              <Send size={20} strokeWidth={1.75} color={colors.creamLight} />
+            </Pressable>
+          )}
+        </View>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: colors.cream },
+  flex: { flex: 1 },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    paddingHorizontal: spacing.screen,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.sm,
+  },
+  iconWrap: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: colors.blue,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerText: { flex: 1, gap: 2 },
+  grounded: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    marginHorizontal: spacing.screen,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    backgroundColor: colors.blueSoft,
+    borderRadius: radii.control,
+  },
+  groundedText: { flex: 1 },
+  messages: {
+    paddingHorizontal: spacing.screen,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.md,
+    gap: spacing.sm,
+    flexGrow: 1,
+  },
+  bubble: {
+    maxWidth: '88%',
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm + 2,
+    borderRadius: 20,
+  },
+  userBubble: {
+    alignSelf: 'flex-end',
+    backgroundColor: colors.blue,
+    borderBottomRightRadius: 6,
+  },
+  userText: { color: colors.creamLight },
+  saathiWrap: { alignSelf: 'flex-start', maxWidth: '92%', gap: spacing.xxs },
+  saathiBubble: {
+    alignSelf: 'flex-start',
+    backgroundColor: colors.creamLight,
+    borderBottomLeftRadius: 6,
+  },
+  errorBubble: { backgroundColor: colors.peachSoft },
+  warnRow: { flexDirection: 'row', gap: spacing.xxs, alignItems: 'flex-start', paddingLeft: spacing.xs },
+  warnText: { flex: 1 },
+  listenBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xxs,
+    alignSelf: 'flex-start',
+    minHeight: 44,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radii.pill,
+    backgroundColor: colors.blueSoft,
+  },
+  thinking: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  suggestions: { marginTop: 'auto', gap: spacing.sm, paddingTop: spacing.lg },
+  suggestionList: { gap: spacing.xs },
+  suggestion: {
+    backgroundColor: colors.creamLight,
+    borderRadius: radii.control,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm + 2,
+    borderWidth: 1,
+    borderColor: colors.ink08,
+  },
+  pressed: { opacity: 0.75 },
+  composer: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.screen,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.tabBarClearance,
+    borderTopWidth: 1,
+    borderTopColor: colors.ink08,
+    backgroundColor: colors.cream,
+  },
+  input: {
+    flex: 1,
+    minHeight: 48,
+    maxHeight: 120,
+    backgroundColor: colors.creamLight,
+    borderRadius: 24,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    color: colors.ink,
+    fontSize: 16,
+    borderWidth: 1,
+    borderColor: colors.ink08,
+  },
+  sendBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: colors.blue,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  listeningBtn: { backgroundColor: colors.peachDeep },
+  sendBtnDisabled: { opacity: 0.45 },
+});

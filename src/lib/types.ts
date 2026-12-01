@@ -1,4 +1,5 @@
-export type FanSpeed = 'low' | 'medium' | 'high';
+/** Ceiling fan speed. The puck uses off, low and medium; high is never chosen by the comfort rules. */
+export type FanSpeed = 'off' | 'low' | 'medium' | 'high';
 export type AcMode = 'cool' | 'fan';
 
 /** Last state reported by a puck. `ts` is epoch milliseconds. */
@@ -11,6 +12,20 @@ export interface Telemetry {
   mode: AcMode;
   overrideUntil: number | null;
   ts: number;
+  /** Fields below come from the real ThandaPuck firmware (see lib/thandaContract.ts). */
+  /** Comfort-rule mode the puck is in right now. */
+  puckMode?: import('./thandaContract').PuckMode;
+  /** Minutes after 11 PM this home returns from the peak setting (spread so the grid sees no spike). */
+  slot?: number;
+  /** Sensor model, e.g. DHT11 (whole degrees) or SHT31. */
+  sensor?: string;
+  firmware?: string;
+  /** The puck runs its demo clock (DEMO_MODE). */
+  demo?: boolean;
+  /** The puck's clock, minute of day. */
+  minute?: number;
+  /** The family's choice while the puck waits to send it (it never sends IR more often than every 5 minutes). */
+  pendingSet?: number;
 }
 
 /** What the app sends to `thanda/{deviceId}/cmd`. */
@@ -62,7 +77,7 @@ export interface ActiveGridHelp {
 export type ConnectionState = 'connecting' | 'online' | 'offline';
 
 export interface AppSettings {
-  language: 'english' | 'hindi';
+  language: 'english' | 'hindi' | 'tamil';
   unit: 'celsius' | 'fahrenheit';
   notifications: boolean;
   comfortLimit: number;

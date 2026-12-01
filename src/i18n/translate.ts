@@ -1,7 +1,11 @@
 import { en } from './en';
 import { hi } from './hi';
+import { ta } from './ta';
 
-export type Language = 'english' | 'hindi';
+export type Language = 'english' | 'hindi' | 'tamil';
+
+/** BCP 47 tags for dates, numbers and speech. */
+export const LOCALES: Record<Language, string> = { english: 'en-IN', hindi: 'hi-IN', tamil: 'ta-IN' };
 
 type Join<K, P> = K extends string
   ? P extends string
@@ -18,6 +22,7 @@ export type TranslationKey = Paths<typeof en>;
 const dictionaries = {
   english: en,
   hindi: hi,
+  tamil: ta,
 } as const;
 
 function lookup(dict: Record<string, unknown>, key: string): string {

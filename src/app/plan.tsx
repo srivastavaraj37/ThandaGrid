@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { router } from 'expo-router';
 import { ChevronLeft } from 'lucide-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -8,27 +7,26 @@ import { useApp } from '@/state/AppProvider';
 import { useTranslation } from '@/i18n';
 import { Screen } from '@/components/layout/Screen';
 import { DayStrip } from '@/components/plan/DayStrip';
-import { Slider } from '@/components/ui/Slider';
-import { TimePickerSheet } from '@/components/ui/TimePickerSheet';
 import { T } from '@/components/ui/T';
 
+/** The comfort guard in the puck's rules (tg_logic.h): above this for 10 minutes, the AC cools straight away. */
+const COMFORT_GUARD_C = 28.5;
+/** The evening peak setting. */
+const PEAK_SET_C = 28;
+
+/**
+ * Today's plan, as the puck runs it. The times are the same in every ThandaGrid home so the DISCOM can plan
+ * around them, which is why they are shown here rather than edited.
+ */
 export default function PlanScreen() {
-  const { settings, updateSettings, plan, updatePlan } = useApp();
+  const { settings, plan, telemetry } = useApp();
   const { t } = useTranslation();
-  const [sheet, setSheet] = useState<'precool' | 'peak' | null>(null);
-  const limit = settings.comfortLimit;
   const unitLabel = settings.unit === 'fahrenheit' ? '°F' : '°C';
-  const displayLimit = settings.unit === 'fahrenheit' ? toDisplayTemp(limit, 'fahrenheit') : limit;
-  const displayMin = settings.unit === 'fahrenheit' ? toDisplayTemp(26, 'fahrenheit') : 26;
-  const displayMax = settings.unit === 'fahrenheit' ? toDisplayTemp(30, 'fahrenheit') : 30;
+  const show = (c: number) => (settings.unit === 'fahrenheit' ? toDisplayTemp(c, 'fahrenheit') : c);
 
   return (
     <Screen scroll tabBar={false}>
-      <Pressable
-        onPress={() => router.back()}
-        accessibilityLabel={t('common.back')}
-        hitSlop={12}
-        style={styles.back}>
+      <Pressable onPress={() => router.back()} accessibilityLabel={t('common.back')} hitSlop={12} style={styles.back}>
         <ChevronLeft size={22} strokeWidth={1.75} color={colors.blueDeep} />
         <T variant="caption" tone="blue">
           {t('common.back')}
@@ -42,84 +40,43 @@ export default function PlanScreen() {
         </T>
       </View>
 
-      <DayStrip
-        plan={plan}
-        onPrecoolPress={() => setSheet('precool')}
-        onPeakPress={() => setSheet('peak')}
-      />
+      <DayStrip plan={plan} />
       <T variant="caption" tone="faint" style={styles.hint}>
-        {t('plan.hint')}
+        {t('plan.rulesNote')}
+      </T>
+
+      <T variant="body" style={styles.summary}>
+        {t('plan.summary', {
+          precool: formatClock(plan.precoolAt),
+          peakStart: formatClock(plan.peakStart, true),
+          peakEnd: formatClock(plan.peakEnd),
+          limit: show(PEAK_SET_C),
+          unit: unitLabel,
+        })}
+      </T>
+      <T variant="body" tone="muted" style={styles.paragraph}>
+        {t('plan.returnAt', { time: formatClock(23 * 60 + (telemetry.slot ?? 0)) })}
       </T>
 
       <View style={styles.section}>
         <T variant="section">{t('plan.comfortLimit')}</T>
         <T variant="display" style={styles.limit}>
-          {String(displayLimit)} {unitLabel}
+          {String(show(COMFORT_GUARD_C))} {unitLabel}
         </T>
-        <Slider
-          value={limit}
-          min={26}
-          max={30}
-          step={0.5}
-          onChange={(value) => updateSettings({ comfortLimit: value })}
-          accessibilityLabel={t('plan.comfortLimit')}
-        />
-        <View style={styles.scale}>
-          <T variant="caption" tone="faint">
-            {displayMin} {unitLabel}
-          </T>
-          <T variant="caption" tone="faint">
-            {displayMax} {unitLabel}
-          </T>
-        </View>
+        <T variant="body" tone="muted">
+          {t('plan.comfortLimitNote')}
+        </T>
       </View>
-
-      <T variant="body" tone="muted" style={styles.summary}>
-        {t('plan.summary', {
-          precool: formatClock(plan.precoolAt),
-          peakStart: formatClock(plan.peakStart, true),
-          peakEnd: formatClock(plan.peakEnd),
-          limit: Math.round(displayLimit),
-          unit: unitLabel,
-        })}
-      </T>
-
-      <TimePickerSheet
-        visible={sheet !== null}
-        title={sheet === 'peak' ? t('plan.peakHours') : t('plan.precoolTime')}
-        start={sheet === 'peak' ? plan.peakStart : plan.precoolAt}
-        end={sheet === 'peak' ? plan.peakEnd : undefined}
-        onClose={() => setSheet(null)}
-        onSave={(start, end) => {
-          if (sheet === 'peak' && end !== undefined) {
-            updatePlan({ peakStart: start, peakEnd: end });
-          } else {
-            updatePlan({ precoolAt: start });
-          }
-          setSheet(null);
-        }}
-      />
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  back: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    alignSelf: 'flex-start',
-    minHeight: 44,
-  },
+  back: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, alignSelf: 'flex-start', minHeight: 44 },
   titleBlock: { marginTop: spacing.lg, gap: spacing.xxs },
   hint: { marginTop: spacing.sm },
+  summary: { marginTop: spacing.xxl },
+  paragraph: { marginTop: spacing.sm },
   section: { marginTop: spacing.xxxl, gap: spacing.xs },
-  limit: {
-    fontSize: typeScale.display,
-    lineHeight: 54,
-    letterSpacing: -1.5,
-    marginVertical: spacing.sm,
-  },
-  scale: { flexDirection: 'row', justifyContent: 'space-between' },
-  summary: { marginTop: spacing.xxxl },
+  limit: { fontSize: typeScale.display, lineHeight: 54, letterSpacing: -1.5, marginVertical: spacing.sm },
 });

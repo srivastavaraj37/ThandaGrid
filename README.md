@@ -64,23 +64,31 @@ Copy `.env.example` to `.env.local` and set:
 - `EXPO_PUBLIC_MQTT_URL` — a broker that speaks MQTT over WebSockets (`ws://` or `wss://`, e.g. `wss://broker.hivemq.com:8884/mqtt`)
 - `EXPO_PUBLIC_MQTT_USERNAME` and `EXPO_PUBLIC_MQTT_PASSWORD` — optional broker credentials
 
-The app subscribes to `thanda/{deviceId}/telemetry` and publishes to
-`thanda/{deviceId}/cmd`:
+The app speaks the same MQTT contract as the ThandaPuck firmware (`firmware/ThandaPuck`) and the ThandaGrid
+website (`web/lib/contract.ts`), defined in `src/lib/thandaContract.ts`:
 
-```json
-// telemetry
-{ "temp": 29.4, "humidity": 62, "acOn": true, "setTemp": 28, "fan": "low", "mode": "cool", "overrideUntil": null, "ts": 1770000000000 }
-
-// command
-{ "power": true, "setTemp": 28, "fan": "low", "mode": "cool", "override": null }
 ```
+thandagrid/v1/{id}/telemetry   puck -> app   {"ts":1764590000,"roomC":28,"roomRH":62,"acOn":true,"setC":28,"fan":1,
+                                              "mode":"PEAK","slot":17,"fw":"0.3.0","sensor":"DHT11","demo":false}
+thandagrid/v1/{id}/status      retained "online", last will "offline"
+thandagrid/v1/{id}/cmd         app -> puck   {"type":"FEEL_HOT"} | {"type":"AC","on":true} | {"type":"SET","setC":26}
+                                             | {"type":"EVENT_REPLY","accept":false}
+thandagrid/v1/feeder/f1/dr     DISCOM help request (retained), shown as the grid request sheet
+```
+
+Device IDs from the QR code are upper case; topics use lower case (`TGPUCK-01` -> `tgpuck-01`). The comfort rules
+run on the puck: the app never sets the fan, and a temperature the family picks is held for 2 hours, like their own
+remote. The puck never sends the AC a command more often than every 5 minutes, so the app shows the family's choice
+until the AC has it.
 
 When disconnected from the broker, the Home screen shows **Puck offline** with the
 last known values and **Updated X min ago**, and commands are not sent while offline.
 
 ### ESP32 + DHT11 firmware
 
-Flash `../esp32/ThandaPuck/ThandaPuck.ino` onto your ESP32 using Arduino IDE:
+Use the main firmware in `../../firmware/ThandaPuck` (comfort rules, TLS, Bluetooth setup compatible with this
+app). The older sketch in `../esp32/ThandaPuck` speaks a previous contract and has no comfort rules; it is kept only
+for reference. For the old sketch:
 
 1. Install libraries: **DHT sensor library** (Adafruit), **Adafruit Unified Sensor**, **ArduinoJson**, and **PubSubClient**.
 2. Wire the DHT11 to **GPIO 4** (`3.3V`, `GND`, `DATA -> GPIO 4`).
@@ -129,7 +137,19 @@ src/
 - **Offline:** the last telemetry reading is cached in AsyncStorage and the
   Home screen shows "Updated 2 min ago" when the puck is unreachable.
 
-## Scope of this first pass
+## Merged with the ThandaGrid website (December 2026)
+
+- Tamil added next to Hindi and English, with the language picked on the first screen and in Settings.
+- Saathi: Tamil, read-aloud (expo-speech), voice input in the browser, answers grounded in the puck's comfort
+  rule and the model savings; works same-origin when served by the website.
+- Home: the status follows the puck's comfort rule (peak save until 11:17 PM, grid help, comfort guard); a clear
+  **Demo puck** label and note when no puck is connected; the fan shows what the puck chose.
+- Savings: estimates from the tested room model, marked **Simulated**, instead of sample numbers.
+- Today's plan shows the rules the puck actually runs (same for every home) and this home's return time.
+- Developer and demo tools in Settings are hidden; tap the version line 7 times to show them.
+- `npx eas-cli@latest build -p android --profile preview` builds an installable APK in the cloud (`eas.json`).
+
+## Scope of the first pass
 
 Done: theme, navigation, mock transport and data, Home, and the full first-time
 flow (Welcome, Sign in and puck setup). Today's plan, Savings, Grid help and

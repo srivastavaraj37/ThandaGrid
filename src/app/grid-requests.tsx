@@ -23,7 +23,7 @@ function formatDuration(minutes?: number): string {
 }
 
 export default function GridRequestsScreen() {
-  const { gridEvents, totalCredits, activeGridHelp } = useApp();
+  const { gridEvents, totalCredits, activeGridHelp, settings } = useApp();
   const history = gridEvents.filter((event) => event.status === 'accepted');
 
   return (
@@ -44,6 +44,11 @@ export default function GridRequestsScreen() {
         <T variant="body" tone="muted">
           Credits earned when you help ease peak demand.
         </T>
+        {settings.mockMode ? (
+          <T variant="caption" tone="peach">
+            Demo puck: this history is sample data.
+          </T>
+        ) : null}
       </View>
 
       <View style={styles.totalBlock}>

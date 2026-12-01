@@ -7,6 +7,8 @@ export const config = {
   mqttUrl: (process.env.EXPO_PUBLIC_MQTT_URL ?? '').trim(),
   mqttUsername: (process.env.EXPO_PUBLIC_MQTT_USERNAME ?? '').trim(),
   mqttPassword: (process.env.EXPO_PUBLIC_MQTT_PASSWORD ?? '').trim(),
+  /** Base URL for web API routes (e.g. Saathi). Empty means same-origin/not configured. */
+  apiBase: (process.env.EXPO_PUBLIC_API_BASE ?? '').trim().replace(/\/$/, ''),
   firebase: {
     apiKey: (process.env.EXPO_PUBLIC_FIREBASE_API_KEY ?? '').trim(),
     authDomain: (process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN ?? '').trim(),

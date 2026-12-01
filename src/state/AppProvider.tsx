@@ -8,11 +8,10 @@ import type {
   DailyStat,
   DayPlan,
   Device,
-  FanSpeed,
   GridEvent,
-  PuckCommand,
   Telemetry,
 } from '@/lib/types';
+import type { DrMessage, PuckCmd } from '@/lib/thandaContract';
 import {
   createMockGridRequest,
   GRID_REQUEST_MESSAGE,
@@ -85,9 +84,7 @@ interface AppContextValue {
   removeDevice: (id: string) => void;
   setPower: (on: boolean) => void;
   setSetTemp: (celsius: number) => void;
-  setFan: (fan: FanSpeed) => void;
   boostComfort: () => void;
-  endBoost: () => void;
   triggerGridRequest: () => void;
   respondToGrid: (id: string, accept: boolean) => void;
   completeActiveGridHelp: () => void;
@@ -121,6 +118,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [activeGridHelp, setActiveGridHelp] = useState<ActiveGridHelp | null>(null);
   const transportRef = useRef<PuckTransport | null>(null);
   const overrideNotifIdRef = useRef<string | null>(null);
+  const drRef = useRef<DrMessage | null>(null);
+  const answeredRef = useRef(new Set<string>());
+  const requestedRef = useRef<{ setC: number; at: number } | null>(null);
   const connectionRef = useRef<ConnectionState>(connection);
 
   useEffect(() => {
@@ -259,7 +259,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     transport.start(
       targetId,
       {
-        onTelemetry: (next) => {
+        onTelemetry: (incoming) => {
+          // The rules may hold a new setting back for up to 5 minutes; until the AC has it, show the family's choice.
+          const req = requestedRef.current;
+          const waiting =
+            req && incoming.puckMode === 'USER_HOLD' && incoming.setTemp !== req.setC && Date.now() - req.at < 6 * 60_000;
+          if (req && !waiting) requestedRef.current = null;
+          const next = waiting ? { ...incoming, pendingSet: req.setC } : incoming;
           telemetryRef.current = next;
           setTelemetryByDevice((prev) => ({ ...prev, [targetId]: next }));
           void writeJson(STORAGE_KEYS.telemetry, next);
@@ -272,6 +278,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
             setConnectionError(err);
           }
         },
+        onGridRequest: (dr) => {
+          drRef.current = dr;
+          const live = !!dr && dr.active && Date.now() < dr.end * 1000;
+          if (!live) {
+            setPendingGridEvent(null);
+            return;
+          }
+          const id = `dr-${dr.start}`;
+          if (answeredRef.current.has(id)) return;
+          setPendingGridEvent({
+            id,
+            title: 'Grid help',
+            message: GRID_REQUEST_MESSAGE,
+            createdAt: dr.start * 1000,
+            status: 'pending',
+            credits: 0,
+            durationMinutes: Math.max(1, Math.round((dr.end - dr.start) / 60)),
+          });
+        },
       },
       { initialTelemetry: initial, online: device.online },
     );
@@ -283,32 +308,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isReady, device.id, device.online, settings.mockMode]);
 
-  const send = useCallback(
-    (patch: Partial<PuckCommand>) => {
-      // Never send commands or mutate state as if accepted while the puck is offline in live mode.
+  /**
+   * Sends one command to the puck. The screen updates at once with `optimistic`, and the puck's next telemetry
+   * confirms it. Nothing is sent, and nothing changes on screen, while a live puck is offline.
+   */
+  const command = useCallback(
+    (cmd: PuckCmd, optimistic: Partial<Telemetry> = {}) => {
       if (!settings.mockMode && connectionRef.current !== 'online') return;
-      const current = telemetryRef.current;
-      const command: PuckCommand = {
-        power: patch.power ?? current.acOn,
-        setTemp: patch.setTemp ?? current.setTemp,
-        fan: patch.fan ?? current.fan,
-        mode: patch.mode ?? current.mode,
-        // `null` means "end the override", so it must not be treated as a missing patch value.
-        override: patch.override === undefined ? current.overrideUntil : patch.override,
-      };
-      const optimistic: Telemetry = {
-        ...current,
-        acOn: command.power,
-        setTemp: command.setTemp,
-        fan: command.fan,
-        mode: command.mode,
-        overrideUntil: command.override,
-        ts: Date.now(),
-      };
-      telemetryRef.current = optimistic;
-      setTelemetryByDevice((prev) => ({ ...prev, [device.id]: optimistic }));
-      void writeJson(STORAGE_KEYS.telemetry, optimistic);
-      void transportRef.current?.send(device.id, command);
+      const next: Telemetry = { ...telemetryRef.current, ...optimistic };
+      telemetryRef.current = next;
+      setTelemetryByDevice((prev) => ({ ...prev, [device.id]: next }));
+      void transportRef.current?.command(device.id, cmd);
     },
     [device.id, settings.mockMode],
   );
@@ -451,16 +461,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
       selectDevice,
       renameDevice,
       removeDevice,
-      setPower: (on) => send({ power: on }),
-      setSetTemp: (celsius) => send({ setTemp: Math.min(30, Math.max(18, Math.round(celsius))) }),
-      setFan: (fan) => send({ fan }),
+      setPower: (on) => command({ type: 'AC', on }, { acOn: on }),
+      // Choosing a temperature is the family's own choice: the puck keeps it for 2 hours, like their remote.
+      setSetTemp: (celsius) => {
+        const setC = Math.min(30, Math.max(18, Math.round(celsius)));
+        requestedRef.current = { setC, at: Date.now() };
+        command({ type: 'SET', setC }, { setTemp: setC, acOn: true, overrideUntil: Date.now() + 2 * 60 * 60 * 1000, puckMode: 'USER_HOLD' });
+      },
       boostComfort: () => {
         const until = Date.now() + 2 * 60 * 60 * 1000;
-        send({
-          power: true,
-          setTemp: Math.min(27, Math.max(24, telemetry.setTemp - 1)),
-          override: until,
-        });
+        const base = telemetry.acOn ? telemetry.setTemp : 27;
+        requestedRef.current = { setC: Math.max(16, base - 2), at: Date.now() };
+        command(
+          { type: 'FEEL_HOT' },
+          { acOn: true, setTemp: Math.max(16, base - 2), overrideUntil: until, puckMode: 'USER_HOLD' },
+        );
         void cancelScheduledNotification(overrideNotifIdRef.current);
         overrideNotifIdRef.current = null;
         if (settings.notifications) {
@@ -469,28 +484,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
           });
         }
       },
-      endBoost: () => {
-        send({ override: null, setTemp: 28, fan: 'low' });
-        void cancelScheduledNotification(overrideNotifIdRef.current);
-        overrideNotifIdRef.current = null;
-      },
       triggerGridRequest,
       respondToGrid: (id, accept) => {
         const event = pendingGridEvent;
         setPendingGridEvent(null);
+        answeredRef.current.add(id);
+        // The puck does the rest: only the fan goes to medium, the AC stays at 28 °C.
+        command({ type: 'EVENT_REPLY', accept }, accept ? { fan: 'medium', puckMode: 'EVENT' } : {});
         if (accept) {
-          // The grid only raises fan speed; the temperature set point never changes.
-          send({ fan: 'high' });
+          const dr = drRef.current;
           const end = new Date();
-          end.setHours(Math.floor(plan.peakEnd / 60), plan.peakEnd % 60, 0, 0);
-          if (end.getTime() <= Date.now()) {
-            end.setDate(end.getDate() + 1);
+          if (dr && `dr-${dr.start}` === id) {
+            end.setTime(dr.end * 1000);
+          } else {
+            end.setHours(Math.floor(plan.peakEnd / 60), plan.peakEnd % 60, 0, 0);
+            if (end.getTime() <= Date.now()) end.setDate(end.getDate() + 1);
           }
           const nextActive: ActiveGridHelp = {
             eventId: event?.id ?? id,
             startedAt: Date.now(),
             endsAt: end.getTime(),
-            untilLabel: formatClock(plan.peakEnd),
+            untilLabel: formatClock(end.getHours() * 60 + end.getMinutes()),
             credits: event?.credits ?? 12,
           };
           setActiveGridHelp(nextActive);
@@ -555,7 +569,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       selectDevice,
       renameDevice,
       removeDevice,
-      send,
+      command,
       triggerGridRequest,
       completeActiveGridHelp,
     ],

@@ -77,6 +77,29 @@ export function statusLine(
       ? translate(language, 'home.statusOffWarm')
       : translate(language, 'home.statusOffComfort');
   }
+  // With a real or demo puck, say what the comfort rules are doing right now.
+  if (t.puckMode) {
+    const p = { temp: displaySet, unit: unitLabel };
+    switch (t.puckMode) {
+      case 'PEAK':
+        return translate(language, 'home.statusPeak', { ...p, until: formatClock(23 * 60 + (t.slot ?? 0)) });
+      case 'PRE_COOL':
+        return translate(language, 'home.statusPreCool', p);
+      case 'EVENT':
+        return translate(language, 'home.statusEvent', p);
+      case 'COMFORT_GUARD':
+        return translate(language, 'home.statusGuard', p);
+      case 'USER_HOLD':
+        if (t.pendingSet !== undefined) {
+          return translate(language, 'home.statusHoldPending', { temp: toDisplayTemp(t.pendingSet, unit), unit: unitLabel });
+        }
+        return boosting
+          ? `${translate(language, 'home.statusHold', p)} ${formatCountdown(t.overrideUntil!, now, language)}.`
+          : translate(language, 'home.statusHold', p);
+      case 'NORMAL':
+        return translate(language, 'home.statusNormal', p);
+    }
+  }
   if (boosting) {
     return translate(language, 'home.statusBoosting', {
       countdown: formatCountdown(t.overrideUntil!, now, language),

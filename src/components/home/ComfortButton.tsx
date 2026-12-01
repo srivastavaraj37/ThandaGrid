@@ -10,7 +10,8 @@ interface Props {
   active: boolean;
   remainingLabel: string;
   onPress: () => void;
-  onStop: () => void;
+  /** Ends the boost early. Omitted with a real puck: the comfort rules keep the family's choice for 2 hours. */
+  onStop?: () => void;
 }
 
 export function ComfortButton({ active, remainingLabel, onPress, onStop }: Props) {
@@ -38,11 +39,13 @@ export function ComfortButton({ active, remainingLabel, onPress, onStop }: Props
           <T variant="caption" tone="muted">
             {remainingLabel}
           </T>
-          <Pressable onPress={onStop} accessibilityLabel={t('home.stopBoost')} hitSlop={12}>
-            <T variant="caption" tone="blue">
-              {t('common.stop')}
-            </T>
-          </Pressable>
+          {onStop ? (
+            <Pressable onPress={onStop} accessibilityLabel={t('home.stopBoost')} hitSlop={12}>
+              <T variant="caption" tone="blue">
+                {t('common.stop')}
+              </T>
+            </Pressable>
+          ) : null}
         </View>
       ) : null}
     </View>

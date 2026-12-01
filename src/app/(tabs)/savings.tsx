@@ -1,43 +1,37 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import {
-  CO2_PER_KWH,
-  hoursAboveComfortLimit,
-  MOCK_DAILY_STATS,
-} from '@/data/mock';
-import { spacing, typeScale } from '@/theme';
-import { useApp } from '@/state/AppProvider';
+import { colors, radii, spacing, typeScale } from '@/theme';
 import { useTranslation } from '@/i18n';
+import { LOCALES } from '@/i18n/translate';
+import { CO2_KG_PER_KWH, savingsEstimate } from '@/lib/savingsModel';
 import { Screen } from '@/components/layout/Screen';
 import { SavingsChart } from '@/components/savings/SavingsChart';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { T } from '@/components/ui/T';
 
-type Range = 'week' | 'month';
+type Range = 'season' | 'week';
 
 export default function SavingsScreen() {
-  const { settings, dailyStats } = useApp();
   const { t, language } = useTranslation();
-  const [range, setRange] = useState<Range>('month');
+  const est = useMemo(() => savingsEstimate(), []);
+  const [range, setRange] = useState<Range>('season');
   const [selected, setSelected] = useState<number | null>(null);
+  const locale = LOCALES[language];
 
-  const sourceStats = dailyStats.length > 0 ? dailyStats : MOCK_DAILY_STATS;
-  const stats = range === 'week' ? sourceStats.slice(-7) : sourceStats;
-  const total = range === 'week'
-    ? stats.reduce((sum, day) => sum + day.rupeesSaved, 0)
-    : sourceStats.reduce((sum, day) => sum + day.rupeesSaved, 0);
-  const energy = Math.round(stats.reduce((sum, day) => sum + day.kWh, 0));
-  const hours = Math.round(
-    (hoursAboveComfortLimit(settings.comfortLimit) * stats.length) / sourceStats.length,
-  );
-  const co2 = Math.round(energy * CO2_PER_KWH);
-  const locale = language === 'hindi' ? 'hi-IN' : 'en-IN';
-  const labels = stats.map((day) => {
-    const date = new Date(`${day.date}T12:00:00`);
-    return range === 'week'
-      ? date.toLocaleDateString(locale, { weekday: 'short' })
-      : date.toLocaleDateString(locale, { day: 'numeric', month: 'short' });
-  });
+  const monthName = (i: number) =>
+    new Date(2026, 3 + i, 15).toLocaleDateString(locale, { month: range === 'season' ? 'short' : 'long' });
+
+  // Season: one bar per month. Typical week: the same daily estimate for seven days of that month.
+  const week = Array.from({ length: 7 }, (_, i) => new Date(2026, 3 + est.weekMonthIndex, 4 + i));
+  const values =
+    range === 'season' ? est.monthlyRs : week.map(() => Math.round(est.weekDailyRs));
+  const labels =
+    range === 'season'
+      ? est.months.map((_, i) => monthName(i))
+      : week.map((d) => d.toLocaleDateString(locale, { weekday: 'short' }));
+  const total = range === 'season' ? est.seasonRs : Math.round(est.weekDailyRs * 7);
+  const energy = range === 'season' ? est.seasonKwhSaved : est.weekDailyKwh * 7;
+  const hours = range === 'season' ? est.hotHours : 0;
 
   return (
     <Screen scroll>
@@ -48,23 +42,27 @@ export default function SavingsScreen() {
             style={styles.total}
             accessibilityLabel={t('savings.totalA11y', {
               value: total,
-              period: range === 'week' ? t('savings.week') : t('savings.month'),
+              period: range === 'season' ? t('savings.season') : t('savings.typicalWeek'),
             })}>
             ₹{total}
           </T>
-          <T variant="caption" tone="muted" style={styles.estimate}>
-            {t('savings.estimate')}
-          </T>
+          <View style={styles.badge}>
+            <T variant="caption" tone="muted" style={styles.badgeText}>
+              {t('savings.simulated').toUpperCase()}
+            </T>
+          </View>
         </View>
         <T variant="body" tone="muted">
-          {range === 'week' ? t('savings.savedThisWeek') : t('savings.savedThisMonth')}
+          {range === 'season'
+            ? t('savings.savedThisSeason')
+            : t('savings.savedTypicalWeek', { month: new Date(2026, 3 + est.weekMonthIndex, 15).toLocaleDateString(locale, { month: 'long' }) })}
         </T>
       </View>
 
       <SegmentedControl
         options={[
-          { value: 'week', label: t('savings.week') },
-          { value: 'month', label: t('savings.month') },
+          { value: 'season', label: t('savings.season') },
+          { value: 'week', label: t('savings.typicalWeek') },
         ]}
         value={range}
         onChange={(next) => {
@@ -77,40 +75,43 @@ export default function SavingsScreen() {
       <View style={styles.selection}>
         {selected !== null ? (
           <T variant="caption" tone="blue">
-            {t('savings.dayValue', { value: stats[selected].rupeesSaved, day: labels[selected] })}
+            {t('savings.dayValue', { value: values[selected], day: labels[selected] })}
           </T>
         ) : null}
       </View>
+
       <SavingsChart
-        values={stats.map((day) => day.rupeesSaved)}
+        values={values}
         labels={labels}
         selected={selected}
         onSelect={setSelected}
-        accessibilityLabelFor={(index) =>
-          t('savings.pointA11y', { day: labels[index], value: stats[index].rupeesSaved })
-        }
+        accessibilityLabelFor={(index) => t('savings.pointA11y', { day: labels[index], value: values[index] })}
       />
 
       <View style={styles.stats}>
         <View style={styles.stat}>
-          <T variant="section">{energy} kWh</T>
+          <T variant="section">{energy < 10 ? energy.toFixed(1) : Math.round(energy)} kWh</T>
           <T variant="caption" tone="muted">
             {t('savings.energySaved')}
           </T>
         </View>
         <View style={styles.stat}>
-          <T variant="section">{hours} hours</T>
+          <T variant="section">{t('savings.hoursValue', { value: Math.round(hours) })}</T>
           <T variant="caption" tone="muted">
             {t('savings.hoursAbove')}
           </T>
         </View>
         <View style={styles.stat}>
-          <T variant="section">{co2} kg</T>
+          <T variant="section">{Math.round(energy * CO2_KG_PER_KWH)} kg</T>
           <T variant="caption" tone="muted">
             {t('savings.co2Avoided')}
           </T>
         </View>
       </View>
+
+      <T variant="caption" tone="faint" style={styles.note}>
+        {t('savings.modelNote')}
+      </T>
     </Screen>
   );
 }
@@ -122,7 +123,16 @@ const styles = StyleSheet.create({
     lineHeight: 54,
     letterSpacing: -1.5,
   },
-  estimate: { marginBottom: 8 },
+  badge: {
+    marginBottom: 10,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: colors.ink40,
+    borderRadius: radii.chip,
+    paddingHorizontal: spacing.xs,
+    paddingVertical: 2,
+  },
+  badgeText: { letterSpacing: 0.8 },
   selection: { height: 20, justifyContent: 'flex-end', marginTop: spacing.lg },
   stats: {
     flexDirection: 'row',
@@ -130,4 +140,5 @@ const styles = StyleSheet.create({
     marginTop: spacing.xl,
   },
   stat: { flex: 1, gap: spacing.xxs },
+  note: { marginTop: spacing.xl },
 });

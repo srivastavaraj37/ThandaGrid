@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { router } from 'expo-router';
 import { ChevronRight } from 'lucide-react-native';
 import { Pressable, StyleSheet, Switch, View } from 'react-native';
@@ -6,6 +6,7 @@ import { colors, radii, spacing } from '@/theme';
 import { haptic } from '@/lib/haptics';
 import { SETUP_HREF } from '@/lib/routes';
 import { useApp } from '@/state/AppProvider';
+import { useTranslation } from '@/i18n';
 import { Screen } from '@/components/layout/Screen';
 import { PuckQrCode } from '@/components/setup/PuckQrCode';
 import { BottomSheet } from '@/components/ui/BottomSheet';
@@ -13,14 +14,24 @@ import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { T } from '@/components/ui/T';
 import { TextField } from '@/components/ui/TextField';
 
+const APP_VERSION = '1.1.0';
+
 const UNIT_OPTIONS = [
   { value: 'celsius', label: '°C' },
   { value: 'fahrenheit', label: '°F' },
 ] as const;
 
+const LANGUAGE_OPTIONS = [
+  { value: 'english', label: 'English' },
+  { value: 'hindi', label: 'हिन्दी' },
+  { value: 'tamil', label: 'தமிழ்' },
+] as const;
+
 export default function SettingsScreen() {
   const {
     device,
+    telemetry,
+    connection,
     settings,
     totalCredits,
     activeGridHelp,
@@ -29,12 +40,18 @@ export default function SettingsScreen() {
     completeActiveGridHelp,
     signOut,
   } = useApp();
+  const { t } = useTranslation();
   const [qrOpen, setQrOpen] = useState(false);
   const [qrDeviceId, setQrDeviceId] = useState(device.id);
+  // Demo and test tools stay out of a family's way: tap the version line 7 times to show them.
+  const [devTools, setDevTools] = useState(false);
+  const taps = useRef(0);
+
+  const online = !settings.mockMode && connection === 'online';
 
   return (
     <Screen scroll>
-      <T variant="title">Settings</T>
+      <T variant="title">{t('settings.title')}</T>
 
       <View style={styles.section}>
         <View style={styles.card}>
@@ -44,17 +61,33 @@ export default function SettingsScreen() {
               router.push('/grid-requests');
             }}
             accessibilityRole="button"
-            accessibilityLabel="Grid help"
+            accessibilityLabel={t('placeholders.gridRequestsTitle')}
             style={styles.row}>
             <View style={styles.rowText}>
-              <T variant="body">Grid help</T>
+              <T variant="body">{t('placeholders.gridRequestsTitle')}</T>
               <T variant="caption" tone="muted">
-                History and credits earned
+                {t('placeholders.gridRequestsNote')}
               </T>
             </View>
             <View style={styles.rowRight}>
               <T variant="caption" tone="blue">
-                {totalCredits} credits
+                {totalCredits}
+              </T>
+              <ChevronRight size={18} strokeWidth={1.75} color={colors.ink40} />
+            </View>
+          </Pressable>
+          <Pressable
+            onPress={() => {
+              haptic.tap();
+              router.push('/rooms');
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={t('settings.rooms')}
+            style={[styles.row, styles.rowDivider]}>
+            <T variant="body">{t('settings.rooms')}</T>
+            <View style={styles.rowRight}>
+              <T variant="caption" tone="muted">
+                {device.room}
               </T>
               <ChevronRight size={18} strokeWidth={1.75} color={colors.ink40} />
             </View>
@@ -63,17 +96,18 @@ export default function SettingsScreen() {
       </View>
 
       <View style={styles.section}>
-        <T variant="caption" tone="muted" style={styles.sectionLabel}>
-          Preferences
-        </T>
         <View style={styles.card}>
-          <View style={styles.row}>
-            <View style={styles.rowText}>
-              <T variant="body">Notifications</T>
-              <T variant="caption" tone="muted">
-                Grid requests and cooling boost alerts
-              </T>
-            </View>
+          <View style={styles.stackRow}>
+            <T variant="body">{t('settings.language')}</T>
+            <SegmentedControl
+              options={LANGUAGE_OPTIONS}
+              value={settings.language}
+              onChange={(language) => updateSettings({ language })}
+              accessibilityLabel={t('settings.chooseLanguage')}
+            />
+          </View>
+          <View style={[styles.row, styles.rowDivider]}>
+            <T variant="body">{t('settings.notifications')}</T>
             <Switch
               value={settings.notifications}
               onValueChange={(value) => {
@@ -82,18 +116,17 @@ export default function SettingsScreen() {
               }}
               trackColor={{ false: colors.ink20, true: colors.blue }}
               thumbColor={colors.creamLight}
-              accessibilityLabel="Notifications"
+              accessibilityLabel={t('settings.notifications')}
             />
           </View>
-
           <View style={[styles.row, styles.rowDivider]}>
-            <T variant="body">Temperature unit</T>
+            <T variant="body">{t('settings.temperatureUnit')}</T>
             <View style={styles.unitControl}>
               <SegmentedControl
                 options={UNIT_OPTIONS}
                 value={settings.unit}
                 onChange={(unit) => updateSettings({ unit })}
-                accessibilityLabel="Temperature unit"
+                accessibilityLabel={t('settings.temperatureUnit')}
               />
             </View>
           </View>
@@ -102,121 +135,166 @@ export default function SettingsScreen() {
 
       <View style={styles.section}>
         <T variant="caption" tone="muted" style={styles.sectionLabel}>
-          Developer
+          {t('settings.puckStatus')}
         </T>
         <View style={styles.card}>
           <View style={styles.row}>
-            <View style={styles.rowText}>
-              <T variant="body">Mock mode</T>
-              <T variant="caption" tone="muted">
-                Simulate puck telemetry and BLE setup
-              </T>
-            </View>
-            <Switch
-              value={settings.mockMode}
-              onValueChange={(value) => {
-                haptic.tap();
-                updateSettings({ mockMode: value });
-              }}
-              trackColor={{ false: colors.ink20, true: colors.blue }}
-              thumbColor={colors.creamLight}
-              accessibilityLabel="Mock mode"
-            />
+            <T variant="body">{t('settings.connection')}</T>
+            <T variant="body" tone={online ? 'blue' : 'muted'}>
+              {settings.mockMode ? t('home.demoBadge') : online ? t('common.online') : t('common.offline')}
+            </T>
           </View>
-
-          <Pressable
-            onPress={() => {
-              haptic.tap();
-              setQrDeviceId(device.id);
-              setQrOpen(true);
-            }}
-            accessibilityRole="button"
-            accessibilityLabel="Puck QR code"
-            style={[styles.row, styles.rowDivider]}>
-            <View style={styles.rowText}>
-              <T variant="body">Puck QR code</T>
-              <T variant="caption" tone="muted">
-                Generate a scannable QR for your ESP32
+          <View style={[styles.row, styles.rowDivider]}>
+            <T variant="body">{t('settings.firmware')}</T>
+            <T variant="body" tone="muted">
+              {telemetry.firmware ?? device.firmwareVersion}
+            </T>
+          </View>
+          {telemetry.sensor ? (
+            <View style={[styles.row, styles.rowDivider]}>
+              <T variant="body">Sensor</T>
+              <T variant="body" tone="muted">
+                {telemetry.sensor}
               </T>
             </View>
-            <ChevronRight size={18} strokeWidth={1.75} color={colors.ink40} />
-          </Pressable>
-
-          <Pressable
-            onPress={() => {
-              haptic.tap();
-              router.push(SETUP_HREF);
-            }}
-            accessibilityRole="button"
-            accessibilityLabel="Set up a puck"
-            style={[styles.row, styles.rowDivider]}>
-            <View style={styles.rowText}>
-              <T variant="body">Set up a puck</T>
-              <T variant="caption" tone="muted">
-                Scan QR, connect Bluetooth and Wi-Fi
-              </T>
-            </View>
-            <ChevronRight size={18} strokeWidth={1.75} color={colors.ink40} />
-          </Pressable>
-
-          <Pressable
-            onPress={() => {
-              haptic.confirm();
-              triggerGridRequest();
-              router.navigate('/');
-            }}
-            accessibilityRole="button"
-            accessibilityLabel="Trigger grid request"
-            style={[styles.row, styles.rowDivider]}>
-            <View style={styles.rowText}>
-              <T variant="body">Trigger grid request</T>
-              <T variant="caption" tone="muted">
-                Show the peach bottom sheet on Home
-              </T>
-            </View>
-            <ChevronRight size={18} strokeWidth={1.75} color={colors.ink40} />
-          </Pressable>
-
-          {activeGridHelp ? (
-            <Pressable
-              onPress={() => {
-                haptic.confirm();
-                completeActiveGridHelp();
-              }}
-              accessibilityRole="button"
-              accessibilityLabel="Complete active grid help"
-              style={[styles.row, styles.rowDivider]}>
-              <View style={styles.rowText}>
-                <T variant="body">Complete active grid help</T>
-                <T variant="caption" tone="muted">
-                  End session now and add +{activeGridHelp.credits} credits
-                </T>
-              </View>
-              <ChevronRight size={18} strokeWidth={1.75} color={colors.ink40} />
-            </Pressable>
           ) : null}
+        </View>
+      </View>
 
+      <View style={styles.section}>
+        <T variant="caption" tone="muted" style={styles.sectionLabel}>
+          {t('settings.privacy')}
+        </T>
+        <View style={[styles.card, styles.textCard]}>
+          <T variant="body">{t('settings.privacySubtitle')}</T>
+          <T variant="caption" tone="muted">
+            {t('settings.privacyBody')}
+          </T>
+        </View>
+      </View>
+
+      <View style={styles.section}>
+        <View style={styles.card}>
           <Pressable
             onPress={() => {
               haptic.tap();
               signOut();
             }}
             accessibilityRole="button"
-            accessibilityLabel="Sign out"
-            style={[styles.row, styles.rowDivider]}>
+            accessibilityLabel={t('settings.signOut')}
+            style={styles.row}>
             <T variant="body" tone="peach">
-              Sign out
+              {t('settings.signOut')}
             </T>
             <ChevronRight size={18} strokeWidth={1.75} color={colors.ink40} />
           </Pressable>
         </View>
       </View>
 
+      {devTools ? (
+        <View style={styles.section}>
+          <T variant="caption" tone="muted" style={styles.sectionLabel}>
+            {t('settings.devOn')}
+          </T>
+          <View style={styles.card}>
+            <View style={styles.row}>
+              <View style={styles.rowText}>
+                <T variant="body">Demo puck</T>
+                <T variant="caption" tone="muted">
+                  Simulated puck and Bluetooth setup, labelled Demo on Home
+                </T>
+              </View>
+              <Switch
+                value={settings.mockMode}
+                onValueChange={(value) => {
+                  haptic.tap();
+                  updateSettings({ mockMode: value });
+                }}
+                trackColor={{ false: colors.ink20, true: colors.blue }}
+                thumbColor={colors.creamLight}
+                accessibilityLabel="Demo puck"
+              />
+            </View>
+            <Pressable
+              onPress={() => {
+                haptic.tap();
+                setQrDeviceId(device.id);
+                setQrOpen(true);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Puck QR code"
+              style={[styles.row, styles.rowDivider]}>
+              <View style={styles.rowText}>
+                <T variant="body">Puck QR code</T>
+                <T variant="caption" tone="muted">
+                  Print the setup code for an ESP32
+                </T>
+              </View>
+              <ChevronRight size={18} strokeWidth={1.75} color={colors.ink40} />
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                haptic.tap();
+                router.push(SETUP_HREF);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Set up a puck"
+              style={[styles.row, styles.rowDivider]}>
+              <T variant="body">Set up a puck</T>
+              <ChevronRight size={18} strokeWidth={1.75} color={colors.ink40} />
+            </Pressable>
+            {settings.mockMode ? (
+              <Pressable
+                onPress={() => {
+                  haptic.confirm();
+                  triggerGridRequest();
+                  router.navigate('/');
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Trigger grid request"
+                style={[styles.row, styles.rowDivider]}>
+                <T variant="body">Trigger a demo grid request</T>
+                <ChevronRight size={18} strokeWidth={1.75} color={colors.ink40} />
+              </Pressable>
+            ) : null}
+            {activeGridHelp ? (
+              <Pressable
+                onPress={() => {
+                  haptic.confirm();
+                  completeActiveGridHelp();
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Complete active grid help"
+                style={[styles.row, styles.rowDivider]}>
+                <T variant="body">Complete active grid help</T>
+                <ChevronRight size={18} strokeWidth={1.75} color={colors.ink40} />
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
+      ) : null}
+
+      <Pressable
+        onPress={() => {
+          taps.current += 1;
+          if (taps.current >= 7) {
+            haptic.confirm();
+            setDevTools((v) => !v);
+            taps.current = 0;
+          }
+        }}
+        accessibilityRole="text"
+        style={styles.version}>
+        <T variant="caption" tone="faint">
+          {t('settings.version', { v: APP_VERSION })}
+        </T>
+      </Pressable>
+
       <BottomSheet visible={qrOpen} onClose={() => setQrOpen(false)} title="Puck QR code">
         <View style={styles.qrSheet}>
           <TextField
             label="Device ID"
-            placeholder="PUCK-LIVING"
+            placeholder="TGPUCK-01"
             value={qrDeviceId}
             onChangeText={setQrDeviceId}
             autoCapitalize="characters"
@@ -237,6 +315,7 @@ const styles = StyleSheet.create({
     borderRadius: radii.section,
     paddingHorizontal: spacing.lg,
   },
+  textCard: { paddingVertical: spacing.md, gap: spacing.xs },
   row: {
     minHeight: 60,
     flexDirection: 'row',
@@ -245,6 +324,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
     gap: spacing.md,
   },
+  stackRow: { paddingVertical: spacing.md, gap: spacing.sm },
   rowDivider: {
     borderTopWidth: 1,
     borderTopColor: colors.ink08,
@@ -261,6 +341,7 @@ const styles = StyleSheet.create({
   unitControl: {
     width: 120,
   },
+  version: { alignItems: 'center', paddingVertical: spacing.xl, minHeight: 44 },
   qrSheet: {
     gap: spacing.lg,
     paddingBottom: spacing.md,

@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { OnboardingShape, type OnboardingShapeKind } from '@/components/onboarding/OnboardingShape';
 import { Button } from '@/components/ui/Button';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { T } from '@/components/ui/T';
 import { haptic } from '@/lib/haptics';
 import { useTranslation, type TranslationKey } from '@/i18n';
@@ -30,7 +31,7 @@ const SLIDES: Slide[] = [
 
 export default function WelcomeScreen() {
   const { t } = useTranslation();
-  const { completeWelcome } = useApp();
+  const { completeWelcome, settings, updateSettings } = useApp();
   const { width } = useWindowDimensions();
   const scrollRef = useRef<ScrollViewInstance>(null);
   const [index, setIndex] = useState(0);
@@ -49,6 +50,22 @@ export default function WelcomeScreen() {
 
   return (
     <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
+      {/* Language first, so every slide after this is in the family's own language. */}
+      <View style={styles.langBar}>
+        <T variant="caption" tone="muted">
+          {t('onboarding.chooseLanguage')}
+        </T>
+        <SegmentedControl
+          options={[
+            { value: 'hindi', label: 'हिन्दी' },
+            { value: 'tamil', label: 'தமிழ்' },
+            { value: 'english', label: 'English' },
+          ]}
+          value={settings.language}
+          onChange={(language) => updateSettings({ language })}
+          accessibilityLabel={t('onboarding.chooseLanguage')}
+        />
+      </View>
       <ScrollView
         ref={scrollRef}
         horizontal
@@ -101,6 +118,7 @@ export default function WelcomeScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.cream },
   pager: { flex: 1 },
+  langBar: { paddingHorizontal: spacing.screen, paddingTop: spacing.md, gap: spacing.xs },
   slide: {
     flex: 1,
     justifyContent: 'center',

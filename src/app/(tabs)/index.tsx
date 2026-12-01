@@ -15,7 +15,7 @@ import { useTranslation } from '@/i18n';
 import { useNow } from '@/lib/useNow';
 import {
   formatAgo,
-  formatCountdown,
+  formatClock,
   fromDisplayTemp,
   statusLine,
   toDisplayTemp,
@@ -40,9 +40,7 @@ export default function HomeScreen() {
     activeGridHelp,
     setPower,
     setSetTemp,
-    setFan,
     boostComfort,
-    endBoost,
     respondToGrid,
   } = useApp();
   const { t, language } = useTranslation();
@@ -84,9 +82,18 @@ export default function HomeScreen() {
             </Pressable>
           </Link>
           <View style={styles.puckState}>
-            <View style={[styles.dot, { backgroundColor: connection === 'online' ? colors.blue : colors.peachDeep }]} />
+            <View
+              style={[
+                styles.dot,
+                { backgroundColor: settings.mockMode ? colors.ink40 : connection === 'online' ? colors.blue : colors.peachDeep },
+              ]}
+            />
             <T variant="caption" tone="muted">
-              {connection === 'online' ? t('home.puckOnline') : t('home.puckOffline')}
+              {settings.mockMode
+                ? t('home.demoBadge')
+                : connection === 'online'
+                  ? `${t('home.liveBadge')} · ${t('home.puckOnline')}`
+                  : t('home.puckOffline')}
             </T>
           </View>
         </View>
@@ -107,6 +114,16 @@ export default function HomeScreen() {
               </T>
             </Pressable>
           </Link>
+          {settings.mockMode ? (
+            <T variant="caption" tone="muted" style={styles.demoNote}>
+              {t('home.demoNote')}
+            </T>
+          ) : null}
+          {telemetry.demo && typeof telemetry.minute === 'number' ? (
+            <T variant="caption" tone="peach" style={styles.gridHelpNote}>
+              {t('home.demoTime', { time: formatClock(telemetry.minute) })}
+            </T>
+          ) : null}
           {activeGridHelp ? (
             <T variant="caption" tone="muted" style={styles.gridHelpNote}>
               Helping the grid until {activeGridHelp.untilLabel}
@@ -129,14 +146,17 @@ export default function HomeScreen() {
             max={maxDisplay}
             onChange={(value) => setSetTemp(fromDisplayTemp(value, settings.unit))}
           />
-          <FanSelector value={telemetry.fan} onChange={setFan} />
+          <FanSelector value={telemetry.fan} />
           <ComfortButton
             active={boosting}
             remainingLabel={
-              telemetry.overrideUntil ? formatCountdown(telemetry.overrideUntil, now, language) : ''
+              telemetry.overrideUntil
+                ? t('home.heldUntil', {
+                    time: formatClock(new Date(telemetry.overrideUntil).getHours() * 60 + new Date(telemetry.overrideUntil).getMinutes()),
+                  })
+                : ''
             }
             onPress={boostComfort}
-            onStop={endBoost}
           />
         </View>
       </SafeAreaView>
@@ -167,6 +187,7 @@ const styles = StyleSheet.create({
   hero: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   planLink: { marginTop: spacing.lg },
   gridHelpNote: { marginTop: spacing.xs },
+  demoNote: { marginTop: spacing.xs, textAlign: 'center', paddingHorizontal: spacing.screen },
   surface: {
     backgroundColor: colors.cream,
     borderTopLeftRadius: radii.section,

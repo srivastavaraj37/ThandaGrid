@@ -22,7 +22,7 @@ export function TemperatureStepper({ value, unit, min = 18, max = 30, onChange }
 
   return (
     <View style={styles.row}>
-      <View>
+      <View style={styles.title}>
         <T variant="section">{t('home.temperature')}</T>
         <T variant="caption" tone="muted">
           {t('home.whatAcAimsFor')}
@@ -60,8 +60,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     minHeight: 64,
+    gap: spacing.sm,
   },
-  controls: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  title: { flex: 1, flexShrink: 1 },
+  controls: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, flexShrink: 0 },
   circle: {
     width: 48,
     height: 48,
@@ -72,5 +74,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   disabled: { opacity: 0.35 },
-  value: { minWidth: 78, textAlign: 'center' },
+  value: { minWidth: 72, textAlign: 'center' },
 });

@@ -20,7 +20,8 @@
       "predictiveBackGestureEnabled": false
     },
     "web": {
-      "favicon": "./assets/icon.png"
+      "favicon": "./assets/icon.png",
+      "name": "ThandaGrid"
     },
     "plugins": [
       "expo-router",
@@ -54,16 +55,20 @@
           "barcodeScannerEnabled": true
         }
       ],
-      ["expo-build-properties", {
-        "android": {
-          "compileSdkVersion": 37,
-          "targetSdkVersion": 36,
-          "buildToolsVersion": "37.0.0"
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "compileSdkVersion": 37,
+            "targetSdkVersion": 36,
+            "buildToolsVersion": "37.0.0"
+          }
         }
-      }]
+      ]
     ],
     "experiments": {
-      "typedRoutes": true
+      "typedRoutes": true,
+      "baseUrl": "/family"
     }
   }
 }
