@@ -3,7 +3,9 @@
 // the sensor, the IR LED / receiver, Wi-Fi, MQTT (HiveMQ Cloud, TLS) and the ThandaGrid web API.
 //
 // Libraries: PubSubClient, ArduinoJson (7.x), DHT sensor library for ESPx, Adafruit SHT31 (if SENSOR_SHT31),
-// IRremoteESP8266 (if USE_IR), Adafruit SSD1306 + Adafruit GFX (if USE_OLED).
+// IRremoteESP8266 (if USE_IR), Adafruit SSD1306 + Adafruit GFX (if USE_OLED). BLE and Preferences are in the core.
+// With USE_BLE_SETUP the family app sets the puck up over Bluetooth (Wi-Fi details, remote, test); pick the
+// "Huge APP" partition scheme in the Arduino IDE, because Bluetooth, Wi-Fi and TLS together need the room.
 //
 // Honesty rule: sensor readings are sent exactly as read. If the sensor fails, nothing is invented: telemetry is
 // skipped and the error is logged.
@@ -43,6 +45,23 @@
   IRac irac(PIN_IR_LED);
   IRrecv irrecv(PIN_IR_RECV, 1024, 50, true);
   decode_results irResults;
+  decode_type_t acProtocol = AC_PROTOCOL;   // replaced by the protocol learned from the family's remote
+#endif
+
+#ifdef USE_BLE_SETUP
+  #include <Preferences.h>
+  #include <BLEDevice.h>
+  #include <BLEServer.h>
+  #include <BLE2902.h>
+  // Nordic UART style setup link, the same UUIDs as the family app (mobile/src/services/puckSetup.ts)
+  static const char* BLE_SERVICE_UUID = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
+  static const char* BLE_WRITE_UUID = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";
+  static const char* BLE_NOTIFY_UUID = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";
+  Preferences prefs;
+  BLECharacteristic* bleNotify = nullptr;
+  volatile bool bleConnected = false;
+  volatile bool pendingWifi = false, pendingTest = false;
+  String pendingSsid, pendingPass;
 #endif
 
 #ifdef USE_OLED
@@ -137,6 +156,92 @@ void sendEvent(const char* type, const String& detail) {
   Serial.printf("[event] %s %s\n", type, detail.c_str());
 }
 
+// ---------- Bluetooth setup (family app) ----------
+#ifdef USE_BLE_SETUP
+void bleSend(const String& json) {
+  if (!bleNotify || !bleConnected) return;
+  bleNotify->setValue(json.c_str());
+  bleNotify->notify();
+  Serial.println("[ble] -> " + json);
+}
+
+class TgServerCallbacks : public BLEServerCallbacks {
+  void onConnect(BLEServer*) override { bleConnected = true; }
+  void onDisconnect(BLEServer* server) override {
+    bleConnected = false;
+    server->startAdvertising();
+  }
+};
+
+// Runs in the Bluetooth task: only copy the request here, the work happens in loop().
+class TgWriteCallbacks : public BLECharacteristicCallbacks {
+  void onWrite(BLECharacteristic* c) override {
+    String raw = String(c->getValue().c_str());
+    JsonDocument d;
+    if (raw.length() == 0 || deserializeJson(d, raw)) return;
+    const char* type = d["type"] | "";
+    if (!strcmp(type, "wifi")) {
+      pendingSsid = String((const char*)(d["ssid"] | ""));
+      pendingPass = String((const char*)(d["password"] | ""));
+      pendingWifi = true;
+    } else if (!strcmp(type, "test")) {
+      pendingTest = true;
+    }
+  }
+};
+
+void setupBle() {
+  BLEDevice::init((String("ThandaPuck-") + DEVICE_ID).c_str());
+  BLEServer* server = BLEDevice::createServer();
+  server->setCallbacks(new TgServerCallbacks());
+  BLEService* service = server->createService(BLE_SERVICE_UUID);
+  BLECharacteristic* w = service->createCharacteristic(BLE_WRITE_UUID, BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_NR);
+  w->setCallbacks(new TgWriteCallbacks());
+  bleNotify = service->createCharacteristic(BLE_NOTIFY_UUID, BLECharacteristic::PROPERTY_NOTIFY | BLECharacteristic::PROPERTY_READ);
+  bleNotify->addDescriptor(new BLE2902());
+  service->start();
+  BLEAdvertising* adv = BLEDevice::getAdvertising();
+  adv->addServiceUUID(BLE_SERVICE_UUID);
+  adv->setScanResponse(true);
+  BLEDevice::startAdvertising();
+  Serial.println("[ble] advertising for setup");
+}
+
+void sendToAc(const tg::Outputs& o);
+
+// Wi-Fi details from the app: try them, keep them only if they work, and tell the app.
+void handleBleActions() {
+  if (pendingWifi) {
+    pendingWifi = false;
+    WiFi.disconnect();
+    WiFi.begin(pendingSsid.c_str(), pendingPass.c_str());
+    uint32_t start = millis();
+    while (WiFi.status() != WL_CONNECTED && millis() - start < 15000) delay(250);
+    if (WiFi.status() == WL_CONNECTED) {
+      prefs.putString("ssid", pendingSsid);
+      prefs.putString("pass", pendingPass);
+      bleSend("{\"type\":\"wifi\",\"ok\":true}");
+    } else {
+      bleSend("{\"type\":\"wifi\",\"ok\":false,\"reason\":\"password\"}");
+    }
+    pendingPass = "";   // never kept in RAM longer than needed
+  }
+  if (pendingTest) {
+    pendingTest = false;
+    tg::Outputs test{true, (uint8_t)(out.acOn ? out.setC : 27), out.fanSpeed, true, out.mode};
+    sendToAc(test);   // the family hears the AC beep
+    bleSend("{\"type\":\"test\",\"ok\":true}");
+  }
+#ifndef USE_IR
+  // Without the IR receiver fitted, the BOOT button stands in for "press your remote" during setup.
+  static bool lastBoot = HIGH;
+  bool boot = digitalRead(0);
+  if (bleConnected && lastBoot == HIGH && boot == LOW) bleSend("{\"type\":\"remote\",\"code\":\"MANUAL\"}");
+  lastBoot = boot;
+#endif
+}
+#endif
+
 // ---------- sensor ----------
 bool readSensor(float& c, int& rh) {
 #if defined(SENSOR_SHT31)
@@ -158,7 +263,7 @@ void sendToAc(const tg::Outputs& o) {
   irSentSinceTelemetry = true;
 #ifdef USE_IR
   stdAc::state_t s{};
-  s.protocol = AC_PROTOCOL;
+  s.protocol = acProtocol;
   s.model = AC_MODEL;
   s.power = o.acOn;
   s.mode = stdAc::opmode_t::kCool;
@@ -182,6 +287,14 @@ void listenToRemote() {
 #ifdef USE_IR
   if (!irrecv.decode(&irResults)) return;
   bool ownEcho = millis() - irSentAtMs < 1500;   // ignore our own transmission
+#ifdef USE_BLE_SETUP
+  // During setup the family presses their remote once: learn its AC protocol and tell the app.
+  if (!ownEcho && bleConnected && IRac::isProtocolSupported(irResults.decode_type)) {
+    acProtocol = irResults.decode_type;
+    prefs.putInt("acproto", (int)acProtocol);
+    bleSend(String("{\"type\":\"remote\",\"code\":\"") + typeToString(acProtocol) + "\"}");
+  }
+#endif
   stdAc::state_t st{};
   if (!ownEcho && IRAcUtils::decodeToState(&irResults, &st, nullptr)) {
     if (!st.power) {
@@ -221,6 +334,14 @@ void onMessage(char* topic, byte* payload, unsigned int len) {
     sendEvent("FEEL_HOT", String("family pressed I feel hot: ") + (int)pendingUserSet + " C for 2 hours");
   } else if (!strcmp(type, "AC")) {
     acWanted = d["on"] | acWanted;
+  } else if (!strcmp(type, "SET")) {
+    // The family chose a temperature in the app: same as their own remote, kept for 2 hours by the rules.
+    int setC = d["setC"] | 0;
+    if (setC >= 16 && setC <= 30) {
+      acWanted = true;
+      pendingUserSet = (int8_t)setC;
+      sendEvent("USER_OVERRIDE", String("family app: ") + setC + " C for 2 hours");
+    }
   } else if (!strcmp(type, "DEMO_TIME")) {
 #ifdef DEMO_MODE
     demoMinute = (uint16_t)((int)(d["minuteOfDay"] | demoMinute) % 1440);
@@ -381,7 +502,19 @@ void setup() {
 #endif
 
   WiFi.mode(WIFI_STA);
+#ifdef USE_BLE_SETUP
+  pinMode(0, INPUT_PULLUP);
+  prefs.begin("thandagrid", false);
+  String ssid = prefs.getString("ssid", WIFI_SSID);   // details from Bluetooth setup win over secrets.h
+  String pass = prefs.getString("pass", WIFI_PASSWORD);
+  WiFi.begin(ssid.c_str(), pass.c_str());
+  #ifdef USE_IR
+  acProtocol = (decode_type_t)prefs.getInt("acproto", (int)AC_PROTOCOL);
+  #endif
+  setupBle();
+#else
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+#endif
   configTzTime(TZ_INFO, "pool.ntp.org", "time.google.com");
   mqttNet.setCACert(ROOT_CA);
   mqtt.setServer(MQTT_HOST, MQTT_PORT);
@@ -395,6 +528,9 @@ void loop() {
   mqtt.loop();
   ensureMqtt();
   listenToRemote();
+#ifdef USE_BLE_SETUP
+  handleBleActions();
+#endif
   digitalWrite(PIN_STATUS_LED, millis() < ledUntil ? STATUS_LED_ON : !STATUS_LED_ON);
 
 #ifdef DEMO_MODE

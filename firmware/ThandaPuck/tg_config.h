@@ -39,6 +39,11 @@
 #define AC_PROTOCOL     decode_type_t::VOLTAS   // the family's AC brand, chosen during setup
 #define AC_MODEL        -1                      // IRremoteESP8266 model number, -1 = default
 
+// ---------------- Bluetooth setup ----------------
+// The family app (ThandaGrid_main/mobile) sets the puck up over Bluetooth: scan the QR, send Wi-Fi details,
+// learn the AC remote, beep test. Wi-Fi details from setup are kept on the puck and win over secrets.h.
+#define USE_BLE_SETUP
+
 // ---------------- Display ----------------
 // #define USE_OLED                               // SSD1306 128x64 on I2C: room temperature, setting, mode
 

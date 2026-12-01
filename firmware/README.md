@@ -37,6 +37,7 @@ Or with PlatformIO: `pio run -e devkit -t upload`.
 | `SENSOR_DHT11` / `SENSOR_SHT31` | DHT11 reports whole degrees; telemetry says `"sensor":"DHT11"` so the app knows the resolution |
 | `USE_IR` | off: the puck logs the AC command it would send and blinks the status LED, so it runs before the IR parts are wired |
 | `AC_PROTOCOL` | the family's AC brand for IRremoteESP8266 `IRac` (Voltas by default) |
+| `USE_BLE_SETUP` | the family app sets the puck up over Bluetooth: Wi-Fi details (kept on the puck, only if they work), remote learning (the IR receiver detects the AC brand; BOOT button if no receiver is fitted), beep test. Use the "Huge APP" partition scheme |
 | `USE_OLED` | SSD1306: time, mode, room temperature, AC setting |
 | `DEMO_MODE` | one simulated minute every 3 s from 5:20 PM, settable from the cloud with `DEMO_TIME`; telemetry carries `"demo":true` and the apps show "Demo time" |
 
@@ -49,7 +50,8 @@ Topics and payloads are the shared contract in `web/lib/contract.ts`:
 - `thandagrid/v1/tgpuck-01/event`: BOOT, IR_SENT, USER_OVERRIDE, COMFORT_GUARD, EVENT_START, EVENT_END, FEEL_HOT, EVENT_REPLY.
 - `thandagrid/v1/tgpuck-01/status`: retained `online`, last will `offline`.
 - Listens on `thandagrid/v1/tgpuck-01/cmd`: `FEEL_HOT` (setting 2 °C lower, held 2 hours like the family's own remote),
-  `AC` on/off, `DEMO_TIME`, `EVENT_REPLY` (the family said "Not today", so the puck ignores that DISCOM request).
+  `AC` on/off, `SET` (a temperature chosen in the app, held 2 hours like the family's own remote), `DEMO_TIME`,
+  `EVENT_REPLY` (the family said "Not today", so the puck ignores that DISCOM request).
 - Listens on `thandagrid/v1/feeder/f1/dr` (retained) for DISCOM help requests.
 
 If the sensor fails, the puck does not invent a reading: it skips telemetry and logs the error, and the comfort rules
