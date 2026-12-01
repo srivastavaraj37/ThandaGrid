@@ -116,18 +116,39 @@ The family app can also set up Wi-Fi over Bluetooth (QR -> Bluetooth -> Wi-Fi) o
 1. `family-app/.env.local`: `EXPO_PUBLIC_USE_MOCK=false` and `EXPO_PUBLIC_API_BASE=https://<your-site>.vercel.app`.
 2. Website copy: Vercel rebuilds it live on every deploy. `node scripts/build-family.mjs` (no flag) makes the safe
    Demo-puck copy that is committed; never commit a `--live` build.
-3. Android APK (built in Expo's cloud, because this PC has no Android NDK):
+3. Push notifications (DISCOM requests on the phone). Android package: **`in.thandagrid.family`**
+   (`family-app/app.json` -> `android.package`).
+   1. Firebase console -> your project -> Add app -> Android -> package `in.thandagrid.family`.
+      Download `google-services.json` into `family-app/` (git-ignored; never commit it).
+   2. Firebase console -> Project settings -> Service accounts -> **Generate new private key**. Keep that JSON
+      file outside the repo (for example in Downloads). It is the FCM V1 key; never paste it anywhere else.
+   3. In `family-app/` (the build profile is `preview`, the APK one):
+      ```
+      npx eas-cli@latest login
+      npx eas-cli@latest init                       # once: links the project, adds extra.eas.projectId to app.json
+      npx eas-cli@latest env:set --environment preview --name GOOGLE_SERVICES_JSON --type file --visibility secret --value ./google-services.json
+      npx eas-cli@latest credentials
+      ```
+      In the `credentials` menu choose: **Android** -> **preview** -> **Google Service Account** ->
+      **Manage your Google Service Account Key for Push Notifications (FCM V1)** ->
+      **Set up a Google Service Account Key for Push Notifications (FCM V1)** -> **Upload a new service account key**
+      -> give the path to the private key JSON from step 2 (if it offers a file it found in the project, only say
+      yes if it is that key). The same can be done on expo.dev: Project -> Credentials -> Android ->
+      `in.thandagrid.family` -> FCM V1 service account key -> Add a service account key.
+   4. `app.config.js` uses `GOOGLE_SERVICES_JSON` on EAS and `./google-services.json` locally.
+4. Android APK (built in Expo's cloud, because this PC has no Android NDK), in `family-app/`:
    ```
-   cd family-app
-   npx eas-cli@latest login          # free Expo account
-   npx eas-cli@latest init           # links the project and adds its id (needed for push notifications)
-   npx eas-cli@latest env:create --environment preview --name EXPO_PUBLIC_USE_MOCK --value false
-   # repeat env:create for EXPO_PUBLIC_MQTT_URL, EXPO_PUBLIC_MQTT_USERNAME, EXPO_PUBLIC_MQTT_PASSWORD, EXPO_PUBLIC_API_BASE
+   npx eas-cli@latest env:set --environment preview --name EXPO_PUBLIC_USE_MOCK --value false --visibility plaintext
+   npx eas-cli@latest env:set --environment preview --name EXPO_PUBLIC_MQTT_URL --value wss://<deployment>.emqxsl.com:8084/mqtt --visibility plaintext
+   npx eas-cli@latest env:set --environment preview --name EXPO_PUBLIC_MQTT_USERNAME --value thandagrid-family --visibility plaintext
+   npx eas-cli@latest env:set --environment preview --name EXPO_PUBLIC_MQTT_PASSWORD --visibility sensitive   # it asks for the value
+   npx eas-cli@latest env:set --environment preview --name EXPO_PUBLIC_API_BASE --value https://<your-site>.vercel.app --visibility plaintext
    npx eas-cli@latest build -p android --profile preview
    ```
-   EAS does not upload `.env.local`, which is why the values go in with `env:create`. The build ends with a link
-   to the APK.
-4. Install on a phone, sign in, Settings -> Notifications on. The phone registers for DISCOM requests.
+   EAS does not upload `.env.local` or git-ignored files, which is why the values go in with `env:set`.
+   (`EXPO_PUBLIC_*` values end up inside the app, which is why the family MQTT account is limited.) The build ends
+   with a link to the APK.
+5. Install on a phone, sign in, Settings -> Notifications on. The phone registers for DISCOM requests.
 
 ## 8. Optional: push for the DISCOM app (Capacitor, FCM)
 

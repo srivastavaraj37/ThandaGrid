@@ -12,7 +12,8 @@
       "bundleIdentifier": "com.thandagrid.app"
     },
     "android": {
-      "package": "com.thandagrid.app",
+      "package": "in.thandagrid.family",
+      "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon.png",
         "backgroundColor": "#F4F0E2"
