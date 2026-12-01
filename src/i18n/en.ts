@@ -308,6 +308,7 @@ export const en = {
     thinking: 'Thinking…',
     error: 'Sorry, I could not answer just now. Please try again.',
     offline: 'Saathi needs an internet connection to answer. Your room controls still work.',
+    notReady: 'Saathi is not switched on yet. Your room controls still work.',
     unverified: 'Please check this answer: it has a number that is not in your data.',
     listen: 'Listen',
     speak: 'Speak your question',

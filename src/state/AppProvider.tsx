@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { config, firebaseConfigured } from '@/lib/config';
+import { apiUrl, config, firebaseConfigured } from '@/lib/config';
+import { FEEDER_ID } from '@/lib/thandaContract';
 import type {
   ActiveGridHelp,
   AppSettings,
@@ -583,9 +584,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  // Push: the website's /api/notify sends DISCOM requests to this phone (Expo push token, live mode only).
   useEffect(() => {
-    if (settings.notifications) void registerForPushNotifications();
-  }, [settings.notifications]);
+    if (!settings.notifications) return;
+    void registerForPushNotifications().then((token) => {
+      const url = apiUrl('/api/push/register');
+      if (!token || !url || settings.mockMode) return;
+      void fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, role: 'family', feeder: FEEDER_ID }),
+      }).catch(() => undefined);
+    });
+  }, [settings.notifications, settings.mockMode]);
 
   // Grid requests arrive as notifications; this also lets the demo screen raise one directly.
   useEffect(() => {

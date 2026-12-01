@@ -17,7 +17,7 @@ import { colors, radii, spacing } from '@/theme';
 import { useApp } from '@/state/AppProvider';
 import { useTranslation } from '@/i18n';
 import { LOCALES } from '@/i18n/translate';
-import { config } from '@/lib/config';
+import { apiUrl } from '@/lib/config';
 import { formatClock, toDisplayTemp } from '@/lib/format';
 import { savingsEstimate } from '@/lib/savingsModel';
 import { useNow } from '@/lib/useNow';
@@ -60,8 +60,6 @@ const webRecognition = (): RecognitionCtor | null => {
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 };
 
-/** On the website the app sits next to the API, so same-origin works; native builds need EXPO_PUBLIC_API_BASE. */
-const apiUrl = (path: string) => (config.apiBase ? `${config.apiBase}${path}` : Platform.OS === 'web' ? path : '');
 
 const clockOf = (ms: number) => formatClock(new Date(ms).getHours() * 60 + new Date(ms).getMinutes());
 
@@ -134,7 +132,7 @@ export default function SaathiScreen() {
       const data = await res.json().catch(() => ({}));
       if (res.status === 503 && data.error === 'not-configured') {
         setOff(true);
-        setMsgs((m) => [...m, { role: 'saathi', text: t('saathi.offline'), error: true }]);
+        setMsgs((m) => [...m, { role: 'saathi', text: t('saathi.notReady'), error: true }]);
       } else if (!res.ok || !data.answer) {
         setMsgs((m) => [...m, { role: 'saathi', text: t('saathi.error'), error: true }]);
       } else {
