@@ -151,7 +151,7 @@ export class MockPuckTransport implements PuckTransport {
 }
 
 /**
- * The real ThandaPuck over MQTT (WebSockets + TLS, e.g. HiveMQ Cloud on port 8884).
+ * The real ThandaPuck over MQTT (EMQX Cloud Serverless: WebSockets + TLS on port 8084, path /mqtt).
  * "online" means the broker is connected AND the puck itself reports online; otherwise the app shows offline
  * with the last reading and when it arrived. Commands are not sent while offline.
  */

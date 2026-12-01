@@ -61,7 +61,7 @@ Copy `.env.example` to `.env.local` and set:
 
 - `EXPO_PUBLIC_USE_MOCK=false` (you can also switch between Mock and Live mode at runtime in **Settings → Developer → Mock mode**)
 - Firebase web config values from **Project settings → Your apps → Web app** (`EXPO_PUBLIC_FIREBASE_*`)
-- `EXPO_PUBLIC_MQTT_URL` — a broker that speaks MQTT over WebSockets (`ws://` or `wss://`, e.g. `wss://broker.hivemq.com:8884/mqtt`)
+- `EXPO_PUBLIC_MQTT_URL` — a broker that speaks MQTT over WebSockets (EMQX Cloud Serverless: `wss://<deployment>.emqxsl.com:8084/mqtt`)
 - `EXPO_PUBLIC_MQTT_USERNAME` and `EXPO_PUBLIC_MQTT_PASSWORD` — optional broker credentials
 
 The app speaks the same MQTT contract as the ThandaPuck firmware (`firmware/ThandaPuck`) and the ThandaGrid
