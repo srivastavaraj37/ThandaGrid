@@ -7,8 +7,10 @@
 // #define BOARD_ESP32_C3
 #define BOARD_ESP32_DEVKIT
 
+// Every part is optional at run time: a missing sensor, IR LED, receiver or display is logged and skipped,
+// and Wi-Fi, MQTT, Bluetooth setup and telemetry keep working without it.
 #if defined(BOARD_ESP32_C3)
-  #define PIN_SENSOR      4     // DHT11 data, or SHT31 SDA when SENSOR_SHT31
+  #define PIN_DHT         4     // DHT11 data pin (the SHT31 uses I2C below instead)
   #define PIN_I2C_SCL     5     // SHT31 / OLED clock
   #define PIN_I2C_SDA     4
   #define PIN_IR_LED      3     // gate of the MOSFET driving 3 IR LEDs
@@ -17,11 +19,13 @@
   #define PIN_FAN_OUT     10    // ceiling fan request (LED or relay driver); -1 to disable
   #define STATUS_LED_ON   LOW
 #else
-  #define PIN_SENSOR      15
-  #define PIN_I2C_SCL     22
+  // ESP32 DevKit wiring: DHT11 VCC to 3V3, GND to GND, DATA to GPIO 4 (10k pull-up to 3V3 if the
+  // sensor is a bare 4-pin part; the 3-pin modules already have it).
+  #define PIN_DHT         4     // DHT11 data
+  #define PIN_I2C_SCL     22    // SHT31 / OLED clock
   #define PIN_I2C_SDA     21
-  #define PIN_IR_LED      4
-  #define PIN_IR_RECV     14
+  #define PIN_IR_LED      18    // IR LED transistor (only with USE_IR)
+  #define PIN_IR_RECV     14    // TSOP38238 output (only with USE_IR)
   #define PIN_STATUS_LED  2
   #define PIN_FAN_OUT     25
   #define STATUS_LED_ON   HIGH

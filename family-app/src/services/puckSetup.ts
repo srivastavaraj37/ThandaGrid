@@ -257,6 +257,14 @@ export async function findPuck(
 
   const manager = await readyManager(signal);
 
+  // A puck paired in the phone's Bluetooth settings may already be connected to the phone.
+  // Use that connection instead of waiting for an advert.
+  const alreadyConnected = await manager.connectedDevices([SETUP_SERVICE_UUID]).catch(() => []);
+  const linked = alreadyConnected.find((device) =>
+    /thanda|puck/i.test(`${device.name ?? ''} ${device.localName ?? ''}`),
+  );
+  if (linked) return { id: linked.id, name: linked.name ?? linked.localName ?? 'ThandaPuck' };
+
   return new Promise((resolve, reject) => {
     let finished = false;
     let stateSub: Subscription | undefined;

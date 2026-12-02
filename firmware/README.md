@@ -23,11 +23,18 @@ g++ -std=c++17 test_logic.cpp -o t && ./t        # 23 of 23 tests passed
 
 ## Flash the puck (3 steps)
 
-1. Arduino IDE 2 with the esp32 by Espressif core 3.x. Install the libraries: PubSubClient, ArduinoJson,
+1. Arduino IDE 2 with the esp32 by Espressif core (compiled with 2.0.17). Install the libraries: PubSubClient, ArduinoJson,
    DHT sensor library for ESPx (plus IRremoteESP8266, Adafruit SHT31, Adafruit SSD1306 if you turn those on).
 2. Open `ThandaPuck/ThandaPuck.ino`. Copy `secrets.example.h` to `secrets.h` and fill it in. In `tg_config.h` pick
    the board (`BOARD_ESP32_DEVKIT` or `BOARD_ESP32_C3`), the sensor (`SENSOR_DHT11` now) and the switches.
-3. Upload and open the serial monitor at 115200. You should see `[mqtt] connected` and a line every minute.
+3. Wiring for the breadboard test (ESP32 DevKit): DHT11 DATA to GPIO 4, VCC to 3V3, GND to GND. Nothing else is
+   needed: without the IR parts or the display the puck logs what it would do and keeps running.
+4. Upload and open the serial monitor at 115200. You should see `[sensor] DHT11 on GPIO 4`, `[mqtt] connected` and
+   a line every minute.
+
+Bluetooth setup is on for 5 minutes after power-up (longer while the app is connected), then it switches off so
+MQTT and HTTPS have enough memory. Hold BOOT for 3 seconds to restart with Bluetooth setup on. Do not pair the puck
+in the phone's Bluetooth settings; the family app connects to it itself.
 
 Or with PlatformIO: `pio run -e devkit -t upload`.
 

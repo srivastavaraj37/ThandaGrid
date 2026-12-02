@@ -22,5 +22,5 @@ These are our cost estimates for volume production, not quotes.
 
 ## Breadboard prototype (the one real device)
 
-ESP32 DevKit, DHT11 sensor (data on GPIO 15), optional IR LED with a transistor on GPIO 4 and a TSOP38238 on
+ESP32 DevKit, DHT11 sensor (data on GPIO 4), optional IR LED with a transistor on GPIO 18 and a TSOP38238 on
 GPIO 14, optional SSD1306 OLED on I2C (SDA 21, SCL 22). Pins are set in `firmware/ThandaPuck/tg_config.h`.

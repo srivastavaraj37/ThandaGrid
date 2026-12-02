@@ -60,6 +60,11 @@
   Preferences prefs;
   BLECharacteristic* bleNotify = nullptr;
   volatile bool bleConnected = false;
+  bool bleOn = false;                 // Bluetooth setup radio running
+  uint32_t bleIdleSince = 0;          // last boot or app disconnect
+  // Bluetooth and TLS do not both fit in the ESP32's memory for long, so Bluetooth setup runs for
+  // this long after boot (or after the app leaves) and then switches off. Hold BOOT 3 s to set up again.
+  static const uint32_t BLE_SETUP_WINDOW_MS = 5UL * 60UL * 1000UL;
   volatile bool pendingWifi = false, pendingTest = false, pendingScan = false;
   String pendingSsid, pendingPass;
 #endif
@@ -159,16 +164,20 @@ void sendEvent(const char* type, const String& detail) {
 // ---------- Bluetooth setup (family app) ----------
 #ifdef USE_BLE_SETUP
 void bleSend(const String& json) {
-  if (!bleNotify || !bleConnected) return;
+  if (!bleOn || !bleNotify || !bleConnected) return;
   bleNotify->setValue(json.c_str());
   bleNotify->notify();
   Serial.println("[ble] -> " + json);
 }
 
 class TgServerCallbacks : public BLEServerCallbacks {
-  void onConnect(BLEServer*) override { bleConnected = true; }
+  void onConnect(BLEServer* server) override {
+    bleConnected = true;
+    server->startAdvertising();   // a phone paired in Settings must not hide the puck from the app
+  }
   void onDisconnect(BLEServer* server) override {
-    bleConnected = false;
+    bleConnected = server->getConnectedCount() > 1;
+    bleIdleSince = millis();
     server->startAdvertising();
   }
 };
@@ -206,7 +215,32 @@ void setupBle() {
   adv->addServiceUUID(BLE_SERVICE_UUID);
   adv->setScanResponse(true);
   BLEDevice::startAdvertising();
-  Serial.println("[ble] advertising for setup");
+  bleOn = true;
+  bleIdleSince = millis();
+  Serial.printf("[ble] advertising for setup as ThandaPuck-%s (free heap %u)\n", DEVICE_ID, ESP.getFreeHeap());
+}
+
+// Switch Bluetooth off once Wi-Fi works and nobody has used setup for a while, so MQTT and HTTPS have memory.
+// Holding BOOT for 3 s restarts the puck with Bluetooth setup on again.
+void manageBle() {
+  if (bleOn && !bleConnected && WiFi.status() == WL_CONNECTED && millis() - bleIdleSince > BLE_SETUP_WINDOW_MS) {
+    bleNotify = nullptr;
+    BLEDevice::deinit(true);
+    bleOn = false;
+    Serial.printf("[ble] setup window over, Bluetooth off (free heap %u). Hold BOOT 3 s to set up again\n",
+                  ESP.getFreeHeap());
+  }
+  static uint32_t pressedAt = 0;
+  if (digitalRead(0) == LOW) {
+    if (!pressedAt) pressedAt = millis();
+    if (millis() - pressedAt > 3000) {
+      Serial.println("[ble] BOOT held: restarting with Bluetooth setup on");
+      delay(100);
+      ESP.restart();
+    }
+  } else {
+    pressedAt = 0;
+  }
 }
 
 void sendToAc(const tg::Outputs& o);
@@ -279,10 +313,17 @@ bool readSensor(float& c, int& rh) {
   c = t; rh = (int)lroundf(h);
   return true;
 #else
-  TempAndHumidity th = dht.getTempAndHumidity();
-  if (dht.getStatus() != DHTesp::ERROR_NONE || isnan(th.temperature) || isnan(th.humidity)) return false;
-  c = th.temperature; rh = (int)lroundf(th.humidity);   // DHT11: whole degrees and percent
-  return true;
+  // a DHT11 read fails now and then, so try up to 3 times before calling it a failure
+  for (int attempt = 0; attempt < 3; attempt++) {
+    if (attempt) delay(dht.getMinimumSamplingPeriod());
+    TempAndHumidity th = dht.getTempAndHumidity();
+    if (dht.getStatus() == DHTesp::ERROR_NONE && !isnan(th.temperature) && !isnan(th.humidity)) {
+      c = th.temperature; rh = (int)lroundf(th.humidity);   // DHT11: whole degrees and percent
+      return true;
+    }
+  }
+  Serial.printf("[sensor] DHT11 on GPIO %d: %s\n", PIN_DHT, dht.getStatusString());
+  return false;
 #endif
 }
 
@@ -386,6 +427,10 @@ void onMessage(char* topic, byte* payload, unsigned int len) {
 void ensureMqtt() {
   if (mqtt.connected() || WiFi.status() != WL_CONNECTED || millis() - lastMqttTry < 5000) return;
   lastMqttTry = millis();
+  if (time(nullptr) < 1700000000) {   // TLS checks the certificate dates, so wait for NTP first
+    Serial.println("[mqtt] waiting for the clock (NTP)");
+    return;
+  }
   String id = String(DEVICE_ID) + "-" + String((uint32_t)ESP.getEfuseMac(), HEX);
   if (mqtt.connect(id.c_str(), MQTT_USER, MQTT_PASSWORD, T_STATUS.c_str(), 1, true, "offline")) {
     mqtt.publish(T_STATUS.c_str(), "online", true);
@@ -394,7 +439,10 @@ void ensureMqtt() {
     Serial.println("[mqtt] connected");
     if (!bootSent) { bootSent = true; sendEvent("BOOT", String("firmware ") + FW_VERSION + ", " + SENSOR_NAME); }
   } else {
-    Serial.printf("[mqtt] connect failed, state %d\n", mqtt.state());
+    char tlsError[100] = "";
+    mqttNet.lastError(tlsError, sizeof tlsError);
+    Serial.printf("[mqtt] connect failed, state %d, free heap %u, largest block %u%s%s\n", mqtt.state(),
+                  ESP.getFreeHeap(), ESP.getMaxAllocHeap(), tlsError[0] ? ", TLS: " : "", tlsError);
   }
 }
 
@@ -468,8 +516,14 @@ void draw() {
 // ---------- one minute of the comfort rules ----------
 void stepMinute() {
   float c; int rh;
-  if (readSensor(c, rh)) { lastC = c; lastRH = rh; lastReadMs = millis(); }
-  else Serial.println("[sensor] read failed, nothing invented");
+  static bool sensorOk = true;
+  if (readSensor(c, rh)) {
+    lastC = c; lastRH = rh; lastReadMs = millis();
+    if (!sensorOk) { sensorOk = true; sendEvent("SENSOR_OK", String(SENSOR_NAME) + " reading again"); }
+  } else {
+    Serial.println("[sensor] read failed, nothing invented");
+    if (sensorOk) { sensorOk = false; sendEvent("SENSOR_ERROR", String(SENSOR_NAME) + " not answering, check the wiring"); }
+  }
 
   int minute = currentMinute();
   if (minute < 0 || isnan(lastC) || millis() - lastReadMs > 300000UL) return;   // no clock or no recent reading
@@ -518,7 +572,9 @@ void setup() {
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
   if (!sht.begin(0x44)) Serial.println("[sensor] SHT31 not found");
 #else
-  dht.setup(PIN_SENSOR, DHTesp::DHT11);
+  dht.setup(PIN_DHT, DHTesp::DHT11);
+  delay(dht.getMinimumSamplingPeriod());   // the DHT11 needs a moment after power-up
+  Serial.printf("[sensor] DHT11 on GPIO %d\n", PIN_DHT);
 #endif
 #ifdef USE_OLED
   #if !defined(SENSOR_SHT31)
@@ -559,6 +615,7 @@ void loop() {
   listenToRemote();
 #ifdef USE_BLE_SETUP
   handleBleActions();
+  manageBle();
 #endif
   digitalWrite(PIN_STATUS_LED, millis() < ledUntil ? STATUS_LED_ON : !STATUS_LED_ON);
 
