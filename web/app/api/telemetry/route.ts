@@ -9,7 +9,7 @@ import { telemetryToRow } from "@/lib/supabase";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const EVENT_TYPES = new Set(["IR_SENT", "USER_OVERRIDE", "COMFORT_GUARD", "EVENT_START", "EVENT_END", "BOOT", "FEEL_HOT", "EVENT_REPLY"]);
+const EVENT_TYPES = new Set(["IR_SENT", "USER_OVERRIDE", "COMFORT_GUARD", "EVENT_START", "EVENT_END", "BOOT", "FEEL_HOT", "EVENT_REPLY", "SENSOR_ERROR", "SENSOR_OK"]);
 
 export async function POST(req: Request) {
   const secret = process.env.TELEMETRY_SECRET;

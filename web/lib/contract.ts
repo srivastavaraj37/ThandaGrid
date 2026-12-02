@@ -27,7 +27,7 @@ export interface Telemetry {
   minute?: number; // device clock, minute of day
 }
 
-export type DeviceEventType = "IR_SENT" | "USER_OVERRIDE" | "COMFORT_GUARD" | "EVENT_START" | "EVENT_END" | "BOOT" | "FEEL_HOT" | "EVENT_REPLY";
+export type DeviceEventType = "IR_SENT" | "USER_OVERRIDE" | "COMFORT_GUARD" | "EVENT_START" | "EVENT_END" | "BOOT" | "FEEL_HOT" | "EVENT_REPLY" | "SENSOR_ERROR" | "SENSOR_OK";
 export interface DeviceEvent {
   ts: number;
   type: DeviceEventType;
