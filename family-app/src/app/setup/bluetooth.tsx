@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { router } from 'expo-router';
-import { StyleSheet, View } from 'react-native';
+import { Linking, StyleSheet, View } from 'react-native';
 import { bluetoothErrorKey } from '@/components/setup/errorKeys';
 import { SetupScreen } from '@/components/setup/SetupScreen';
 import { WaitingPulse } from '@/components/setup/WaitingPulse';
@@ -12,6 +12,7 @@ import {
   connectPuck,
   findPuck,
   isSetupCancelled,
+  setupFailureCode,
   type FoundPuck,
 } from '@/services/puckSetup';
 import { useSetup } from '@/state/SetupProvider';
@@ -25,6 +26,7 @@ export default function SetupBluetoothScreen() {
   const [status, setStatus] = useState<Status>('searching');
   const [foundName, setFoundName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [needsPermission, setNeedsPermission] = useState(false);
   const attemptRef = useRef(0);
   const controllerRef = useRef<AbortController | null>(null);
 
@@ -36,6 +38,7 @@ export default function SetupBluetoothScreen() {
     setStatus('searching');
     setFoundName(null);
     setError(null);
+    setNeedsPermission(false);
 
     try {
       const puck: FoundPuck = await findPuck(deviceId, controller.signal);
@@ -57,6 +60,7 @@ export default function SetupBluetoothScreen() {
     } catch (setupError) {
       if (isSetupCancelled(setupError) || attempt !== attemptRef.current) return;
       setError(t(bluetoothErrorKey(setupError)));
+      setNeedsPermission(setupFailureCode(setupError) === 'permission');
       setStatus('idle');
     }
   }, [deviceId, setConnection, t]);
@@ -90,7 +94,19 @@ export default function SetupBluetoothScreen() {
             <T variant="caption" tone="peach" accessibilityLiveRegion="polite">
               {error}
             </T>
-            <Button label={t('setup.retry')} fullWidth onPress={() => void run()} />
+            {needsPermission ? (
+              <Button
+                label={t('setup.openSettings')}
+                fullWidth
+                onPress={() => void Linking.openSettings()}
+              />
+            ) : null}
+            <Button
+              label={t('setup.retry')}
+              variant={needsPermission ? 'quiet' : undefined}
+              fullWidth
+              onPress={() => void run()}
+            />
             <Button
               label={t('setup.useDemoMode')}
               variant="quiet"

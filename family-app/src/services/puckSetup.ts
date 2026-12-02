@@ -1,4 +1,4 @@
-import { Platform } from 'react-native';
+import { PermissionsAndroid, Platform, type Permission } from 'react-native';
 import { config } from '@/lib/config';
 
 /**
@@ -108,8 +108,25 @@ function mapBleError(error: unknown): SetupFailureCode {
   return 'failed';
 }
 
+/**
+ * Android asks the family for Bluetooth access at run time (Nearby devices on Android 12+, location before that).
+ * Without it a scan quietly finds nothing, so ask before every scan or connection.
+ */
+async function ensureBluetoothPermission(): Promise<void> {
+  if (Platform.OS !== 'android') return;
+  const api = typeof Platform.Version === 'number' ? Platform.Version : parseInt(String(Platform.Version), 10);
+  const needed: Permission[] =
+    api >= 31
+      ? [PermissionsAndroid.PERMISSIONS.BLUETOOTH_SCAN, PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT]
+      : [PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION];
+  const result = await PermissionsAndroid.requestMultiple(needed);
+  const allGranted = needed.every((p) => result[p] === PermissionsAndroid.RESULTS.GRANTED);
+  if (!allGranted) throw new PuckSetupError('permission');
+}
+
 async function readyManager(signal?: AbortSignal): Promise<BleManager> {
   if (Platform.OS === 'web') throw new PuckSetupError('unsupported');
+  await ensureBluetoothPermission();
   const manager = await getManager();
   if (signal?.aborted) throw abortError();
   const state = await manager.state();

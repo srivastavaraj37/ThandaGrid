@@ -45,7 +45,9 @@
       [
         "react-native-ble-plx",
         {
-          "isBackgroundEnabled": false
+          "isBackgroundEnabled": false,
+          "neverForLocation": true,
+          "bluetoothAlwaysPermission": "Allow ThandaGrid to use Bluetooth to set up your ThandaPuck."
         }
       ],
       [

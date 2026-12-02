@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { ComponentProps } from 'react';
 import { StyleSheet, TextInput, View, type StyleProp, type ViewStyle } from 'react-native';
 import { colors, radii, spacing, typography } from '@/theme';
+import { useRevealFocusedField } from '@/components/layout/KeyboardAwareScrollView';
 import { T } from './T';
 
 type InputProps = ComponentProps<typeof TextInput>;
@@ -24,6 +25,7 @@ export function TextField({
   ...inputProps
 }: Props) {
   const [focused, setFocused] = useState(false);
+  const revealFocusedField = useRevealFocusedField();
 
   return (
     <View style={containerStyle}>
@@ -44,6 +46,7 @@ export function TextField({
         ]}
         onFocus={(event) => {
           setFocused(true);
+          revealFocusedField();
           onFocus?.(event);
         }}
         onBlur={(event) => {

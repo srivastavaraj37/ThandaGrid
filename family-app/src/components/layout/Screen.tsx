@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, spacing } from '@/theme';
+import { KeyboardAwareScrollView } from './KeyboardAwareScrollView';
 
 interface Props {
   children: ReactNode;
@@ -17,9 +18,9 @@ export function Screen({ children, scroll = false, tabBar = true }: Props) {
   return (
     <SafeAreaView style={styles.root} edges={['top']}>
       {scroll ? (
-        <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+        <KeyboardAwareScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
           {content}
-        </ScrollView>
+        </KeyboardAwareScrollView>
       ) : (
         content
       )}

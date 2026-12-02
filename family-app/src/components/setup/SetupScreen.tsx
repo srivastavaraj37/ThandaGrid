@@ -1,16 +1,11 @@
 import type { ReactNode } from 'react';
 import { router, useCanGoBack } from 'expo-router';
 import { ChevronLeft } from 'lucide-react-native';
-import {
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  View,
-} from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, spacing } from '@/theme';
 import { useTranslation } from '@/i18n';
+import { KeyboardAwareScrollView } from '@/components/layout/KeyboardAwareScrollView';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { T } from '@/components/ui/T';
 
@@ -43,46 +38,44 @@ export function SetupScreen({
       <View
         style={styles.track}
         accessibilityRole="progressbar"
-        accessibilityLabel={t('setup.step', { current: step, total: totalSteps })}
+        accessibilityLabel={t('setup.step', {
+          current: step,
+          total: totalSteps,
+        })}
         accessibilityValue={{ min: 0, max: totalSteps, now: step }}>
         <View style={[styles.fill, { width: `${(step / totalSteps) * 100}%` }]} />
       </View>
 
-      <KeyboardAvoidingView
-        style={styles.keyboard}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView
-          style={styles.scroll}
-          contentContainerStyle={styles.content}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}>
-          <PressableScale
-            onPress={goBack}
-            disabled={!goBack}
-            accessibilityLabel={t('setup.back')}
-            accessibilityState={{ disabled: !goBack }}
-            hitSlop={12}
-            style={[styles.back, !goBack && styles.backDisabled]}>
-            <ChevronLeft size={22} strokeWidth={1.75} color={colors.blueDeep} />
-            <T variant="caption" tone="blue">
-              {t('setup.back')}
+      <KeyboardAwareScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}>
+        <PressableScale
+          onPress={goBack}
+          disabled={!goBack}
+          accessibilityLabel={t('setup.back')}
+          accessibilityState={{ disabled: !goBack }}
+          hitSlop={12}
+          style={[styles.back, !goBack && styles.backDisabled]}>
+          <ChevronLeft size={22} strokeWidth={1.75} color={colors.blueDeep} />
+          <T variant="caption" tone="blue">
+            {t('setup.back')}
+          </T>
+        </PressableScale>
+
+        <View style={styles.heading}>
+          <T variant="title">{title}</T>
+          {body ? (
+            <T variant="body" tone="muted">
+              {body}
             </T>
-          </PressableScale>
+          ) : null}
+        </View>
 
-          <View style={styles.heading}>
-            <T variant="title">{title}</T>
-            {body ? (
-              <T variant="body" tone="muted">
-                {body}
-              </T>
-            ) : null}
-          </View>
+        <View style={styles.body}>{children}</View>
 
-          <View style={styles.body}>{children}</View>
-
-          {footer ? <View style={styles.footer}>{footer}</View> : null}
-        </ScrollView>
-      </KeyboardAvoidingView>
+        {footer ? <View style={styles.footer}>{footer}</View> : null}
+      </KeyboardAwareScrollView>
     </SafeAreaView>
   );
 }
@@ -91,7 +84,6 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.cream },
   track: { height: 3, backgroundColor: colors.creamDeep },
   fill: { height: 3, backgroundColor: colors.blue },
-  keyboard: { flex: 1 },
   scroll: { flex: 1 },
   content: {
     flexGrow: 1,
