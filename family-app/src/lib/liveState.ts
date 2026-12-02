@@ -17,9 +17,10 @@ export function asDemoReading<T extends Telemetry>(t: T): T {
 }
 
 /**
- * The sign-in is kept on the phone (local session) whenever there is no Firebase account to restore it:
- * the demo build, the demo puck, or live mode before Firebase is set up.
+ * The sign-in is kept on the phone (local session) whenever there is no phone account to restore it:
+ * the demo build, the demo puck, or the website copy (no native phone sign-in there).
+ * The live Android app signs in with the phone number (Firebase) instead.
  */
-export function usesLocalSession(useMockBuild: boolean, firebaseConfigured: boolean, mockMode = false): boolean {
-  return useMockBuild || !firebaseConfigured || mockMode;
+export function usesLocalSession(useMockBuild: boolean, phoneSignInAvailable: boolean, mockMode = false): boolean {
+  return useMockBuild || !phoneSignInAvailable || mockMode;
 }

@@ -72,9 +72,12 @@ commands are sent. Before the first real reading it shows no sample values.
 Firmware: use `../firmware/ThandaPuck` (comfort rules, TLS, Bluetooth setup that works with this app). To make a
 QR code for a puck, open Settings, Developer, Puck QR code, then run "Set up a puck".
 
-Firebase, when configured: email and password sign-in on Android, iOS and web. Firestore keeps `users/{uid}`
-(settings and daily plan), `users/{uid}/devices/{deviceId}`, `users/{uid}/dailyStats` and `users/{uid}/gridEvents`.
-In demo mode the sample data in `src/data/mock.ts` and AsyncStorage are used instead.
+Sign-in: phone number and SMS code with the native Firebase SDK (`@react-native-firebase/auth`,
+`src/services/phoneAuth.native.ts`). On Android the code fills in by itself when Google Play services can read it
+(no SMS permission); the code box and a 60 second resend timer are the fallback. Firebase test number for judges:
++91 99999 99999, code 123456 (no SMS is sent). "Try the demo puck" opens the app with a simulated puck and no
+account. The website copy at `/home` cannot use native phone sign-in, so it offers the demo puck. Settings and
+history stay on the phone (AsyncStorage).
 
 ## Folders
 

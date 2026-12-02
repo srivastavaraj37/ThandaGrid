@@ -37,9 +37,8 @@ import {
   saveDevice,
   saveGridEvent,
   saveUserDoc,
-  signOutFirebase,
-  watchAuth,
 } from '@/services/firebase';
+import { nativePhoneAuth, signOutPhone, watchPhoneUser } from '@/services/phoneAuth';
 import {
   cancelScheduledNotification,
   listenForGridRequests,
@@ -80,8 +79,11 @@ interface AppContextValue {
   totalCredits: number;
   pendingGridEvent: GridEvent | null;
   activeGridHelp: ActiveGridHelp | null;
-  signIn: () => void;
+  /** after a phone sign-in (pass the uid) or a demo/local sign-in (no argument) */
+  signIn: (uid?: string) => void;
   signOut: () => void;
+  /** "Try the demo puck": simulated puck, no account; goes straight to Home */
+  startDemo: () => void;
   selectDevice: (id: string) => void;
   renameDevice: (id: string, room: string) => void;
   removeDevice: (id: string) => void;
@@ -101,7 +103,9 @@ const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [isReady, setReady] = useState(false);
-  const [authReady, setAuthReady] = useState(config.useMock || !firebaseConfigured);
+  // live sessions come from phone sign-in (native Firebase); demo and web use a local session
+  const [authReady, setAuthReady] = useState(config.useMock || !nativePhoneAuth);
+  const [phoneUid, setPhoneUid] = useState<string | null>(null);
   const [devices, setDevices] = useState<Device[]>(MOCK_DEVICES);
   const [activeDeviceId, setActiveDeviceId] = useState<string>(MOCK_DEVICES[0].id);
   const [telemetryByDevice, setTelemetryByDevice] =
@@ -191,13 +195,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setFlags(cachedFlags);
       setGridEvents(cachedGridEvents);
       setActiveGridHelp(cachedActiveGridHelp);
-      // Without Firebase (demo, or live mode before Firebase is set up) the local sign-in is remembered.
-      if (usesLocalSession(config.useMock, firebaseConfigured)) setSession(cachedSession === true);
+      // Demo (and the web copy) remember a local sign-in; the live app signs in with the phone number.
+      if (usesLocalSession(config.useMock, nativePhoneAuth, cachedSettings.mockMode)) setSession(cachedSession === true);
       setReady(true);
     })();
-    const stopAuth = watchAuth((user) => {
+    // fires straight away with the current user, then on every sign-in and sign-out
+    const stopAuth = watchPhoneUser((user) => {
+      setPhoneUid(user?.uid ?? null);
       setUserId(user?.uid ?? null);
-      if (!usesLocalSession(config.useMock, firebaseConfigured)) setSession(Boolean(user));
       setAuthReady(true);
     });
     return () => {
@@ -439,7 +444,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AppContextValue>(
     () => ({
       isReady: isReady && authReady,
-      isAuthenticated: session,
+      isAuthenticated: usesLocalSession(config.useMock, nativePhoneAuth, settings.mockMode) ? session : Boolean(phoneUid),
       device,
       devices,
       telemetry,
@@ -454,14 +459,34 @@ export function AppProvider({ children }: { children: ReactNode }) {
       totalCredits,
       pendingGridEvent,
       activeGridHelp,
-      signIn: () => {
+      signIn: (uid?: string) => {
+        if (uid) {
+          setPhoneUid(uid);
+          setUserId(uid);
+          return;
+        }
         setSession(true);
-        if (usesLocalSession(config.useMock, firebaseConfigured, settings.mockMode)) void writeJson(STORAGE_KEYS.session, true);
+        if (usesLocalSession(config.useMock, nativePhoneAuth, settings.mockMode)) void writeJson(STORAGE_KEYS.session, true);
       },
       signOut: () => {
         setSession(false);
+        setPhoneUid(null);
         void writeJson(STORAGE_KEYS.session, false);
-        void signOutFirebase().catch(() => undefined);
+        void signOutPhone().catch(() => undefined);
+      },
+      startDemo: () => {
+        setSettings((prev) => {
+          const next = { ...prev, mockMode: true };
+          void writeJson(STORAGE_KEYS.settings, next);
+          return next;
+        });
+        setSession(true);
+        void writeJson(STORAGE_KEYS.session, true);
+        setFlags((f) => {
+          const next = { ...f, welcomeDone: true, setupDone: true };
+          void writeJson(STORAGE_KEYS.flags, next);
+          return next;
+        });
       },
       selectDevice,
       renameDevice,
@@ -556,6 +581,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       isReady,
       authReady,
       session,
+      phoneUid,
       userId,
       device,
       devices,

@@ -152,7 +152,13 @@ The family app can also set up Wi-Fi over Bluetooth (QR -> Bluetooth -> Wi-Fi) o
    EAS does not upload `.env.local` or git-ignored files, which is why the values go in with `env:set`.
    (`EXPO_PUBLIC_*` values end up inside the app, which is why the family MQTT account is limited.) The build ends
    with a link to the APK.
-5. Install on a phone, sign in, Settings -> Notifications on. The phone registers for DISCOM requests.
+5. Phone sign-in (Firebase): Blaze plan, Authentication -> Sign-in method -> Phone enabled, SMS region policy
+   India. Add the EAS keystore SHA-1 and SHA-256 to the Android app `in.thandagrid.family` (they must match the
+   APK's signing certificate), download `google-services.json` again and upload it:
+   `npx eas-cli@latest env:set preview --name GOOGLE_SERVICES_JSON --value ./google-services.json --type file --visibility secret`.
+   No Firebase Web app config is needed for phone sign-in. Test number: +91 99999 99999, code 123456.
+6. Install on a phone, sign in with the phone number, Settings -> Notifications on. The phone registers for DISCOM
+   requests.
 
 ## 8. Optional: push for the DISCOM app (Capacitor, FCM)
 

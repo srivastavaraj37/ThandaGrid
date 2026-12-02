@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { topics as appTopics, fromPuckTelemetry } from "../../family-app/src/lib/thandaContract";
 import { asDemoReading, homeReadingState, usesLocalSession } from "../../family-app/src/lib/liveState";
+import { authErrorKey } from "../../family-app/src/lib/authErrors";
 import { topics } from "./contract";
 import { unknownNumbers } from "./server/gemini";
 import { isFresh } from "./use-device";
@@ -81,10 +82,30 @@ describe("family app live mode: no sample readings, sign-in kept", () => {
   it("demo puck readings are never live, even when started from a cached real reading", () => {
     expect(asDemoReading({ ...sample, live: true }).live).toBe(false);
   });
-  it("sign-in kept on the phone without Firebase (live or demo), Firebase restores it otherwise", () => {
-    expect(usesLocalSession(false, false)).toBe(true); // live mode, Firebase not set up
+  it("sign-in kept on the phone for demo and the website copy; the live app needs phone sign-in", () => {
+    expect(usesLocalSession(false, false)).toBe(true); // website copy: no native phone sign-in
     expect(usesLocalSession(true, true)).toBe(true); // demo build
-    expect(usesLocalSession(false, true, true)).toBe(true); // demo puck switched on
-    expect(usesLocalSession(false, true)).toBe(false); // live with Firebase: Firebase keeps the session
+    expect(usesLocalSession(false, true, true)).toBe(true); // "Try the demo puck"
+    expect(usesLocalSession(false, true)).toBe(false); // live Android app: only a phone sign-in counts
+  });
+  it("phone sign-in errors map to messages the family can act on", () => {
+    expect(authErrorKey("auth/invalid-phone-number")).toBe("signIn.errorInvalidPhone");
+    expect(authErrorKey("auth/too-many-requests")).toBe("signIn.errorTooMany");
+    expect(authErrorKey("auth/quota-exceeded")).toBe("signIn.errorQuota");
+    expect(authErrorKey("auth/operation-not-allowed")).toBe("signIn.errorNotAllowed");
+    expect(authErrorKey("auth/app-not-authorized")).toBe("signIn.errorAppCheck");
+    expect(authErrorKey("auth/invalid-verification-code")).toBe("signIn.errorCodeWrong");
+    expect(authErrorKey("auth/session-expired")).toBe("signIn.errorCodeExpired");
+    expect(authErrorKey("auth/network-request-failed")).toBe("signIn.errorCodeNetwork");
+    expect(authErrorKey("something-else")).toBe("signIn.errorSend");
+  });
+  it("every sign-in message exists in English, Hindi and Tamil", () => {
+    const keys = ["tryDemo", "tryDemoNote", "webOnlyTitle", "webOnlyBody", "resendIn", "autoReading", "errorInvalidPhone",
+      "errorTooMany", "errorQuota", "errorNotAllowed", "errorAppCheck", "errorCodeWrong", "errorCodeExpired", "errorCodeNetwork", "errorSend"];
+    for (const lang of ["en", "hi", "ta"]) {
+      const src = readFileSync(resolve(__dirname, `../../family-app/src/i18n/${lang}.ts`), "utf8");
+      const block = src.slice(src.indexOf("signIn: {"), src.indexOf("setup: {"));
+      for (const k of keys) expect(block.includes(`    ${k}: '`), `${lang}.${k}`).toBe(true);
+    }
   });
 });
