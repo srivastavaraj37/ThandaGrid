@@ -9,7 +9,7 @@ ThandaPuck/
   secrets.example.h   copy to secrets.h (git-ignored) and fill in Wi-Fi, MQTT and API values
   ca_cert.h           MQTT_ROOT_CA: DigiCert Global Root G2 for EMQX Cloud (8883); HTTPS_ROOT_CA: ISRG Root X1 for Vercel
   emqxsl-ca.crt       the EMQX CA certificate as downloaded (same as MQTT_ROOT_CA)
-test_logic.cpp        14 unit tests for tg_logic.h
+test_logic.cpp        23 unit tests for tg_logic.h
 tools/dump_trace.cpp  golden trace used to check the TypeScript port in web/lib/tg-logic.ts
 wokwi/                the original Wokwi demo (sketch.ino, diagram.json, libraries.txt)
 platformio.ini        optional PlatformIO build (envs: devkit, c3)
@@ -18,12 +18,12 @@ platformio.ini        optional PlatformIO build (envs: devkit, c3)
 ## Run the logic tests (laptop, 1 minute)
 
 ```
-g++ -std=c++17 test_logic.cpp -o t && ./t        # 14 of 14 tests passed
+g++ -std=c++17 test_logic.cpp -o t && ./t        # 23 of 23 tests passed
 ```
 
 ## Flash the puck (3 steps)
 
-1. Arduino IDE 2 with the **esp32 by Espressif** core 3.x. Install the libraries: PubSubClient, ArduinoJson,
+1. Arduino IDE 2 with the esp32 by Espressif core 3.x. Install the libraries: PubSubClient, ArduinoJson,
    DHT sensor library for ESPx (plus IRremoteESP8266, Adafruit SHT31, Adafruit SSD1306 if you turn those on).
 2. Open `ThandaPuck/ThandaPuck.ino`. Copy `secrets.example.h` to `secrets.h` and fill it in. In `tg_config.h` pick
    the board (`BOARD_ESP32_DEVKIT` or `BOARD_ESP32_C3`), the sensor (`SENSOR_DHT11` now) and the switches.

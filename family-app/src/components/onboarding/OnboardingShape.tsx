@@ -9,7 +9,7 @@ interface Props {
   size?: number;
 }
 
-/** One quiet, decorative shape per slide — never a person or a stock illustration. */
+/** One quiet, decorative shape per slide, never a person or a stock illustration. */
 export function OnboardingShape({ kind, size = 248 }: Props) {
   return (
     <View importantForAccessibility="no-hide-descendants">

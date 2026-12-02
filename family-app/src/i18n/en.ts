@@ -214,7 +214,7 @@ export const en = {
     errorEmpty: 'Enter your phone number to continue.',
     errorShort: 'That number looks too short. Enter 10 digits.',
     errorLong: 'That number looks too long. Enter 10 digits.',
-    errorDigits: 'Use digits only — no spaces or symbols.',
+    errorDigits: 'Use digits only, no spaces or symbols.',
     errorSend: 'We couldn’t send the code. Check your connection and try again.',
     otpTitle: 'Enter the code',
     otpHint: 'We sent a 6-digit code to {{phone}}.',

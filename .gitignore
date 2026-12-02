@@ -18,7 +18,6 @@ firmware/ThandaPuck/secrets.h
 
 # working files kept out of the repo (the deck PDF is in reference/)
 *.pptx
-ThandaGrid_ClaudeCode_Prompt.md
 
 # personal recordings and working files
 *.mp4
@@ -42,5 +41,3 @@ GoogleService-Info.plist
 *firebase-adminsdk*.json
 credentials.json
 
-# local editor and assistant settings
-.claude/

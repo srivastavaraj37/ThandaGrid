@@ -130,4 +130,4 @@ if __name__ == "__main__":
         print(f"{city:10s} season kWh {b['kwh']:6.0f} -> {t['kwh']:6.0f} ({s:4.1f}% less) | "
               f"May 7-11 PM kW {b['peak_kw_may']:.2f} -> {t['peak_kw_may']:.2f} ({pk:4.1f}% less) | "
               f"comfort {b['comfort_pct']:.1f}% -> {t['comfort_pct']:.1f}% | bill saved Rs {(b['kwh']-t['kwh'])*TARIFF:,.0f}")
-    json.dump(out, open("/home/claude/tg/room_results.json", "w"))
+    json.dump(out, open("room_results.json", "w"))

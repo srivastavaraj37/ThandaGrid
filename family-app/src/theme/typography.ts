@@ -4,7 +4,7 @@ export const fontFamily = 'DM Sans';
 
 /**
  * One scale: 48 / 28 / 18 / 15 / 13.
- * `display` is the thermostat numeral — a display cut of the 48 step, not a second family.
+ * `display` is the thermostat numeral, a display cut of the 48 step, not a second family.
  */
 export const typeScale = {
   display: 48,

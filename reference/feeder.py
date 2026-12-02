@@ -60,4 +60,4 @@ if __name__ == "__main__":
                base_peak=float(pk(b)), tg_peak=float(pk(t)), base_max=float(b.max()), tg_max=float(t.max()),
                rebound_nostagger=float(t_no[360:420].max()), rebound_stagger=float(t[360:420].max()))
     print({k: round(v, 3) for k, v in res.items() if not isinstance(v, list)})
-    json.dump(res, open("/home/claude/tg/feeder_results.json", "w"))
+    json.dump(res, open("feeder_results.json", "w"))

@@ -1,4 +1,4 @@
-// DISCOM event rule: simulated kW effect of the rule now in the comfort rules (approved option C3) and of the
+// DISCOM event rule: simulated kW effect of the rule now in the comfort rules (option C3, chosen) and of the
 // options it was chosen from.   npx tsx scripts/sim-event-alt.ts
 //
 // REAL (= C3, now in lib/tg-logic.ts and firmware tg_logic.h): during an event homes hold 28 C from 6:30 PM to
@@ -8,7 +8,7 @@
 //   B   the previous rule: fan to medium inside 7-11 PM only (AC stays 28 C)
 //   C   28 C + fan medium 6:30 PM to midnight, every home ending exactly at midnight
 //   C2  as C, each home ending within its spread slot
-//   C3  as C2 with the fan on low (approved)
+//   C3  as C2 with the fan on low (chosen)
 import { Controller, DEFAULT_CONFIG, Mode, spreadSlotFor } from "../lib/tg-logic";
 import { FEEDERS, houseLoadKw, POWER_FACTOR } from "../lib/sim/fleet";
 import { makeHomes, roll } from "../lib/sim/feeder";
@@ -172,7 +172,7 @@ for (const f of [0, 1]) {
   console.log(row("B. previous rule (fan medium 7-11)", res.old));
   console.log(row("C. 28 C + fan medium, end midnight", res.C));
   console.log(row("C2. as C, end spread 45 min", res.C2));
-  console.log(row("C3. as C2, fan low (approved)", res.C3));
+  console.log(row("C3. as C2, fan low (chosen)", res.C3));
   console.log(row("REAL rules now (tg-logic.ts)", res.real));
   const same = res.real.series.every((v, i) => Math.abs(v - res.C3.series[i]) < 1e-9);
   console.log(same ? "check: REAL rules give exactly the C3 numbers" : "CHECK FAILED: REAL rules differ from C3");

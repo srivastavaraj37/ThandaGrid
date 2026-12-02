@@ -71,7 +71,7 @@ function dayKey(offset: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-/** Deterministic sample data — no network, same shape as Firestore `dailyStats`. */
+/** Deterministic sample data: no network, same shape as Firestore `dailyStats`. */
 export const MOCK_DAILY_STATS: DailyStat[] = Array.from({ length: 30 }, (_, i) => {
   const offset = 29 - i;
   const wave = Math.sin(i * 0.7) * 1.1 + Math.cos(i * 0.31) * 0.6;
@@ -120,7 +120,7 @@ export const MOCK_GRID_EVENTS: GridEvent[] = [
 export const MONTH_SAVINGS = MOCK_DAILY_STATS.reduce((sum, d) => sum + d.rupeesSaved, 0);
 export const MONTH_ENERGY_KWH = MOCK_DAILY_STATS.reduce((sum, d) => sum + d.kWh, 0);
 
-/** 19:00–23:00 peak, with a 17:30 pre-cool. */
+/** 19:00 to 23:00 peak, with a 17:30 pre-cool. */
 export const MOCK_DAY_PLAN: DayPlan = {
   peakStart: 19 * 60,
   peakEnd: 23 * 60,

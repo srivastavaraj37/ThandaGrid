@@ -1,9 +1,9 @@
-# ThandaGrid: going live (your part)
+# ThandaGrid: going live
 
 Everything below is free. It takes about an hour. After each step run `cd web && npm run check`: it tests every key
 you have filled in and says exactly what to fix. It never prints a key.
 
-Three local files hold the values. They are git-ignored and already created for you:
+Three local files hold the values. They are git-ignored:
 
 | File | Used by |
 |---|---|
@@ -16,7 +16,7 @@ equal and never share them.
 
 ## 1. EMQX Cloud Serverless (live data between the puck and the apps)
 
-1. cloud.emqx.com -> create a **Serverless** deployment (region close to India, e.g. Singapore).
+1. cloud.emqx.com -> create a Serverless deployment (region close to India, e.g. Singapore).
 2. Overview -> Connection information: note the address (`<deployment>.ala.<region>.emqxsl.com`) and download the
    CA certificate (already saved as `firmware/ThandaPuck/emqxsl-ca.crt`, built into `ca_cert.h`).
 3. Access Control -> Authentication: the three users
@@ -28,10 +28,10 @@ equal and never share them.
    | `thandagrid-family` | `family-app/.env.local`: `EXPO_PUBLIC_MQTT_USERNAME`, `EXPO_PUBLIC_MQTT_PASSWORD` |
 
 4. Access Control -> Authorization. First choose the mode for topics that no rule matches:
-   - **Blacklist mode** (EMQX default): anything not denied is **allowed**. The limits below then only hold if you
-     also add a final **deny publish `#`** rule for `thandagrid-family` and `thandagrid-web`.
-   - **Whitelist mode** (recommended, what we use): anything not allowed is **denied**. Keep the "All Users"
-     default rule as Topic `#`, Publish & Subscribe, **Deny**, and add only the allow rules below.
+   - Blacklist mode (EMQX default): anything not denied is allowed. The limits below then only hold if you
+     also add a final deny publish `#` rule for `thandagrid-family` and `thandagrid-web`.
+   - Whitelist mode (recommended, what we use): anything not allowed is denied. Keep the "All Users"
+     default rule as Topic `#`, Publish & Subscribe, Deny, and add only the allow rules below.
 
    Allow rules per username:
 
@@ -86,7 +86,7 @@ npm run dev            # http://localhost:3000, try /home -> Saathi, /discom, /d
 
 1. The repository is on GitHub: https://github.com/srivastavaraj37/ThandaGrid (web, family app, firmware,
    simulation and hardware in one place).
-2. vercel.com -> Add New -> Project -> import the repo -> **Root Directory: `web`** -> Framework: Next.js.
+2. vercel.com -> Add New -> Project -> import the repo -> Root Directory: `web` -> Framework: Next.js.
 3. Settings -> Environment Variables: add every line of `web/.env.local` (Production and Preview), plus the family
    app's `EXPO_PUBLIC_USE_MOCK=false`, `EXPO_PUBLIC_MQTT_URL`, `EXPO_PUBLIC_MQTT_USERNAME`, `EXPO_PUBLIC_MQTT_PASSWORD`
    (leave `EXPO_PUBLIC_API_BASE` out). `web/vercel.json` rebuilds the family app at /home with these at deploy time,
@@ -103,11 +103,11 @@ npm run dev            # http://localhost:3000, try /home -> Saathi, /discom, /d
 
 1. `secrets.h`: `WIFI_SSID`, `WIFI_PASSWORD`, the EMQX values from step 1,
    `API_TELEMETRY_URL=https://thanda-grid.vercel.app/api/telemetry`.
-   The Wi-Fi must be **2.4 GHz** (the ESP32 has no 5 GHz) and must allow **outbound TLS on port 8883**. Many
+   The Wi-Fi must be 2.4 GHz (the ESP32 has no 5 GHz) and must allow outbound TLS on port 8883. Many
    school and office networks block it; a phone hotspot set to 2.4 GHz ("Maximise compatibility" on iPhone,
    "2.4 GHz band" on Android) works. Signs of a blocked port: Wi-Fi connects but the serial monitor keeps showing
    `[mqtt] connect failed`.
-2. Arduino IDE 2, board "ESP32 Dev Module" (or ESP32-C3), **Tools -> Partition Scheme -> Huge APP**.
+2. Arduino IDE 2, board "ESP32 Dev Module" (or ESP32-C3), Tools -> Partition Scheme -> Huge APP.
 3. Libraries: PubSubClient, ArduinoJson, DHT sensor library for ESPx. Upload `firmware/ThandaPuck/ThandaPuck.ino`.
 4. Serial monitor (115200): `[mqtt] connected`, then one line a minute. `/device` on the website now shows
    LIVE DEVICE.
@@ -120,11 +120,11 @@ The family app can also set up Wi-Fi over Bluetooth (QR -> Bluetooth -> Wi-Fi) o
 1. `family-app/.env.local`: `EXPO_PUBLIC_USE_MOCK=false` and `EXPO_PUBLIC_API_BASE=https://thanda-grid.vercel.app`.
 2. Website copy: Vercel rebuilds it live on every deploy. `node scripts/build-family.mjs` (no flag) makes the safe
    Demo-puck copy that is committed; never commit a `--live` build.
-3. Push notifications (DISCOM requests on the phone). Android package: **`in.thandagrid.family`**
+3. Push notifications (DISCOM requests on the phone). Android package: `in.thandagrid.family`
    (`family-app/app.json` -> `android.package`).
    1. Firebase console -> your project -> Add app -> Android -> package `in.thandagrid.family`.
       Download `google-services.json` into `family-app/` (git-ignored; never commit it).
-   2. Firebase console -> Project settings -> Service accounts -> **Generate new private key**. Keep that JSON
+   2. Firebase console -> Project settings -> Service accounts -> Generate new private key. Keep that JSON
       file outside the repo (for example in Downloads). It is the FCM V1 key; never paste it anywhere else.
    3. In `family-app/` (the build profile is `preview`, the APK one):
       ```
@@ -133,9 +133,9 @@ The family app can also set up Wi-Fi over Bluetooth (QR -> Bluetooth -> Wi-Fi) o
       npx eas-cli@latest env:set --environment preview --name GOOGLE_SERVICES_JSON --type file --visibility secret --value ./google-services.json
       npx eas-cli@latest credentials
       ```
-      In the `credentials` menu choose: **Android** -> **preview** -> **Google Service Account** ->
-      **Manage your Google Service Account Key for Push Notifications (FCM V1)** ->
-      **Set up a Google Service Account Key for Push Notifications (FCM V1)** -> **Upload a new service account key**
+      In the `credentials` menu choose: Android -> preview -> Google Service Account ->
+      Manage your Google Service Account Key for Push Notifications (FCM V1) ->
+      Set up a Google Service Account Key for Push Notifications (FCM V1) -> Upload a new service account key
       -> give the path to the private key JSON from step 2 (if it offers a file it found in the project, only say
       yes if it is that key). The same can be done on expo.dev: Project -> Credentials -> Android ->
       `in.thandagrid.family` -> FCM V1 service account key -> Add a service account key.
@@ -166,9 +166,9 @@ The family app can also set up Wi-Fi over Bluetooth (QR -> Bluetooth -> Wi-Fi) o
 ## End-to-end test
 
 1. Puck on, `/device` shows LIVE DEVICE with the DHT11 reading.
-2. Family app Home shows **Live · Puck online** and the same reading. Press **I feel hot**: the puck's serial log
+2. Family app Home shows Live · Puck online and the same reading. Press I feel hot: the puck's serial log
    shows `FEEL_HOT`, and within 5 minutes the AC setting drops 2 °C.
-3. On `/discom`, move the simulated clock into 7 to 11 PM and press **Ask for help** on Feeder 1: the family app
+3. On `/discom`, move the simulated clock into 7 to 11 PM and press Ask for help on Feeder 1: the family app
    shows the request (on screen and as a push), the puck's mode becomes GRID HELP, and the DISCOM banner shows the
    real puck's mode.
 4. Ask Saathi "AC 28 pe kyun hai?" in the app and on the website.

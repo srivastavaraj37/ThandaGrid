@@ -60,7 +60,7 @@ describe("lab and forecast", () => {
   });
 });
 
-describe("family app live mode: no sample readings, sign-in kept (approved fixes)", () => {
+describe("family app live mode: no sample readings, sign-in kept", () => {
   const sample = { temp: 26, humidity: 50, acOn: true, setTemp: 27, fan: "low" as const, mode: "cool" as const, overrideUntil: null, ts: 0, live: undefined as boolean | undefined }; // sample: no live flag
   const puck = { roomC: 28.1, roomRH: 61, acOn: true, setC: 28, fan: 1, mode: "PEAK" as const, ts: 1_780_000_000 };
   it("readings parsed from the real puck are marked live", () => {
