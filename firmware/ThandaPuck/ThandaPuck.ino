@@ -12,6 +12,7 @@
 
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
+#include <mbedtls/x509_crt.h>
 #include <HTTPClient.h>
 #include <PubSubClient.h>
 #include <ArduinoJson.h>
@@ -133,6 +134,46 @@ int currentMinute() {
 
 void blink(uint32_t ms) { ledUntil = millis() + ms; }
 
+// ---------- TLS check (runs once per boot after a failed connection) ----------
+// Prints the Wi-Fi network, the address the name resolves to, the certificates the server really sends and
+// the exact reason they fail our check. The data still goes only over a verified connection: this check
+// sends nothing and closes right away.
+void tlsProbe(const char* label, const char* host, uint16_t port, const char* caPem) {
+  IPAddress ip;
+  WiFi.hostByName(host, ip);
+  Serial.printf("[tls] %s: Wi-Fi \"%s\", %s resolves to %s\n", label, WiFi.SSID().c_str(), host, ip.toString().c_str());
+  WiFiClientSecure probe;
+  probe.setInsecure();   // only to read the certificate, nothing is sent
+  if (!probe.connect(host, port)) {
+    Serial.printf("[tls] %s: could not open %s:%u\n", label, host, port);
+    return;
+  }
+  const mbedtls_x509_crt* peer = probe.getPeerCertificate();
+  if (!peer) {
+    Serial.printf("[tls] %s: server sent no certificate\n", label);
+    probe.stop();
+    return;
+  }
+  char buf[300];
+  int n = 0;
+  for (const mbedtls_x509_crt* c = peer; c && n < 5; c = c->next, n++) {
+    mbedtls_x509_dn_gets(buf, sizeof buf, &c->subject);
+    Serial.printf("[tls] %s cert %d: %s\n", label, n, buf);
+    mbedtls_x509_dn_gets(buf, sizeof buf, &c->issuer);
+    Serial.printf("[tls]        issued by: %s\n", buf);
+  }
+  mbedtls_x509_crt ca;
+  mbedtls_x509_crt_init(&ca);
+  int parsed = mbedtls_x509_crt_parse(&ca, (const unsigned char*)caPem, strlen(caPem) + 1);
+  uint32_t flags = 0;
+  mbedtls_x509_crt_verify((mbedtls_x509_crt*)peer, &ca, NULL, host, &flags, NULL, NULL);
+  mbedtls_x509_crt_verify_info(buf, sizeof buf, "[tls]   ", flags);
+  Serial.printf("[tls] %s: trusted roots parsed %d, check result 0x%x%s\n%s", label, parsed, (unsigned)flags,
+                flags ? ":" : " (passes)", flags ? buf : "");
+  mbedtls_x509_crt_free(&ca);
+  probe.stop();
+}
+
 void postJson(const String& body) {
   if (WiFi.status() != WL_CONNECTED) return;
   WiFiClientSecure net;
@@ -145,6 +186,15 @@ void postJson(const String& body) {
   int code = http.POST(body);
   if (code != 200) Serial.printf("[http] POST %d\n", code);
   http.end();
+  static bool probed = false;
+  if (code < 0 && !probed) {
+    probed = true;
+    String url = API_TELEMETRY_URL;
+    int start = url.indexOf("//") + 2;
+    int end = url.indexOf('/', start);
+    String host = url.substring(start, end < 0 ? url.length() : end);
+    tlsProbe("https", host.c_str(), 443, HTTPS_ROOT_CA);
+  }
 }
 
 void sendEvent(const char* type, const String& detail) {
@@ -443,6 +493,8 @@ void ensureMqtt() {
     mqttNet.lastError(tlsError, sizeof tlsError);
     Serial.printf("[mqtt] connect failed, state %d, free heap %u, largest block %u%s%s\n", mqtt.state(),
                   ESP.getFreeHeap(), ESP.getMaxAllocHeap(), tlsError[0] ? ", TLS: " : "", tlsError);
+    static bool probed = false;
+    if (!probed) { probed = true; tlsProbe("mqtt", MQTT_HOST, MQTT_PORT, MQTT_ROOT_CA); }
   }
 }
 
