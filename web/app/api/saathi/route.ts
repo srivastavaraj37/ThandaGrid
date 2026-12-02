@@ -37,7 +37,7 @@ FACTS ABOUT THIS HOME RIGHT NOW:
 ${facts}`;
 
   try {
-    const answer = await generate(system, question, { maxTokens: 350, temperature: 0.6 });
+    const answer = await generate(system, question, { maxTokens: 1200, temperature: 0.6 });
     return json(req, { answer, unverified: unknownNumbers(answer, facts + COMFORT_RULES) });
   } catch (err) {
     return json(req, { error: (err as Error).message.slice(0, 200) }, 502);
