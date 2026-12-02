@@ -38,7 +38,7 @@ Or with PlatformIO: `pio run -e devkit -t upload`.
 | `SENSOR_DHT11` / `SENSOR_SHT31` | DHT11 reports whole degrees; telemetry says `"sensor":"DHT11"` so the app knows the resolution |
 | `USE_IR` | off: the puck logs the AC command it would send and blinks the status LED, so it runs before the IR parts are wired |
 | `AC_PROTOCOL` | the family's AC brand for IRremoteESP8266 `IRac` (Voltas by default) |
-| `USE_BLE_SETUP` | the family app sets the puck up over Bluetooth: Wi-Fi details (kept on the puck, only if they work), remote learning (the IR receiver detects the AC brand; BOOT button if no receiver is fitted), beep test. Use the "Huge APP" partition scheme |
+| `USE_BLE_SETUP` | the family app sets the puck up over Bluetooth: a list of the Wi-Fi networks the puck can see (2.4 GHz), Wi-Fi details (kept on the puck, only if they work), remote learning (the IR receiver detects the AC brand; BOOT button if no receiver is fitted), beep test. Use the "Huge APP" partition scheme |
 | `USE_OLED` | SSD1306: time, mode, room temperature, AC setting |
 | `DEMO_MODE` | one simulated minute every 3 s from 5:20 PM, settable from the cloud with `DEMO_TIME`; telemetry carries `"demo":true` and the apps show "Demo time" |
 

@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { router } from 'expo-router';
+import { Lock } from 'lucide-react-native';
 import { StyleSheet, View } from 'react-native';
 import { wifiErrorKey } from '@/components/setup/errorKeys';
 import { SetupScreen } from '@/components/setup/SetupScreen';
@@ -7,52 +8,110 @@ import { Button } from '@/components/ui/Button';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { T } from '@/components/ui/T';
 import { TextField } from '@/components/ui/TextField';
-import { useTranslation } from '@/i18n';
+import { useTranslation, type TranslationKey } from '@/i18n';
 import { haptic } from '@/lib/haptics';
-import { isSetupCancelled, provisionWifi, setupFailureCode } from '@/services/puckSetup';
+import {
+  isSetupCancelled,
+  provisionWifi,
+  scanWifi,
+  setupFailureCode,
+  type WifiNetwork,
+} from '@/services/puckSetup';
 import { useSetup } from '@/state/SetupProvider';
 import { colors, radii, spacing } from '@/theme';
 
-const NETWORKS: string[] = ['Home Wi-Fi', 'Study 2.4G', 'Guest'];
+type Way = 'home' | 'scan' | 'hotspot';
+type ScanState = 'idle' | 'scanning' | 'done' | 'failed';
+
+const WAYS: { value: Way; label: TranslationKey }[] = [
+  { value: 'home', label: 'setup.wifiHome' },
+  { value: 'scan', label: 'setup.wifiAvailable' },
+  { value: 'hotspot', label: 'setup.wifiHotspot' },
+];
+
+function signalKey(rssi: number): TranslationKey {
+  if (rssi >= -60) return 'setup.wifiSignalStrong';
+  if (rssi >= -72) return 'setup.wifiSignalGood';
+  return 'setup.wifiSignalWeak';
+}
 
 export default function SetupWifiScreen() {
   const { t } = useTranslation();
   const { deviceId, bleDeviceId, wifiSsid, wifiPassword, setWifi } = useSetup();
-  const existingIsCustom = Boolean(wifiSsid && !NETWORKS.includes(wifiSsid));
-  const [selected, setSelected] = useState(
-    existingIsCustom ? NETWORKS[0] : (wifiSsid ?? NETWORKS[0]),
-  );
-  const [custom, setCustom] = useState(existingIsCustom);
-  const [customName, setCustomName] = useState(existingIsCustom ? (wifiSsid ?? '') : '');
+  const puckId = bleDeviceId ?? deviceId ?? '';
+
+  const [way, setWay] = useState<Way>('home');
+  const [homeName, setHomeName] = useState(wifiSsid ?? '');
+  const [hotspotName, setHotspotName] = useState('');
+  const [networks, setNetworks] = useState<WifiNetwork[]>([]);
+  const [scanState, setScanState] = useState<ScanState>('idle');
+  const [picked, setPicked] = useState<WifiNetwork | null>(null);
   const [password, setPassword] = useState(wifiPassword ?? '');
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
+  const scanRef = useRef<AbortController | null>(null);
 
-  useEffect(() => () => controllerRef.current?.abort(), []);
+  useEffect(
+    () => () => {
+      controllerRef.current?.abort();
+      scanRef.current?.abort();
+    },
+    [],
+  );
+
+  const scan = useCallback(async () => {
+    scanRef.current?.abort();
+    const controller = new AbortController();
+    scanRef.current = controller;
+    setScanState('scanning');
+    setPicked(null);
+    try {
+      const found = await scanWifi(puckId, controller.signal);
+      if (controller.signal.aborted) return;
+      setNetworks(found);
+      setScanState('done');
+    } catch (scanError) {
+      if (!isSetupCancelled(scanError)) setScanState('failed');
+    }
+  }, [puckId]);
+
+  const chooseWay = (next: Way) => {
+    setWay(next);
+    setError(null);
+    haptic.tap();
+    if (next === 'scan' && scanState === 'idle') void scan();
+  };
+
+  const ssid = (
+    way === 'home' ? homeName : way === 'hotspot' ? hotspotName : (picked?.ssid ?? '')
+  ).trim();
+  const needsPassword = !(way === 'scan' && picked?.open);
+  const showPasswordField = way !== 'scan' || (picked !== null && !picked.open);
 
   const submit = async () => {
-    const ssid = (custom ? customName : selected).trim();
     if (!ssid) {
-      setError(t('setup.wifiErrorName'));
+      setError(t(way === 'scan' ? 'setup.wifiPick' : 'setup.wifiErrorName'));
       return;
     }
+    const secret = needsPassword ? password : '';
     const controller = new AbortController();
     controllerRef.current = controller;
     setBusy(true);
     setError(null);
     try {
-      await provisionWifi(bleDeviceId ?? deviceId ?? '', ssid, password, controller.signal);
-      setWifi(ssid, password);
+      await provisionWifi(puckId, ssid, secret, controller.signal);
+      setWifi(ssid, secret);
       haptic.confirm();
       router.push('/setup/remote');
     } catch (setupError) {
       if (!isSetupCancelled(setupError)) {
         const code = setupFailureCode(setupError);
-        const detail = code ?? (setupError instanceof Error ? setupError.message : 'unknown');
         const base = t(wifiErrorKey(setupError));
-        setError(code === 'password' ? base : `${base} (${detail})`);
+        const plain = code === 'password' || code === 'ssid';
+        const detail = code ?? (setupError instanceof Error ? setupError.message : 'unknown');
+        setError(plain ? base : `${base} (${detail})`);
       }
     } finally {
       setBusy(false);
@@ -71,13 +130,16 @@ export default function SetupWifiScreen() {
               {error}
             </T>
           ) : null}
+          <T variant="caption" tone="muted" style={styles.center}>
+            {t('setup.wifiNote24')}
+          </T>
           <Button
             label={busy ? t('setup.wifiConnecting') : t('setup.wifiConnect')}
             onPress={() => void submit()}
-            disabled={busy}
+            disabled={busy || (way === 'scan' && scanState === 'scanning')}
             fullWidth
           />
-          <T variant="caption" tone="muted" style={styles.privacy}>
+          <T variant="caption" tone="muted" style={styles.center}>
             {t('setup.wifiPrivacy')}
           </T>
         </View>
@@ -87,74 +149,129 @@ export default function SetupWifiScreen() {
           {t('setup.wifiNetworkLabel')}
         </T>
         <View style={styles.chips}>
-          {NETWORKS.map((network) => (
-            <PressableScale
-              key={network}
-              onPress={() => {
-                setSelected(network);
-                setCustom(false);
-                haptic.tap();
-              }}
-              accessibilityLabel={network}
-              accessibilityState={{ selected: !custom && selected === network }}
-              style={[
-                styles.chip,
-                !custom && selected === network && styles.chipSelected,
-              ]}>
-              <T variant="caption" tone={!custom && selected === network ? 'blue' : 'muted'}>
-                {network}
-              </T>
-            </PressableScale>
-          ))}
-          <PressableScale
-            onPress={() => {
-              setCustom(true);
-              haptic.tap();
-            }}
-            accessibilityLabel={t('setup.wifiOther')}
-            accessibilityState={{ selected: custom }}
-            style={[styles.chip, custom && styles.chipSelected]}>
-            <T variant="caption" tone={custom ? 'blue' : 'muted'}>
-              {t('setup.wifiOther')}
-            </T>
-          </PressableScale>
+          {WAYS.map((option) => {
+            const selected = way === option.value;
+            return (
+              <PressableScale
+                key={option.value}
+                onPress={() => chooseWay(option.value)}
+                accessibilityRole="radio"
+                accessibilityLabel={t(option.label)}
+                accessibilityState={{ selected }}
+                style={[styles.chip, selected && styles.chipSelected]}>
+                <T variant="caption" tone={selected ? 'blue' : 'muted'}>
+                  {t(option.label)}
+                </T>
+              </PressableScale>
+            );
+          })}
         </View>
       </View>
 
-      {custom ? (
+      {way === 'home' ? (
         <TextField
-          label={t('setup.wifiOtherLabel')}
-          placeholder={t('setup.wifiOtherPlaceholder')}
-          value={customName}
-          onChangeText={setCustomName}
+          label={t('setup.wifiHomeLabel')}
+          placeholder={t('setup.wifiHomePlaceholder')}
+          value={homeName}
+          onChangeText={setHomeName}
           autoCorrect={false}
           returnKeyType="next"
         />
       ) : null}
 
-      <View>
+      {way === 'hotspot' ? (
         <TextField
-          label={t('setup.wifiPasswordLabel')}
-          placeholder={t('setup.wifiPasswordPlaceholder')}
-          value={password}
-          onChangeText={setPassword}
-          secureTextEntry={!showPassword}
-          textContentType="none"
-          autoComplete="off"
-          importantForAutofill="no"
-          returnKeyType="done"
-          onSubmitEditing={() => void submit()}
+          label={t('setup.wifiHotspotLabel')}
+          placeholder={t('setup.wifiHotspotPlaceholder')}
+          hint={t('setup.wifiHotspotHint')}
+          value={hotspotName}
+          onChangeText={setHotspotName}
+          autoCorrect={false}
+          returnKeyType="next"
         />
-        <PressableScale
-          onPress={() => setShowPassword((visible) => !visible)}
-          accessibilityLabel={showPassword ? t('setup.wifiHide') : t('setup.wifiShow')}
-          hitSlop={8}
-          style={styles.showPassword}>
-          <T variant="caption" tone="blue">
-            {showPassword ? t('setup.wifiHide') : t('setup.wifiShow')}
-          </T>
-        </PressableScale>
-      </View>
+      ) : null}
+
+      {way === 'scan' ? (
+        <View style={styles.list}>
+          {scanState === 'scanning' ? (
+            <T variant="body" tone="muted" accessibilityLiveRegion="polite">
+              {t('setup.wifiScanning')}
+            </T>
+          ) : null}
+          {scanState === 'failed' ? (
+            <T variant="caption" tone="peach">
+              {t('setup.wifiScanFailed')}
+            </T>
+          ) : null}
+          {scanState === 'done' && networks.length === 0 ? (
+            <T variant="caption" tone="muted">
+              {t('setup.wifiScanEmpty')}
+            </T>
+          ) : null}
+          {scanState === 'done'
+            ? networks.map((network) => {
+                const selected = picked?.ssid === network.ssid;
+                return (
+                  <PressableScale
+                    key={network.ssid}
+                    onPress={() => {
+                      setPicked(network);
+                      setError(null);
+                      haptic.tap();
+                    }}
+                    accessibilityRole="radio"
+                    accessibilityLabel={`${network.ssid}, ${t(signalKey(network.rssi))}`}
+                    accessibilityState={{ selected }}
+                    style={[styles.network, selected && styles.networkSelected]}>
+                    <View style={styles.networkRow}>
+                      <View style={styles.networkText}>
+                        <T variant="body" numberOfLines={1}>
+                          {network.ssid}
+                        </T>
+                        <T variant="caption" tone="muted">
+                          {t(signalKey(network.rssi))}
+                          {network.open ? ` · ${t('setup.wifiOpen')}` : ''}
+                        </T>
+                      </View>
+                      {network.open ? null : (
+                        <Lock size={16} strokeWidth={1.75} color={colors.ink40} />
+                      )}
+                    </View>
+                  </PressableScale>
+                );
+              })
+            : null}
+          {scanState === 'done' || scanState === 'failed' ? (
+            <Button label={t('setup.wifiScanAgain')} variant="quiet" onPress={() => void scan()} />
+          ) : null}
+        </View>
+      ) : null}
+
+      {showPasswordField ? (
+        <View>
+          <TextField
+            label={t(way === 'hotspot' ? 'setup.wifiHotspotPassword' : 'setup.wifiPasswordLabel')}
+            placeholder={t('setup.wifiPasswordPlaceholder')}
+            value={password}
+            onChangeText={setPassword}
+            secureTextEntry={!showPassword}
+            textContentType="none"
+            autoComplete="off"
+            importantForAutofill="no"
+            returnKeyType="done"
+            onSubmitEditing={() => void submit()}
+          />
+          <PressableScale
+            onPress={() => setShowPassword((visible) => !visible)}
+            accessibilityLabel={showPassword ? t('setup.wifiHide') : t('setup.wifiShow')}
+            hitSlop={8}
+            style={styles.showPassword}>
+            <T variant="caption" tone="blue">
+              {showPassword ? t('setup.wifiHide') : t('setup.wifiShow')}
+            </T>
+          </PressableScale>
+        </View>
+      ) : null}
     </SetupScreen>
   );
 }
@@ -172,7 +289,21 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   chipSelected: { borderColor: colors.blue, backgroundColor: colors.blueSoft },
+  list: { gap: spacing.xs },
+  network: {
+    minHeight: 56,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    borderRadius: radii.control,
+    borderWidth: 1,
+    borderColor: colors.blueSoft,
+    backgroundColor: colors.creamLight,
+  },
+  networkSelected: { borderColor: colors.blue, backgroundColor: colors.blueSoft },
+  networkRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  networkText: { flex: 1, gap: 2 },
   showPassword: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' },
   footer: { gap: spacing.sm },
-  privacy: { textAlign: 'center' },
+  center: { textAlign: 'center' },
 });

@@ -20,6 +20,8 @@ export function wifiErrorKey(error: unknown): TranslationKey {
   switch (setupFailureCode(error)) {
     case 'password':
       return 'setup.wifiErrorPassword';
+    case 'ssid':
+      return 'setup.wifiErrorNotFound';
     case 'off':
     case 'permission':
     case 'unsupported':

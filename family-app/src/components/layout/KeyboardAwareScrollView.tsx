@@ -35,8 +35,10 @@ export function KeyboardAwareScrollView({
 
   const reveal = useCallback(
     (keyboardHeight: number) => {
-      const input = TextInput.State.currentlyFocusedInput();
-      if (!input || keyboardHeight <= 0) return;
+      // phones only: browsers handle their own keyboard, and react-native-web has no TextInput.State
+      if (Platform.OS === 'web' || keyboardHeight <= 0) return;
+      const input = TextInput.State?.currentlyFocusedInput?.();
+      if (!input) return;
       input.measureInWindow((_x, y, _w, h) => {
         const visibleBottom = windowHeight - keyboardHeight - GAP;
         const overlap = y + h - visibleBottom;

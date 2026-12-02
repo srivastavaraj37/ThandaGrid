@@ -18,7 +18,8 @@ export type SetupFailureCode =
   | 'timeout'
   | 'failed'
   | 'password'
-  | 'network';
+  | 'network'
+  | 'ssid';
 
 export class PuckSetupError extends Error {
   readonly code: SetupFailureCode;
@@ -226,20 +227,23 @@ function decodeBase64(input: string): string {
   return output;
 }
 
-function parseAck(value: string | undefined): SetupAck | null {
+function parseMessage(value: string | undefined): Record<string, unknown> | null {
   if (!value) return null;
-  const text = decodeBase64(value);
   try {
-    const parsed = JSON.parse(text) as { type?: unknown; ok?: unknown; reason?: unknown };
-    if (typeof parsed.type !== 'string' || typeof parsed.ok !== 'boolean') return null;
-    return {
-      type: parsed.type,
-      ok: parsed.ok,
-      reason: typeof parsed.reason === 'string' ? parsed.reason : undefined,
-    };
+    const parsed: unknown = JSON.parse(decodeBase64(value));
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
   } catch {
     return null;
   }
+}
+
+function toAck(message: Record<string, unknown>): SetupAck | null {
+  if (typeof message.type !== 'string' || typeof message.ok !== 'boolean') return null;
+  return {
+    type: message.type,
+    ok: message.ok,
+    reason: typeof message.reason === 'string' ? message.reason : undefined,
+  };
 }
 
 export async function findPuck(
@@ -336,13 +340,14 @@ async function ensureConnected(manager: BleManager, deviceId: string, signal?: A
   if (signal?.aborted) throw abortError();
 }
 
-async function sendCommandAndWait(
+/** Writes one command to the puck and reads its notifications until `handle` returns a result. */
+async function exchange<R>(
   deviceId: string,
   payload: Record<string, unknown>,
-  expectedType: string,
+  handle: (message: Record<string, unknown>) => R | undefined,
   timeoutMs: number,
   signal?: AbortSignal,
-): Promise<SetupAck> {
+): Promise<R> {
   const manager = await readyManager(signal);
   await ensureConnected(manager, deviceId, signal);
 
@@ -358,11 +363,11 @@ async function sendCommandAndWait(
       if (writeTimer) clearTimeout(writeTimer);
       signal?.removeEventListener('abort', onAbort);
     };
-    const succeed = (ack: SetupAck) => {
+    const succeed = (result: R) => {
       if (finished) return;
       finished = true;
       cleanup();
-      resolve(ack);
+      resolve(result);
     };
     const fail = (error: unknown) => {
       if (finished) return;
@@ -384,8 +389,10 @@ async function sendCommandAndWait(
           fail(new PuckSetupError(mapBleError(error)));
           return;
         }
-        const ack = parseAck(characteristic?.value ?? undefined);
-        if (ack?.type === expectedType) succeed(ack);
+        const message = parseMessage(characteristic?.value ?? undefined);
+        if (!message) return;
+        const result = handle(message);
+        if (result !== undefined) succeed(result);
       },
     );
 
@@ -404,6 +411,65 @@ async function sendCommandAndWait(
         .catch((error: unknown) => fail(new PuckSetupError(mapBleError(error))));
     }, 250);
   });
+}
+
+function sendCommandAndWait(
+  deviceId: string,
+  payload: Record<string, unknown>,
+  expectedType: string,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<SetupAck> {
+  return exchange(
+    deviceId,
+    payload,
+    (message) => {
+      const ack = toAck(message);
+      return ack?.type === expectedType ? ack : undefined;
+    },
+    timeoutMs,
+    signal,
+  );
+}
+
+/** A Wi-Fi network the puck can see. The puck's radio is 2.4 GHz only, so every listed network can work. */
+export interface WifiNetwork {
+  ssid: string;
+  /** signal strength in dBm, closer to 0 is stronger */
+  rssi: number;
+  open: boolean;
+}
+
+/** Asks the puck to scan for Wi-Fi networks; strongest first. */
+export async function scanWifi(deviceId: string, signal?: AbortSignal): Promise<WifiNetwork[]> {
+  if (usesMockBle()) {
+    await delay(1200, signal);
+    return [
+      { ssid: 'Demo home Wi-Fi', rssi: -48, open: false },
+      { ssid: 'Demo phone hotspot', rssi: -60, open: false },
+    ];
+  }
+  const found: WifiNetwork[] = [];
+  return exchange(
+    deviceId,
+    { type: 'scan' },
+    (message) => {
+      if (message.type === 'net' && typeof message.ssid === 'string' && message.ssid) {
+        if (!found.some((n) => n.ssid === message.ssid)) {
+          found.push({
+            ssid: message.ssid,
+            rssi: typeof message.rssi === 'number' ? message.rssi : -100,
+            open: message.open === true,
+          });
+        }
+        return undefined;
+      }
+      if (message.type === 'scan') return [...found].sort((a, b) => b.rssi - a.rssi);
+      return undefined;
+    },
+    20_000,
+    signal,
+  );
 }
 
 export async function provisionWifi(
@@ -427,7 +493,9 @@ export async function provisionWifi(
     signal,
   );
   if (!ack.ok) {
-    throw new PuckSetupError(ack.reason === 'password' ? 'password' : 'network');
+    throw new PuckSetupError(
+      ack.reason === 'password' ? 'password' : ack.reason === 'notfound' ? 'ssid' : 'network',
+    );
   }
 }
 

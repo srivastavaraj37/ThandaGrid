@@ -60,7 +60,7 @@
   Preferences prefs;
   BLECharacteristic* bleNotify = nullptr;
   volatile bool bleConnected = false;
-  volatile bool pendingWifi = false, pendingTest = false;
+  volatile bool pendingWifi = false, pendingTest = false, pendingScan = false;
   String pendingSsid, pendingPass;
 #endif
 
@@ -186,6 +186,8 @@ class TgWriteCallbacks : public BLECharacteristicCallbacks {
       pendingWifi = true;
     } else if (!strcmp(type, "test")) {
       pendingTest = true;
+    } else if (!strcmp(type, "scan")) {
+      pendingScan = true;
     }
   }
 };
@@ -221,10 +223,37 @@ void handleBleActions() {
       prefs.putString("ssid", pendingSsid);
       prefs.putString("pass", pendingPass);
       bleSend("{\"type\":\"wifi\",\"ok\":true}");
+    } else if (WiFi.status() == WL_NO_SSID_AVAIL) {
+      bleSend("{\"type\":\"wifi\",\"ok\":false,\"reason\":\"notfound\"}");   // name not seen (or 5 GHz only)
     } else {
       bleSend("{\"type\":\"wifi\",\"ok\":false,\"reason\":\"password\"}");
     }
     pendingPass = "";   // never kept in RAM longer than needed
+  }
+  if (pendingScan) {
+    // Wi-Fi networks the puck can see (the ESP32 radio is 2.4 GHz only, so every one of them can work).
+    // One notification per network keeps each message small; "scan" with the count ends the list.
+    pendingScan = false;
+    int n = WiFi.scanNetworks();
+    int sent = 0;
+    for (int i = 0; i < n && sent < 15; i++) {
+      String ssid = WiFi.SSID(i);
+      if (ssid.length() == 0) continue;                       // hidden network
+      bool seen = false;
+      for (int j = 0; j < i && !seen; j++) seen = WiFi.SSID(j) == ssid;
+      if (seen) continue;                                     // same name on several access points
+      JsonDocument d;
+      d["type"] = "net";
+      d["ssid"] = ssid;
+      d["rssi"] = WiFi.RSSI(i);
+      d["open"] = WiFi.encryptionType(i) == WIFI_AUTH_OPEN;
+      String m; serializeJson(d, m);
+      bleSend(m);
+      sent++;
+      delay(30);
+    }
+    WiFi.scanDelete();
+    bleSend(String("{\"type\":\"scan\",\"ok\":true,\"count\":") + sent + "}");
   }
   if (pendingTest) {
     pendingTest = false;
