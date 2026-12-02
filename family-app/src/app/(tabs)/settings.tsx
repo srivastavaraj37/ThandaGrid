@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react';
 import { router } from 'expo-router';
 import { ChevronRight } from 'lucide-react-native';
-import { Pressable, StyleSheet, Switch, View } from 'react-native';
-import { colors, radii, spacing } from '@/theme';
+import { Linking, Platform, Pressable, StyleSheet, Switch, View } from 'react-native';
+import { radii, spacing, type Palette, useThemedStyles, useColors } from '@/theme';
 import { haptic } from '@/lib/haptics';
 import { SETUP_HREF } from '@/lib/routes';
 import { useApp } from '@/state/AppProvider';
@@ -21,6 +21,11 @@ const UNIT_OPTIONS = [
   { value: 'fahrenheit', label: '°F' },
 ] as const;
 
+const THEME_OPTIONS = [
+  { value: 'light', labelKey: 'settings.themeLight' },
+  { value: 'dark', labelKey: 'settings.themeDark' },
+] as const;
+
 const LANGUAGE_OPTIONS = [
   { value: 'english', label: 'English' },
   { value: 'hindi', label: 'हिन्दी' },
@@ -28,6 +33,8 @@ const LANGUAGE_OPTIONS = [
 ] as const;
 
 export default function SettingsScreen() {
+  const colors = useColors();
+  const styles = useThemedStyles(makeStyles);
   const {
     device,
     telemetry,
@@ -120,6 +127,20 @@ export default function SettingsScreen() {
             />
           </View>
           <View style={[styles.row, styles.rowDivider]}>
+            <T variant="body">{t('settings.theme')}</T>
+            <View style={styles.unitControl}>
+              <SegmentedControl
+                options={THEME_OPTIONS.map((o) => ({ value: o.value, label: t(o.labelKey) }))}
+                value={settings.theme === 'dark' ? 'dark' : 'light'}
+                onChange={(theme) => {
+                  haptic.tap();
+                  updateSettings({ theme });
+                }}
+                accessibilityLabel={t('settings.theme')}
+              />
+            </View>
+          </View>
+          <View style={[styles.row, styles.rowDivider]}>
             <T variant="body">{t('settings.temperatureUnit')}</T>
             <View style={styles.unitControl}>
               <SegmentedControl
@@ -159,6 +180,60 @@ export default function SettingsScreen() {
             </View>
           ) : null}
         </View>
+      </View>
+
+      <View style={styles.section}>
+        <T variant="caption" tone="muted" style={styles.sectionLabel}>
+          {t('settings.puckConnection')}
+        </T>
+        <View style={styles.card}>
+          <Pressable
+            onPress={() => {
+              haptic.tap();
+              router.push('/setup/bluetooth?mode=wifi');
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={t('settings.changeWifi')}
+            style={styles.row}>
+            <View style={styles.rowText}>
+              <T variant="body">{t('settings.changeWifi')}</T>
+              <T variant="caption" tone="muted">
+                {t('settings.changeWifiNote')}
+              </T>
+            </View>
+            <ChevronRight size={18} strokeWidth={1.75} color={colors.ink40} />
+          </Pressable>
+          <Pressable
+            onPress={() => {
+              haptic.tap();
+              router.push(SETUP_HREF);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={t('settings.setupAgain')}
+            style={[styles.row, styles.rowDivider]}>
+            <T variant="body">{t('settings.setupAgain')}</T>
+            <ChevronRight size={18} strokeWidth={1.75} color={colors.ink40} />
+          </Pressable>
+          <Pressable
+            onPress={() => {
+              haptic.tap();
+              // apps cannot switch Bluetooth on or off themselves; open the phone's own Bluetooth page
+              if (Platform.OS === 'android') {
+                void Linking.sendIntent('android.settings.BLUETOOTH_SETTINGS').catch(() => Linking.openSettings());
+              } else {
+                void Linking.openSettings();
+              }
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={t('settings.phoneBluetooth')}
+            style={[styles.row, styles.rowDivider]}>
+            <T variant="body">{t('settings.phoneBluetooth')}</T>
+            <ChevronRight size={18} strokeWidth={1.75} color={colors.ink40} />
+          </Pressable>
+        </View>
+        <T variant="caption" tone="faint" style={styles.sectionLabel}>
+          {t('settings.puckBluetoothHint')}
+        </T>
       </View>
 
       <View style={styles.section}>
@@ -307,7 +382,7 @@ export default function SettingsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   section: { marginTop: spacing.xl, gap: spacing.xs },
   sectionLabel: { paddingHorizontal: spacing.xs },
   card: {

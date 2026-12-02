@@ -6,7 +6,7 @@ import Animated, {
   useSharedValue,
   withSpring,
 } from 'react-native-reanimated';
-import { colors, radii, spacing } from '@/theme';
+import { radii, spacing, type Palette, useThemedStyles, useColors } from '@/theme';
 import { springConfig } from '@/lib/motion';
 import { useTranslation, type TranslationKey } from '@/i18n';
 import type { FanSpeed } from '@/lib/types';
@@ -25,6 +25,8 @@ interface Props {
 }
 
 export function FanSelector({ value }: Props) {
+  const colors = useColors();
+  const styles = useThemedStyles(makeStyles);
   const { t } = useTranslation();
   const reduced = useReducedMotion();
   const indicator = useSharedValue(0);
@@ -82,7 +84,7 @@ export function FanSelector({ value }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',

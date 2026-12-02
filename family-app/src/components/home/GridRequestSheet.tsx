@@ -2,7 +2,7 @@ import { Modal, Pressable, StyleSheet, View } from 'react-native';
 import { Wind } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useReducedMotion } from 'react-native-reanimated';
-import { colors, radii, spacing } from '@/theme';
+import { radii, spacing, type Palette, useThemedStyles, useColors } from '@/theme';
 import type { GridEvent } from '@/lib/types';
 import { haptic } from '@/lib/haptics';
 import { PressableScale } from '@/components/ui/PressableScale';
@@ -16,6 +16,8 @@ interface Props {
 
 /** Peach-toned bottom sheet inviting the user to help ease grid peak load. */
 export function GridRequestSheet({ event, onAccept, onDecline }: Props) {
+  const colors = useColors();
+  const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
 
@@ -88,7 +90,7 @@ export function GridRequestSheet({ event, onAccept, onDecline }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   overlay: { flex: 1, justifyContent: 'flex-end' },
   backdrop: { ...StyleSheet.absoluteFill, backgroundColor: colors.ink20 },
   sheet: {

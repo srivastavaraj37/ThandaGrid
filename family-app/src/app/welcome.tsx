@@ -15,7 +15,7 @@ import { T } from '@/components/ui/T';
 import { haptic } from '@/lib/haptics';
 import { useTranslation, type TranslationKey } from '@/i18n';
 import { useApp } from '@/state/AppProvider';
-import { colors, spacing } from '@/theme';
+import { spacing, type Palette, useThemedStyles } from '@/theme';
 
 interface Slide {
   kind: OnboardingShapeKind;
@@ -30,6 +30,7 @@ const SLIDES: Slide[] = [
 ];
 
 export default function WelcomeScreen() {
+  const styles = useThemedStyles(makeStyles);
   const { t } = useTranslation();
   const { completeWelcome, settings, updateSettings } = useApp();
   const { width } = useWindowDimensions();
@@ -115,7 +116,7 @@ export default function WelcomeScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.cream },
   pager: { flex: 1 },
   langBar: { paddingHorizontal: spacing.screen, paddingTop: spacing.md, gap: spacing.xs },

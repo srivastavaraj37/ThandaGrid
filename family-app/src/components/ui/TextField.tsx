@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { ComponentProps } from 'react';
 import { StyleSheet, TextInput, View, type StyleProp, type ViewStyle } from 'react-native';
-import { colors, radii, spacing, typography } from '@/theme';
+import { radii, spacing, typography, type Palette, useThemedStyles, useColors } from '@/theme';
 import { useRevealFocusedField } from '@/components/layout/KeyboardAwareScrollView';
 import { T } from './T';
 
@@ -24,6 +24,8 @@ export function TextField({
   onBlur,
   ...inputProps
 }: Props) {
+  const colors = useColors();
+  const styles = useThemedStyles(makeStyles);
   const [focused, setFocused] = useState(false);
   const revealFocusedField = useRevealFocusedField();
 
@@ -67,7 +69,7 @@ export function TextField({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   label: { marginBottom: spacing.xs },
   input: {
     minHeight: 60,

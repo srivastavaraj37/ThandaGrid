@@ -10,7 +10,7 @@ import {
 import { X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useReducedMotion } from 'react-native-reanimated';
-import { colors, radii, spacing, typeScale } from '@/theme';
+import { radii, spacing, typeScale, type Palette, useThemedStyles, useColors } from '@/theme';
 import { formatClock } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
 import { useTranslation } from '@/i18n';
@@ -56,6 +56,8 @@ export function TimePickerSheet({ visible, ...props }: Props) {
 }
 
 function SheetContent({ title, start, end, onSave, onClose }: Omit<Props, 'visible'>) {
+  const colors = useColors();
+  const styles = useThemedStyles(makeStyles);
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const [draftStart, setDraftStart] = useState(start);
@@ -148,6 +150,7 @@ interface ChipRowProps {
 }
 
 function ChipRow({ label, values, value, format, onSelect }: ChipRowProps) {
+  const styles = useThemedStyles(makeStyles);
   const ref = useRef<ScrollViewInstance>(null);
 
   return (
@@ -192,7 +195,7 @@ function ChipRow({ label, values, value, format, onSelect }: ChipRowProps) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   overlay: { flex: 1, justifyContent: 'flex-end' },
   backdrop: { ...StyleSheet.absoluteFill, backgroundColor: colors.ink20 },
   sheet: {

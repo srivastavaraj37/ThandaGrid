@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { ChevronLeft } from 'lucide-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { colors, radii, spacing, typeScale } from '@/theme';
+import { radii, spacing, typeScale, type Palette, useThemedStyles, useColors } from '@/theme';
 import { useApp } from '@/state/AppProvider';
 import { Screen } from '@/components/layout/Screen';
 import { T } from '@/components/ui/T';
@@ -23,6 +23,8 @@ function formatDuration(minutes?: number): string {
 }
 
 export default function GridRequestsScreen() {
+  const colors = useColors();
+  const styles = useThemedStyles(makeStyles);
   const { gridEvents, totalCredits, activeGridHelp, settings } = useApp();
   const history = gridEvents.filter((event) => event.status === 'accepted');
 
@@ -105,7 +107,7 @@ export default function GridRequestsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   back: {
     flexDirection: 'row',
     alignItems: 'center',

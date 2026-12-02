@@ -2,7 +2,7 @@ import type { ComponentType, ReactNode } from 'react';
 import { Pressable, StyleSheet, View, type ViewProps } from 'react-native';
 import type { TabTriggerSlotProps } from 'expo-router/ui';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { colors, radii, spacing } from '@/theme';
+import { radii, spacing, type Palette, useThemedStyles, useColors } from '@/theme';
 import { haptic } from '@/lib/haptics';
 import { T } from '@/components/ui/T';
 
@@ -15,6 +15,8 @@ export function TabButton({
   onPress,
   ...rest
 }: TabTriggerSlotProps & { label: string; Icon: ComponentType<IconProps> }) {
+  const colors = useColors();
+  const styles = useThemedStyles(makeStyles);
   const tint = isFocused ? colors.blue : colors.ink40;
   const { ref: _triggerRef, ...viewProps } = rest;
   void _triggerRef;
@@ -40,6 +42,7 @@ export function TabButton({
 
 /** The floating pill that holds the three tab triggers. */
 export function FloatingTabBar({ children, style, ...props }: ViewProps & { children: ReactNode }) {
+  const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
   return (
     <View {...props} style={[styles.bar, { bottom: insets.bottom + spacing.md }, style]}>
@@ -48,7 +51,7 @@ export function FloatingTabBar({ children, style, ...props }: ViewProps & { chil
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   bar: {
     position: 'absolute',
     left: spacing.screen,

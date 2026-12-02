@@ -6,7 +6,7 @@ import Animated, {
   useSharedValue,
   withSpring,
 } from 'react-native-reanimated';
-import { colors, radii, spacing } from '@/theme';
+import { radii, spacing, type Palette, useThemedStyles, useColors } from '@/theme';
 import { springConfig } from '@/lib/motion';
 import { haptic } from '@/lib/haptics';
 import { useTranslation } from '@/i18n';
@@ -23,6 +23,8 @@ interface Props {
 }
 
 export function PowerToggle({ on, onChange }: Props) {
+  const colors = useColors();
+  const styles = useThemedStyles(makeStyles);
   const { t } = useTranslation();
   const reduced = useReducedMotion();
   const position = useSharedValue(on ? TRACK_W - KNOB - INSET : INSET);
@@ -58,7 +60,7 @@ export function PowerToggle({ on, onChange }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',

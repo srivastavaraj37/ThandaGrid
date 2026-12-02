@@ -3,7 +3,7 @@ import { Modal, Pressable, StyleSheet, View } from 'react-native';
 import { X } from 'lucide-react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { colors, radii, spacing } from '@/theme';
+import { radii, spacing, type Palette, useThemedStyles, useColors } from '@/theme';
 import { T } from './T';
 
 interface Props {
@@ -16,6 +16,8 @@ interface Props {
 
 /** Shared bottom sheet matching the quiet creamLight surface of TimePickerSheet. */
 export function BottomSheet({ visible, title, onClose, closeLabel = 'Close', children }: Props) {
+  const colors = useColors();
+  const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
 
@@ -45,7 +47,7 @@ export function BottomSheet({ visible, title, onClose, closeLabel = 'Close', chi
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   overlay: { flex: 1, justifyContent: 'flex-end' },
   backdrop: { ...StyleSheet.absoluteFill, backgroundColor: colors.ink20 },
   sheet: {

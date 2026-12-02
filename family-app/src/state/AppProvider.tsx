@@ -55,6 +55,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   notifications: true,
   comfortLimit: 28.5,
   mockMode: config.useMock,
+  theme: 'light',
 };
 
 interface Flags {
@@ -181,6 +182,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         [resolvedId]: cachedTelemetry,
       }));
       setSettings({
+        ...DEFAULT_SETTINGS,
         ...cachedSettings,
         // When live mode is configured via env, start in live MQTT/BLE mode rather than stale cached mock mode.
         mockMode: config.useMock ? cachedSettings.mockMode : false,

@@ -6,7 +6,7 @@ import Animated, {
   useSharedValue,
   withSpring,
 } from 'react-native-reanimated';
-import { colors, radii } from '@/theme';
+import { radii, type Palette, useThemedStyles } from '@/theme';
 import { springConfig } from '@/lib/motion';
 import { haptic } from '@/lib/haptics';
 import { T } from './T';
@@ -30,6 +30,7 @@ export function SegmentedControl<T extends string>({
   onChange,
   accessibilityLabel,
 }: Props<T>) {
+  const styles = useThemedStyles(makeStyles);
   const [width, setWidth] = useState(0);
   const reduced = useReducedMotion();
   const indicator = useSharedValue(0);
@@ -83,7 +84,7 @@ export function SegmentedControl<T extends string>({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   control: {
     height: 44,
     borderRadius: radii.control,

@@ -1,5 +1,5 @@
 import { PixelRatio, StyleSheet, View } from 'react-native';
-import { colors, spacing, typography } from '@/theme';
+import { spacing, typography, type Palette, useThemedStyles } from '@/theme';
 import { useTranslation } from '@/i18n';
 import { T } from '@/components/ui/T';
 
@@ -20,6 +20,7 @@ export function TemperatureHero({
   status,
   updatedLabel,
 }: Props) {
+  const styles = useThemedStyles(makeStyles);
   const { t } = useTranslation();
   // Long text sizes still grow, but the numeral is capped so the layout stays calm.
   const fontScale = Math.min(PixelRatio.getFontScale(), 1.25);
@@ -59,7 +60,7 @@ export function TemperatureHero({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   root: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.lg },
   numberRow: { flexDirection: 'row', alignItems: 'flex-start' },
   number: { color: colors.ink },

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { colors, radii, spacing, typeScale } from '@/theme';
+import { radii, spacing, typeScale, type Palette, useThemedStyles } from '@/theme';
 import { useTranslation } from '@/i18n';
 import { LOCALES } from '@/i18n/translate';
 import { CO2_KG_PER_KWH, savingsEstimate } from '@/lib/savingsModel';
@@ -12,6 +12,7 @@ import { T } from '@/components/ui/T';
 type Range = 'season' | 'week';
 
 export default function SavingsScreen() {
+  const styles = useThemedStyles(makeStyles);
   const { t, language } = useTranslation();
   const est = useMemo(() => savingsEstimate(), []);
   const [range, setRange] = useState<Range>('season');
@@ -116,7 +117,7 @@ export default function SavingsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   totalRow: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.sm },
   total: {
     fontSize: typeScale.display,

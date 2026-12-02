@@ -13,7 +13,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Speech from 'expo-speech';
 import { AlertTriangle, MessageCircle, Mic, Send, ShieldCheck, Volume2 } from 'lucide-react-native';
-import { colors, radii, spacing } from '@/theme';
+import { radii, spacing, type Palette, useThemedStyles, useColors } from '@/theme';
 import { useApp } from '@/state/AppProvider';
 import { useTranslation } from '@/i18n';
 import { LOCALES } from '@/i18n/translate';
@@ -64,6 +64,8 @@ const webRecognition = (): RecognitionCtor | null => {
 const clockOf = (ms: number) => formatClock(new Date(ms).getHours() * 60 + new Date(ms).getMinutes());
 
 export default function SaathiScreen() {
+  const colors = useColors();
+  const styles = useThemedStyles(makeStyles);
   const { t, language } = useTranslation();
   const { telemetry, device, settings, plan, activeGridHelp, totalCredits, connection } = useApp();
   const [msgs, setMsgs] = useState<Msg[]>([]);
@@ -313,7 +315,7 @@ export default function SaathiScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.cream },
   flex: { flex: 1 },
   header: {

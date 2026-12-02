@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { colors, radii, spacing } from '@/theme';
+import { radii, spacing, useColors, type Palette, useThemedStyles } from '@/theme';
 import { T } from './T';
 import { PressableScale } from './PressableScale';
 
@@ -16,17 +16,10 @@ interface Props {
   accessibilityHint?: string;
 }
 
-const backgrounds: Record<Variant, string> = {
-  blue: colors.blue,
-  peach: colors.peach,
-  quiet: colors.creamLight,
-};
-
-const foregrounds: Record<Variant, string> = {
-  blue: colors.creamLight,
-  peach: colors.ink,
-  quiet: colors.blueDeep,
-};
+const variantColors = (colors: Palette) => ({
+  backgrounds: { blue: colors.blue, peach: colors.peach, quiet: colors.creamLight } as Record<Variant, string>,
+  foregrounds: { blue: colors.onBlue, peach: colors.onPeach, quiet: colors.blueDeep } as Record<Variant, string>,
+});
 
 export function Button({
   label,
@@ -37,6 +30,8 @@ export function Button({
   disabled = false,
   accessibilityHint,
 }: Props) {
+  const { backgrounds, foregrounds } = useThemedStyles(variantColors);
+  const colors = useColors();
   return (
     <PressableScale
       onPress={onPress}

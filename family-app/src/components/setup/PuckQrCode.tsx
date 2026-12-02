@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import QRCode from 'qrcode';
 import Svg, { Path, Rect } from 'react-native-svg';
-import { colors, radii, spacing } from '@/theme';
+import { radii, spacing, type Palette, useThemedStyles, useColors } from '@/theme';
 import { T } from '@/components/ui/T';
 
 interface Props {
@@ -12,6 +12,8 @@ interface Props {
 
 /** Renders a real, scannable QR code for a ThandaPuck device ID. */
 export function PuckQrCode({ deviceId, size = 200 }: Props) {
+  const colors = useColors();
+  const styles = useThemedStyles(makeStyles);
   const cleanId = deviceId.trim().toUpperCase() || 'PUCK-LIVING';
   const payload = `thandagrid://puck?id=${encodeURIComponent(cleanId)}`;
 
@@ -47,7 +49,7 @@ export function PuckQrCode({ deviceId, size = 200 }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   wrapper: { alignItems: 'center', gap: spacing.sm },
   frame: {
     padding: spacing.md,

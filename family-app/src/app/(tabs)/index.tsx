@@ -9,7 +9,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { colors, radii, spacing } from '@/theme';
+import { radii, spacing, type Palette, useThemedStyles, useColors } from '@/theme';
 import { useApp } from '@/state/AppProvider';
 import { config } from '@/lib/config';
 import { homeReadingState } from '@/lib/liveState';
@@ -32,6 +32,8 @@ import { ComfortButton } from '@/components/home/ComfortButton';
 import { GridRequestSheet } from '@/components/home/GridRequestSheet';
 
 export default function HomeScreen() {
+  const colors = useColors();
+  const styles = useThemedStyles(makeStyles);
   const {
     device,
     telemetry,
@@ -212,7 +214,7 @@ export default function HomeScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   root: { flex: 1,
     // backgroundColor is animated above; this is just the pre-paint fallback.
     backgroundColor: colors.lightBlue,

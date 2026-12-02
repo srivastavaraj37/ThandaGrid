@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { Linking, StyleSheet, View } from 'react-native';
 import { bluetoothErrorKey } from '@/components/setup/errorKeys';
 import { SetupScreen } from '@/components/setup/SetupScreen';
@@ -24,6 +24,9 @@ type Status = 'searching' | 'found' | 'connecting' | 'connected' | 'idle';
 export default function SetupBluetoothScreen() {
   const { t } = useTranslation();
   const { deviceId, setDevice, setConnection, markDemo } = useSetup();
+  // mode=wifi: opened from Settings to change only the puck's Wi-Fi
+  const { mode } = useLocalSearchParams<{ mode?: string }>();
+  const wifiHref = mode === 'wifi' ? '/setup/wifi?mode=wifi' : '/setup/wifi';
   const [status, setStatus] = useState<Status>('searching');
   const [foundName, setFoundName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -59,7 +62,7 @@ export default function SetupBluetoothScreen() {
       haptic.confirm();
       await new Promise<void>((resolve) => setTimeout(resolve, 600));
       if (attempt === attemptRef.current && !controller.signal.aborted) {
-        router.push('/setup/wifi');
+        router.push(wifiHref);
       }
     } catch (setupError) {
       if (isSetupCancelled(setupError) || attempt !== attemptRef.current) return;
@@ -67,7 +70,7 @@ export default function SetupBluetoothScreen() {
       setNeedsPermission(setupFailureCode(setupError) === 'permission');
       setStatus('idle');
     }
-  }, [deviceId, setConnection, setDevice, t]);
+  }, [deviceId, setConnection, setDevice, t, wifiHref]);
 
   /* eslint-disable react-hooks/set-state-in-effect -- starting the scan on mount intentionally resets the screen state */
   useEffect(() => {
@@ -119,7 +122,7 @@ export default function SetupBluetoothScreen() {
                 markDemo();
                 controllerRef.current?.abort();
                 setConnection(deviceId ?? 'DEMO-PUCK');
-                router.push('/setup/wifi');
+                router.push(wifiHref);
               }}
             />
           </View>

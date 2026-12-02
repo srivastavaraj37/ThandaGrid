@@ -10,7 +10,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { StyleSheet } from 'react-native';
-import { colors, fontFamily } from '@/theme';
+import { fontFamily, useColors, ThemeProvider, useTheme } from '@/theme';
 import { SETUP_HREF } from '@/lib/routes';
 import { AppProvider, useApp } from '@/state/AppProvider';
 
@@ -31,14 +31,25 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={styles.root}>
       <AppProvider>
-        <AppGate fontsLoaded={fontsLoaded} />
+        <ThemedApp fontsLoaded={fontsLoaded} />
       </AppProvider>
     </GestureHandlerRootView>
   );
 }
 
+function ThemedApp({ fontsLoaded }: { fontsLoaded: boolean }) {
+  const { settings } = useApp();
+  return (
+    <ThemeProvider theme={settings.theme === 'dark' ? 'dark' : 'light'}>
+      <AppGate fontsLoaded={fontsLoaded} />
+    </ThemeProvider>
+  );
+}
+
 function AppGate({ fontsLoaded }: { fontsLoaded: boolean }) {
+  const colors = useColors();
   const { isReady, isAuthenticated, flags } = useApp();
+  const { theme } = useTheme();
 
   useEffect(() => {
     if (fontsLoaded && isReady) void SplashScreen.hideAsync();
@@ -55,7 +66,7 @@ function AppGate({ fontsLoaded }: { fontsLoaded: boolean }) {
 
   return (
     <>
-      <StatusBar style="dark" />
+      <StatusBar style={theme === 'dark' ? 'light' : 'dark'} />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.cream } }}>
         <Stack.Protected guard={needsWelcome} redirectTo={afterWelcome}>
           <Stack.Screen name="welcome" />

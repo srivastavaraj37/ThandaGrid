@@ -5,7 +5,7 @@ import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native
 import ReanimatedSwipeable, {
   type SwipeableMethods,
 } from 'react-native-gesture-handler/ReanimatedSwipeable';
-import { colors, fontFamily, radii, spacing, typeScale } from '@/theme';
+import { fontFamily, radii, spacing, typeScale, type Palette, useThemedStyles, useColors } from '@/theme';
 import { haptic } from '@/lib/haptics';
 import { toDisplayTemp } from '@/lib/format';
 import { SETUP_HREF } from '@/lib/routes';
@@ -19,6 +19,8 @@ import { Button } from '@/components/ui/Button';
 import { T } from '@/components/ui/T';
 
 export default function RoomsScreen() {
+  const colors = useColors();
+  const styles = useThemedStyles(makeStyles);
   const {
     device: activeDevice,
     devices,
@@ -183,6 +185,8 @@ function RoomRow({
   onRename,
   onRemove,
 }: RoomRowProps) {
+  const colors = useColors();
+  const styles = useThemedStyles(makeStyles);
   const swipeRef = useRef<SwipeableMethods>(null);
 
   const renderRightActions = () => (
@@ -274,6 +278,8 @@ function RenameSheetContent({
   onSave,
   onCancel,
 }: RenameSheetContentProps) {
+  const colors = useColors();
+  const styles = useThemedStyles(makeStyles);
   const [name, setName] = useState(initialName);
 
   return (
@@ -305,7 +311,7 @@ function RenameSheetContent({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   back: {
     flexDirection: 'row',
     alignItems: 'center',

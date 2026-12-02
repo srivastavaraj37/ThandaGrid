@@ -84,6 +84,8 @@ export interface AppSettings {
   notifications: boolean;
   comfortLimit: number;
   mockMode: boolean;
+  /** light or dark colours, chosen in Settings */
+  theme: 'light' | 'dark';
 }
 
 /** Minutes since midnight. The daily plan is deliberately simple and local to the device. */

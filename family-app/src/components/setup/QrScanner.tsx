@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { StyleSheet, View } from 'react-native';
-import { colors, radii, spacing } from '@/theme';
+import { radii, spacing, type Palette, useThemedStyles } from '@/theme';
 import { useTranslation } from '@/i18n';
 import { Button } from '@/components/ui/Button';
 import { T } from '@/components/ui/T';
@@ -13,6 +13,7 @@ interface Props {
 
 /** QR preview with a soft frame; a demo code is always available as a fallback. */
 export function QrScanner({ onScanned, onError }: Props) {
+  const styles = useThemedStyles(makeStyles);
   const { t } = useTranslation();
   const [permission, requestPermission] = useCameraPermissions();
   const [mountFailed, setMountFailed] = useState(false);
@@ -73,7 +74,7 @@ export function QrScanner({ onScanned, onError }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   frameArea: {
     minHeight: 300,
     flex: 1,

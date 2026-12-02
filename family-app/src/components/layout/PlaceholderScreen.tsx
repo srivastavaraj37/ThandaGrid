@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { ChevronLeft } from 'lucide-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { colors, spacing } from '@/theme';
+import { spacing, useColors } from '@/theme';
 import { useTranslation } from '@/i18n';
 import { T } from '@/components/ui/T';
 import { Screen } from './Screen';
@@ -13,6 +13,7 @@ interface Props {
 
 /** Temporary, honest placeholder for screens that are being built next. */
 export function PlaceholderScreen({ title, note }: Props) {
+  const colors = useColors();
   const { t } = useTranslation();
 
   return (

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { PanResponder, StyleSheet, View } from 'react-native';
-import { colors, radii } from '@/theme';
+import { radii, type Palette, useThemedStyles } from '@/theme';
 import { haptic } from '@/lib/haptics';
 
 const TRACK_H = 8;
@@ -17,6 +17,7 @@ interface Props {
 
 /** One quiet track with a draggable thumb. No decorative animation. */
 export function Slider({ value, min, max, step = 0.5, onChange, accessibilityLabel }: Props) {
+  const styles = useThemedStyles(makeStyles);
   const [width, setWidth] = useState(0);
   const progress = Math.min(1, Math.max(0, (value - min) / (max - min)));
 
@@ -72,7 +73,7 @@ export function Slider({ value, min, max, step = 0.5, onChange, accessibilityLab
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   touch: { height: 44, justifyContent: 'center' },
   track: {
     position: 'absolute',

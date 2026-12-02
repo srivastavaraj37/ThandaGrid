@@ -1,6 +1,6 @@
 import { View } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
-import { colors } from '@/theme';
+import { useColors } from '@/theme';
 
 export type OnboardingShapeKind = 'peak' | 'how' | 'privacy';
 
@@ -11,6 +11,7 @@ interface Props {
 
 /** One quiet, decorative shape per slide, never a person or a stock illustration. */
 export function OnboardingShape({ kind, size = 248 }: Props) {
+  const colors = useColors();
   return (
     <View importantForAccessibility="no-hide-descendants">
       <Svg width={size} height={size} viewBox="0 0 240 240">

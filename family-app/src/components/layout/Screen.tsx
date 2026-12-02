@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { colors, spacing } from '@/theme';
+import { spacing, type Palette, useThemedStyles } from '@/theme';
 import { KeyboardAwareScrollView } from './KeyboardAwareScrollView';
 
 interface Props {
@@ -13,6 +13,7 @@ interface Props {
 
 /** Quiet cream canvas for secondary screens, with room for the floating tabs. */
 export function Screen({ children, scroll = false, tabBar = true }: Props) {
+  const styles = useThemedStyles(makeStyles);
   const content = <View style={[styles.content, !tabBar && styles.noTabBar]}>{children}</View>;
 
   return (
@@ -28,7 +29,7 @@ export function Screen({ children, scroll = false, tabBar = true }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.cream },
   scroll: { flex: 1 },
   scrollContent: { flexGrow: 1 },

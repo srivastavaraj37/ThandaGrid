@@ -1,6 +1,6 @@
 import { Minus, Plus } from 'lucide-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { colors, radii, spacing } from '@/theme';
+import { radii, spacing, type Palette, useThemedStyles, useColors } from '@/theme';
 import { haptic } from '@/lib/haptics';
 import { useTranslation } from '@/i18n';
 import { T } from '@/components/ui/T';
@@ -14,6 +14,8 @@ interface Props {
 }
 
 export function TemperatureStepper({ value, unit, min = 18, max = 30, onChange }: Props) {
+  const colors = useColors();
+  const styles = useThemedStyles(makeStyles);
   const { t } = useTranslation();
   const step = (delta: number) => {
     haptic.tap();
@@ -54,7 +56,7 @@ export function TemperatureStepper({ value, unit, min = 18, max = 30, onChange }
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',

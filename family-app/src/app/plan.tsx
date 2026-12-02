@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { ChevronLeft } from 'lucide-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { colors, spacing, typeScale } from '@/theme';
+import { spacing, typeScale, useColors } from '@/theme';
 import { formatClock, toDisplayTemp } from '@/lib/format';
 import { useApp } from '@/state/AppProvider';
 import { useTranslation } from '@/i18n';
@@ -19,6 +19,7 @@ const PEAK_SET_C = 28;
  * around them, which is why they are shown here rather than edited.
  */
 export default function PlanScreen() {
+  const colors = useColors();
   const { settings, plan, telemetry } = useApp();
   const { t } = useTranslation();
   const unitLabel = settings.unit === 'fahrenheit' ? '°F' : '°C';

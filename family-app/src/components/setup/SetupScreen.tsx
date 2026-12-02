@@ -3,7 +3,7 @@ import { router, useCanGoBack } from 'expo-router';
 import { ChevronLeft } from 'lucide-react-native';
 import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { colors, spacing } from '@/theme';
+import { spacing, type Palette, useThemedStyles, useColors } from '@/theme';
 import { useTranslation } from '@/i18n';
 import { KeyboardAwareScrollView } from '@/components/layout/KeyboardAwareScrollView';
 import { PressableScale } from '@/components/ui/PressableScale';
@@ -29,6 +29,8 @@ export function SetupScreen({
   footer,
   onBack,
 }: Props) {
+  const colors = useColors();
+  const styles = useThemedStyles(makeStyles);
   const { t } = useTranslation();
   const canGoBack = useCanGoBack();
   const goBack = onBack ?? (canGoBack ? () => router.back() : undefined);
@@ -80,7 +82,7 @@ export function SetupScreen({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.cream },
   track: { height: 3, backgroundColor: colors.creamDeep },
   fill: { height: 3, backgroundColor: colors.blue },

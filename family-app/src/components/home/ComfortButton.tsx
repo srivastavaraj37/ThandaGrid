@@ -1,6 +1,6 @@
 import { Thermometer } from 'lucide-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { colors, radii, spacing } from '@/theme';
+import { radii, spacing, type Palette, useThemedStyles, useColors } from '@/theme';
 import { haptic } from '@/lib/haptics';
 import { useTranslation } from '@/i18n';
 import { T } from '@/components/ui/T';
@@ -15,6 +15,8 @@ interface Props {
 }
 
 export function ComfortButton({ active, remainingLabel, onPress, onStop }: Props) {
+  const colors = useColors();
+  const styles = useThemedStyles(makeStyles);
   const { t } = useTranslation();
 
   return (
@@ -52,7 +54,7 @@ export function ComfortButton({ active, remainingLabel, onPress, onStop }: Props
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   pressable: { minHeight: 56, justifyContent: 'center' },
   button: {
     minHeight: 56,

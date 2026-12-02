@@ -8,7 +8,7 @@ import Animated, {
   withRepeat,
   withTiming,
 } from 'react-native-reanimated';
-import { colors } from '@/theme';
+import { useColors } from '@/theme';
 import { useMotion } from '@/lib/motion';
 
 interface Props {
@@ -19,6 +19,7 @@ interface Props {
 
 /** A slow, symmetric breath. Reduced-motion users simply see a still circle. */
 export function WaitingPulse({ tone = 'blue', size = 144, label }: Props) {
+  const colors = useColors();
   const { reduced } = useMotion();
   const scale = useSharedValue(1);
 

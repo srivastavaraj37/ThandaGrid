@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { Lock } from 'lucide-react-native';
 import { StyleSheet, View } from 'react-native';
 import { wifiErrorKey } from '@/components/setup/errorKeys';
@@ -11,6 +11,7 @@ import { TextField } from '@/components/ui/TextField';
 import { useTranslation, type TranslationKey } from '@/i18n';
 import { haptic } from '@/lib/haptics';
 import {
+  disconnectPuck,
   isSetupCancelled,
   provisionWifi,
   scanWifi,
@@ -18,7 +19,7 @@ import {
   type WifiNetwork,
 } from '@/services/puckSetup';
 import { useSetup } from '@/state/SetupProvider';
-import { colors, radii, spacing } from '@/theme';
+import { radii, spacing, type Palette, useThemedStyles, useColors } from '@/theme';
 
 type Way = 'home' | 'scan' | 'hotspot';
 type ScanState = 'idle' | 'scanning' | 'done' | 'failed';
@@ -36,9 +37,12 @@ function signalKey(rssi: number): TranslationKey {
 }
 
 export default function SetupWifiScreen() {
+  const colors = useColors();
+  const styles = useThemedStyles(makeStyles);
   const { t } = useTranslation();
   const { deviceId, bleDeviceId, wifiSsid, wifiPassword, setWifi } = useSetup();
   const puckId = bleDeviceId ?? deviceId ?? '';
+  const { mode } = useLocalSearchParams<{ mode?: string }>();
 
   const [way, setWay] = useState<Way>('home');
   const [homeName, setHomeName] = useState(wifiSsid ?? '');
@@ -104,7 +108,13 @@ export default function SetupWifiScreen() {
       await provisionWifi(puckId, ssid, secret, controller.signal);
       setWifi(ssid, secret);
       haptic.confirm();
-      router.push('/setup/remote');
+      if (mode === 'wifi') {
+        // only the Wi-Fi was changed: let go of Bluetooth so the puck goes online, and go home
+        void disconnectPuck(bleDeviceId);
+        router.replace('/');
+      } else {
+        router.push('/setup/remote');
+      }
     } catch (setupError) {
       if (!isSetupCancelled(setupError)) {
         const code = setupFailureCode(setupError);
@@ -276,7 +286,7 @@ export default function SetupWifiScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   fieldLabel: { marginBottom: spacing.xs },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
   chip: {

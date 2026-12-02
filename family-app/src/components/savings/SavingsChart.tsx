@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Defs, LinearGradient, Path, Stop } from 'react-native-svg';
-import { colors } from '@/theme';
+import { useColors } from '@/theme';
 import { haptic } from '@/lib/haptics';
 
 const HEIGHT = 180;
@@ -39,6 +39,7 @@ function smoothLine(points: Point[]): string {
 }
 
 export function SavingsChart({ values, labels, selected, onSelect, accessibilityLabelFor }: Props) {
+  const colors = useColors();
   const [width, setWidth] = useState(320);
 
   const { points, step, line, area } = useMemo(() => {

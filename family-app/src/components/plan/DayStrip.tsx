@@ -1,5 +1,5 @@
 import { Pressable, StyleSheet, View } from 'react-native';
-import { colors, radii, spacing } from '@/theme';
+import { radii, spacing, type Palette, useThemedStyles, useColors } from '@/theme';
 import { formatClock } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
 import { useTranslation, type TranslationKey } from '@/i18n';
@@ -24,6 +24,8 @@ interface Props {
 
 /** A quiet 24-hour strip: blue normally, peach for the peak, one ink pre-cool mark. */
 export function DayStrip({ plan, onPrecoolPress, onPeakPress }: Props) {
+  const colors = useColors();
+  const styles = useThemedStyles(makeStyles);
   const { t } = useTranslation();
   const start = (plan.peakStart / MINUTES_IN_DAY) * 100;
   const peak = ((plan.peakEnd - plan.peakStart) / MINUTES_IN_DAY) * 100;
@@ -79,7 +81,7 @@ export function DayStrip({ plan, onPrecoolPress, onPeakPress }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   wrap: { paddingTop: spacing.lg },
   strip: {
     position: 'absolute',
