@@ -15,7 +15,7 @@ import { spacing } from '@/theme';
 export default function SetupNameScreen() {
   const { t } = useTranslation();
   const { deviceId, bleDeviceId } = useSetup();
-  const { renameDevice, completeSetup } = useApp();
+  const { renameDevice, selectDevice, completeSetup } = useApp();
   const [room, setRoom] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -28,6 +28,7 @@ export default function SetupNameScreen() {
     setBusy(true);
     setError(null);
     renameDevice(deviceId ?? 'DEMO-PUCK', room);
+    selectDevice(deviceId ?? 'DEMO-PUCK');
     completeSetup();
     // setup is over: let go of Bluetooth so the puck can switch it off and go online over Wi-Fi
     void disconnectPuck(bleDeviceId);

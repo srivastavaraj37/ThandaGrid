@@ -18,6 +18,7 @@ import {
   setupFailureCode,
   type WifiNetwork,
 } from '@/services/puckSetup';
+import { useApp } from '@/state/AppProvider';
 import { useSetup } from '@/state/SetupProvider';
 import { radii, spacing, type Palette, useThemedStyles, useColors } from '@/theme';
 
@@ -41,6 +42,7 @@ export default function SetupWifiScreen() {
   const styles = useThemedStyles(makeStyles);
   const { t } = useTranslation();
   const { deviceId, bleDeviceId, wifiSsid, wifiPassword, setWifi } = useSetup();
+  const { device, renameDevice, selectDevice } = useApp();
   const puckId = bleDeviceId ?? deviceId ?? '';
   const { mode } = useLocalSearchParams<{ mode?: string }>();
 
@@ -109,7 +111,12 @@ export default function SetupWifiScreen() {
       setWifi(ssid, secret);
       haptic.confirm();
       if (mode === 'wifi') {
-        // only the Wi-Fi was changed: let go of Bluetooth so the puck goes online, and go home
+        // only the Wi-Fi was changed: make the puck we just talked to the one Home shows (its id comes from its
+        // Bluetooth name, e.g. TGPUCK-01), let go of Bluetooth so the puck goes online, and go home
+        if (deviceId) {
+          renameDevice(deviceId, device.room);
+          selectDevice(deviceId);
+        }
         void disconnectPuck(bleDeviceId);
         router.replace('/');
       } else {
