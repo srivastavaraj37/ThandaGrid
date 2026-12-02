@@ -70,6 +70,12 @@
     "experiments": {
       "typedRoutes": true,
       "baseUrl": "/family"
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "86f70a69-86ba-45b6-ad4f-d5a5bbbfd2f1"
+      }
+    },
+    "owner": "rajsrivastava3.0"
   }
 }

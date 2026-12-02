@@ -3,6 +3,9 @@
 /** Template placeholders from .env.example ("your-cluster", "your-project") count as not set. */
 export const real = (v: string | undefined) => (v && !/your-/i.test(v) ? v : "");
 
+/** True only in the DISCOM Android app build (scripts/build-app.mjs): it opens on the dashboard. */
+export const isDiscomApp = process.env.NEXT_PUBLIC_DISCOM_APP === "1";
+
 export const config = {
   /** The one real ThandaPuck. */
   deviceId: process.env.NEXT_PUBLIC_DEVICE_ID || "tgpuck-01",

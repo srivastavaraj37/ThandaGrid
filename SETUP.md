@@ -91,14 +91,18 @@ npm run dev            # http://localhost:3000, try /home -> Saathi, /discom, /d
    app's `EXPO_PUBLIC_USE_MOCK=false`, `EXPO_PUBLIC_MQTT_URL`, `EXPO_PUBLIC_MQTT_USERNAME`, `EXPO_PUBLIC_MQTT_PASSWORD`
    (leave `EXPO_PUBLIC_API_BASE` out). `web/vercel.json` rebuilds the family app at /home with these at deploy time,
    so its password is never committed. Keep "Include files outside the root directory" on (Settings -> Build).
-4. Deploy. Then open `https://<your-site>.vercel.app/api/health?db=1`: every service should say
+   Add the `NEXT_PUBLIC_*` and `EXPO_PUBLIC_*` variables as normal (not Sensitive) variables: they are built into
+   the pages anyway, and Vercel does not let you edit a Sensitive `NEXT_PUBLIC_*` variable. Set
+   `NEXT_PUBLIC_DEVICE_ID=tgpuck-01` and `NEXT_PUBLIC_REPO_URL=https://github.com/srivastavaraj37/ThandaGrid`.
+   Server-only keys (`SUPABASE_SERVICE_ROLE_KEY`, `TELEMETRY_SECRET`, `GEMINI_API_KEY`, ...) stay Sensitive.
+4. Deploy. Then open `https://thanda-grid.vercel.app/api/health?db=1`: every service should say
    `"configured": true` and every table `true`.
-5. Copy the site URL; you need it below.
+5. Our site is https://thanda-grid.vercel.app; you need the URL below.
 
 ## 6. The ThandaPuck
 
 1. `secrets.h`: `WIFI_SSID`, `WIFI_PASSWORD`, the EMQX values from step 1,
-   `API_TELEMETRY_URL=https://<your-site>.vercel.app/api/telemetry`.
+   `API_TELEMETRY_URL=https://thanda-grid.vercel.app/api/telemetry`.
    The Wi-Fi must be **2.4 GHz** (the ESP32 has no 5 GHz) and must allow **outbound TLS on port 8883**. Many
    school and office networks block it; a phone hotspot set to 2.4 GHz ("Maximise compatibility" on iPhone,
    "2.4 GHz band" on Android) works. Signs of a blocked port: Wi-Fi connects but the serial monitor keeps showing
@@ -113,7 +117,7 @@ The family app can also set up Wi-Fi over Bluetooth (QR -> Bluetooth -> Wi-Fi) o
 
 ## 7. The family app (family-app)
 
-1. `family-app/.env.local`: `EXPO_PUBLIC_USE_MOCK=false` and `EXPO_PUBLIC_API_BASE=https://<your-site>.vercel.app`.
+1. `family-app/.env.local`: `EXPO_PUBLIC_USE_MOCK=false` and `EXPO_PUBLIC_API_BASE=https://thanda-grid.vercel.app`.
 2. Website copy: Vercel rebuilds it live on every deploy. `node scripts/build-family.mjs` (no flag) makes the safe
    Demo-puck copy that is committed; never commit a `--live` build.
 3. Push notifications (DISCOM requests on the phone). Android package: **`in.thandagrid.family`**
@@ -142,7 +146,7 @@ The family app can also set up Wi-Fi over Bluetooth (QR -> Bluetooth -> Wi-Fi) o
    npx eas-cli@latest env:set --environment preview --name EXPO_PUBLIC_MQTT_URL --value wss://<deployment>.emqxsl.com:8084/mqtt --visibility plaintext
    npx eas-cli@latest env:set --environment preview --name EXPO_PUBLIC_MQTT_USERNAME --value thandagrid-family --visibility plaintext
    npx eas-cli@latest env:set --environment preview --name EXPO_PUBLIC_MQTT_PASSWORD --visibility sensitive   # it asks for the value
-   npx eas-cli@latest env:set --environment preview --name EXPO_PUBLIC_API_BASE --value https://<your-site>.vercel.app --visibility plaintext
+   npx eas-cli@latest env:set --environment preview --name EXPO_PUBLIC_API_BASE --value https://thanda-grid.vercel.app --visibility plaintext
    npx eas-cli@latest build -p android --profile preview
    ```
    EAS does not upload `.env.local` or git-ignored files, which is why the values go in with `env:set`.
@@ -156,7 +160,7 @@ The family app can also set up Wi-Fi over Bluetooth (QR -> Bluetooth -> Wi-Fi) o
 2. Download `google-services.json` -> `web/android/app/`.
 3. Project settings -> Service accounts -> Generate new private key -> paste the JSON (or its base64) as
    `FIREBASE_SERVICE_ACCOUNT` in Vercel.
-4. `web/.env.local`: `NEXT_PUBLIC_PUSH_ENABLED=1` and `NEXT_PUBLIC_API_BASE=https://<your-site>.vercel.app`,
+4. `web/.env.local`: `NEXT_PUBLIC_PUSH_ENABLED=1` and `NEXT_PUBLIC_API_BASE=https://thanda-grid.vercel.app`,
    then `cd web && npm run build:app && cd android && gradlew assembleDebug`.
 
 ## End-to-end test

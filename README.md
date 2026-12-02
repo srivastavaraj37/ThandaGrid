@@ -16,7 +16,7 @@ Team: **Saianshi Mohapatra** (team leader), **Esha Agrawal**, **Raj Srivastava**
 
 ![Architecture](docs/architecture.png)
 
-- Live demo: deployed on Vercel from `web/` (link added after deployment)
+- Live demo: https://thanda-grid.vercel.app (DISCOM dashboard `/discom`, family app `/home`, device `/device`)
 - Demo video: linked on the website overview once published (`NEXT_PUBLIC_DEMO_VIDEO_URL`)
 - Architecture diagram: [PNG](docs/architecture.png) · [PDF](docs/architecture.pdf)
 
@@ -66,13 +66,13 @@ docs/         architecture diagram (SVG, PNG, PDF), screenshots
 
 **Family app (family-app)**
 1. `cd family-app && npm ci`, then copy `.env.example` to `.env.local` (`EXPO_PUBLIC_USE_MOCK=false`,
-   the EMQX `wss://...:8084/mqtt` URL and the `thandagrid-family` credential, `EXPO_PUBLIC_API_BASE` = the deployed site)
+   the EMQX `wss://...:8084/mqtt` URL and the `thandagrid-family` credential, `EXPO_PUBLIC_API_BASE=https://thanda-grid.vercel.app`)
 2. `npm start` (Expo Go / dev client), `npm run typecheck`, `npx expo lint`
 3. Android APK in the cloud: `npx eas-cli@latest build -p android --profile preview` (needs a free Expo account).
    For the website: `cd web && node scripts/build-family.mjs` rebuilds `web/public/family`.
 
 **DISCOM Android app**
-1. Set `NEXT_PUBLIC_API_BASE` in `web/.env.local` to the deployed site URL
+1. Set `NEXT_PUBLIC_API_BASE=https://thanda-grid.vercel.app` (in `web/.env.local` or the shell)
 2. `cd web && npm run build:app` (static export copied into `web/android`; the family app is left out)
 3. `cd android && gradlew assembleDebug` (needs Android Studio's JDK), then install
    `app/build/outputs/apk/debug/app-debug.apk` ("ThandaGrid DISCOM"). For push, add Firebase's

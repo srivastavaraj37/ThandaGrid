@@ -9,22 +9,26 @@ const run = (cmd, args, env = {}) => spawnSync(cmd, args, { stdio: "inherit", sh
 if (!process.env.NEXT_PUBLIC_API_BASE) console.warn("NEXT_PUBLIC_API_BASE is not set: Saathi, the AI brief and push will not reach a server.");
 const API = "app/api";
 const ASIDE = ".api-aside";
-if (existsSync(ASIDE)) {
+if (existsSync(ASIDE) || existsSync(".home-aside")) {
   console.error(`${ASIDE} exists from an earlier interrupted build: move it back to ${API} first.`);
   process.exit(1);
 }
 // The Android build of the site is the DISCOM app; the family app has its own native build, so leave it out.
 const FAMILY = "public/family";
 const FAMILY_ASIDE = ".family-aside";
+const HOME = "app/home";
+const HOME_ASIDE = ".home-aside";
 let status;
 renameSync(API, ASIDE);
 const hadFamily = existsSync(FAMILY);
 if (hadFamily) renameSync(FAMILY, FAMILY_ASIDE);
+renameSync(HOME, HOME_ASIDE);
 try {
   status = run("npx", ["next", "build"], { BUILD_TARGET: "capacitor" });
 } finally {
   renameSync(ASIDE, API);
   if (hadFamily) renameSync(FAMILY_ASIDE, FAMILY);
+  renameSync(HOME_ASIDE, HOME);
 }
 if (status !== 0 || !existsSync("out/index.html")) {
   console.error("static export failed");

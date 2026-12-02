@@ -41,3 +41,6 @@ GoogleService-Info.plist
 *service-account*.json
 *firebase-adminsdk*.json
 credentials.json
+
+# local editor and assistant settings
+.claude/

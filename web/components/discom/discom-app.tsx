@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppRuntime } from "@/components/app-runtime";
 import { SimBadge } from "@/components/ui/badges";
-import { apiUrl, config } from "@/lib/config";
+import { apiUrl, config, isDiscomApp } from "@/lib/config";
 import { useDevice } from "@/lib/use-device";
 import { BriefCard } from "./brief-card";
 import { ForecastCard } from "./forecast-card";
@@ -153,6 +153,11 @@ export function DiscomApp() {
           </Link>
           <div className="flex items-center gap-2">
             <SimBadge label="SIMULATED FLEET" className="hidden sm:inline-flex" />
+            {isDiscomApp && (
+              <Link href="/about-data" aria-label="About ThandaGrid and its data" className="flex h-11 w-11 items-center justify-center rounded-full text-ink hover:bg-surface">
+                <Info size={22} aria-hidden />
+              </Link>
+            )}
             <ThemeToggle />
           </div>
         </div>

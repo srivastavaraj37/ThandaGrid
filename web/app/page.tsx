@@ -2,7 +2,8 @@ import { ArrowRight, Cloud, Code2, Cpu, Database, FlaskConical, LayoutDashboard,
 import Link from "next/link";
 import { SimBadge } from "@/components/ui/badges";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { config } from "@/lib/config";
+import { config, isDiscomApp } from "@/lib/config";
+import { DiscomApp } from "@/components/discom/discom-app";
 
 const PARTS = [
   {
@@ -31,6 +32,7 @@ const LINKS = [
 ];
 
 export default function Overview() {
+  if (isDiscomApp) return <DiscomApp />;
   return (
     <div className="min-h-dvh bg-canvas">
       <header className="mx-auto flex max-w-5xl items-center justify-between px-5 pt-5">

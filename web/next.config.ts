@@ -9,6 +9,8 @@ const nextConfig: NextConfig = {
     ? {
         output: "export",
         trailingSlash: true,
+        // the Android app opens straight into the DISCOM dashboard (no website overview, no family app inside)
+        env: { NEXT_PUBLIC_DISCOM_APP: "1" },
         images: { unoptimized: true },
       }
     : {}),

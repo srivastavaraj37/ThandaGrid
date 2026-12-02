@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { CartesianGrid, Label, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { LiveBadge, OfflineBadge } from "@/components/ui/badges";
 import { ThemeToggle, useCssColors } from "@/components/theme-toggle";
-import { config, supabaseConfigured } from "@/lib/config";
+import { config, supabaseConfigured, isDiscomApp } from "@/lib/config";
 import type { DeviceEvent, DeviceMode } from "@/lib/contract";
 import { cn } from "@/lib/format";
 import { type EventRow, fetchEvents, fetchTelemetry, type TelemetryRow } from "@/lib/supabase";
@@ -101,7 +101,7 @@ export function DeviceApp() {
       <header className="sticky top-0 z-10 border-b border-line bg-canvas/90 backdrop-blur">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3">
           <div className="flex items-center gap-2">
-            <Link href="/home" aria-label="Back to the family app" className="flex h-11 w-11 items-center justify-center rounded-full hover:bg-surface">
+            <Link href={isDiscomApp ? "/" : "/home"} aria-label={isDiscomApp ? "Back to the dashboard" : "Back to the family app"} className="flex h-11 w-11 items-center justify-center rounded-full hover:bg-surface">
               <ArrowLeft size={22} aria-hidden />
             </Link>
             <div className="flex flex-col">
