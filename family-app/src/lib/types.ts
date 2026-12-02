@@ -28,6 +28,8 @@ export interface Telemetry {
   pendingSet?: number;
   /** True only for readings that really came from the puck (never for sample or demo values). */
   live?: boolean;
+  /** when this phone received the reading (its own clock, so a wrong puck clock cannot fake freshness) */
+  receivedAt?: number;
 }
 
 /** What the app sends to `thanda/{deviceId}/cmd`. */

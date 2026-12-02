@@ -56,7 +56,7 @@ Or with PlatformIO: `pio run -e devkit -t upload`.
 
 Topics and payloads are the shared contract in `web/lib/contract.ts`:
 
-- `thandagrid/v1/tgpuck-01/telemetry` every 60 s (5 s in demo mode), plus one HTTP POST a minute to `/api/telemetry`
+- `thandagrid/v1/tgpuck-01/telemetry` every 5 s, plus one HTTP POST a minute to `/api/telemetry`
   with the `x-tg-secret` header (stored in Supabase).
 - `thandagrid/v1/tgpuck-01/event`: BOOT, IR_SENT, USER_OVERRIDE, COMFORT_GUARD, EVENT_START, EVENT_END, FEEL_HOT, EVENT_REPLY.
 - `thandagrid/v1/tgpuck-01/status`: retained `online`, last will `offline`.

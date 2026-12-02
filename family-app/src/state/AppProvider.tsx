@@ -26,7 +26,6 @@ import {
   MOCK_TELEMETRY_BY_DEVICE,
 } from '@/data/mock';
 import { createPuckTransport, type PuckTransport } from '@/services/puckTransport';
-import { setMockBleMode } from '@/services/puckSetup';
 import { STORAGE_KEYS, readJson, writeJson } from '@/services/storage';
 import {
   deleteDevice,
@@ -99,6 +98,10 @@ interface AppContextValue {
   updatePlan: (patch: Partial<DayPlan>) => void;
 }
 
+const SAMPLE_IDS = new Set([...MOCK_DEVICES.map((d) => d.id), 'DEMO-PUCK']);
+/** live mode before any puck was set up */
+const NO_DEVICE: Device = { id: 'none', name: 'ThandaPuck', room: 'Home', online: false, firmwareVersion: '-' };
+
 const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: ReactNode }) {
@@ -106,7 +109,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // live sessions come from phone sign-in (native Firebase); demo and web use a local session
   const [authReady, setAuthReady] = useState(config.useMock || !nativePhoneAuth);
   const [phoneUid, setPhoneUid] = useState<string | null>(null);
-  const [devices, setDevices] = useState<Device[]>(MOCK_DEVICES);
+  const [allDevices, setDevices] = useState<Device[]>(MOCK_DEVICES);
   const [activeDeviceId, setActiveDeviceId] = useState<string>(MOCK_DEVICES[0].id);
   const [telemetryByDevice, setTelemetryByDevice] =
     useState<Record<string, Telemetry>>(MOCK_TELEMETRY_BY_DEVICE);
@@ -134,13 +137,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     connectionRef.current = connection;
   }, [connection]);
 
-  useEffect(() => {
-    setMockBleMode(settings.mockMode);
-  }, [settings.mockMode]);
-
+  // Live mode lists only pucks that were really set up, never the sample rooms of the demo.
+  const devices = useMemo(
+    () => (settings.mockMode ? allDevices : allDevices.filter((d) => !SAMPLE_IDS.has(d.id))),
+    [allDevices, settings.mockMode],
+  );
   const device = useMemo(
-    () => devices.find((d) => d.id === activeDeviceId) ?? devices[0] ?? MOCK_DEVICE,
-    [devices, activeDeviceId],
+    () => devices.find((d) => d.id === activeDeviceId) ?? devices[0] ?? (settings.mockMode ? MOCK_DEVICE : NO_DEVICE),
+    [devices, activeDeviceId, settings.mockMode],
   );
 
   const telemetry = telemetryByDevice[device.id] ?? INITIAL_TELEMETRY;

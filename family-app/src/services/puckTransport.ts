@@ -164,12 +164,15 @@ export class MqttPuckTransport implements PuckTransport {
   private handlers: TransportHandlers | null = null;
   private brokerUp = false;
   private puckOnline: boolean | null = null;
+  private statusTimer: ReturnType<typeof setTimeout> | null = null;
   private overrideUntil: number | null = null;
 
   private emitConnection(error?: string | null) {
     if (!this.handlers) return;
     if (!this.brokerUp) this.handlers.onConnection('offline', error);
-    else if (this.puckOnline === false) this.handlers.onConnection('offline', 'puck offline');
+    else if (this.puckOnline === false) this.handlers.onConnection('offline', null);
+    // the broker alone says nothing about the puck: wait for its status or a reading
+    else if (this.puckOnline === null) this.handlers.onConnection('connecting', null);
     else this.handlers.onConnection('online', null);
   }
 
@@ -218,6 +221,12 @@ export class MqttPuckTransport implements PuckTransport {
         this.brokerUp = true;
         this.emitConnection(null);
         client.subscribe(subs, { qos: 1 });
+        if (this.statusTimer) clearTimeout(this.statusTimer);
+        this.statusTimer = setTimeout(() => {
+          if (this.puckOnline !== null) return;
+          this.puckOnline = false;
+          this.emitConnection();
+        }, 12_000);
       });
       client.on('reconnect', () => handlers.onConnection('connecting'));
       client.on('offline', () => {
@@ -245,7 +254,7 @@ export class MqttPuckTransport implements PuckTransport {
             if (data.mode !== 'USER_HOLD') this.overrideUntil = null;
             this.puckOnline = true;
             this.emitConnection();
-            handlers.onTelemetry(fromPuckTelemetry(data, this.overrideUntil));
+            handlers.onTelemetry({ ...fromPuckTelemetry(data, this.overrideUntil), receivedAt: Date.now() });
           } else if (topic === topics.dr(FEEDER_ID)) {
             handlers.onGridRequest?.(text ? (JSON.parse(text) as DrMessage) : null);
           }
@@ -266,6 +275,7 @@ export class MqttPuckTransport implements PuckTransport {
   }
 
   stop() {
+    if (this.statusTimer) clearTimeout(this.statusTimer);
     this.client?.end(true);
     this.client = null;
     this.handlers = null;

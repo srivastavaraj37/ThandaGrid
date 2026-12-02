@@ -6,6 +6,7 @@ import { SetupScreen } from '@/components/setup/SetupScreen';
 import { Button } from '@/components/ui/Button';
 import { T } from '@/components/ui/T';
 import { useTranslation } from '@/i18n';
+import { config } from '@/lib/config';
 import { haptic } from '@/lib/haptics';
 import { DEMO_PUCK_CODE, parsePuckCode } from '@/services/puckSetup';
 import { useApp } from '@/state/AppProvider';
@@ -14,7 +15,7 @@ import { spacing } from '@/theme';
 
 export default function SetupScanScreen() {
   const { t } = useTranslation();
-  const { signOut } = useApp();
+  const { signOut, flags } = useApp();
   const { setDevice, markDemo } = useSetup();
   const [error, setError] = useState<string | null>(null);
 
@@ -40,6 +41,10 @@ export default function SetupScanScreen() {
       title={t('setup.scanTitle')}
       body={t('setup.scanBody')}
       onBack={() => {
+        if (flags.setupDone) {
+          router.back(); // opened from Settings or Home
+          return;
+        }
         signOut();
         router.replace('/sign-in');
       }}
@@ -51,7 +56,7 @@ export default function SetupScanScreen() {
             </T>
           ) : null}
           <Button
-            label={t('setup.useDemoCode')}
+            label={t(config.useMock ? 'setup.useDemoCode' : 'setup.noQr')}
             variant="quiet"
             fullWidth
             onPress={() => {

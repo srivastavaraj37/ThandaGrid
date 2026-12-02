@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { topics as appTopics, fromPuckTelemetry } from "../../family-app/src/lib/thandaContract";
-import { asDemoReading, homeReadingState, usesLocalSession } from "../../family-app/src/lib/liveState";
+import { asDemoReading, LIVE_READING_MAX_AGE_MS, puckView, usesLocalSession } from "../../family-app/src/lib/liveState";
 import { authErrorKey } from "../../family-app/src/lib/authErrors";
 import { topics } from "./contract";
 import { unknownNumbers } from "./server/gemini";
@@ -67,17 +67,21 @@ describe("family app live mode: no sample readings, sign-in kept", () => {
   it("readings parsed from the real puck are marked live", () => {
     expect(fromPuckTelemetry(puck as never, null).live).toBe(true);
   });
-  it("live mode: sample values (not from the puck) are never shown; demo puck offered", () => {
-    expect(homeReadingState(false, sample, "online")).toEqual({ noLiveReading: true, offerDemo: true });
+  const now = 1_780_000_000_000;
+  const real = { ...sample, live: true, receivedAt: now - 4_000 };
+  it("live mode shows a temperature only for a recent reading from a connected puck", () => {
+    expect(puckView(false, real, "online", now)).toBe("live");
+    expect(puckView(false, sample, "online", now)).toBe("waiting"); // sample values are never shown as live
+    expect(puckView(false, { ...real, receivedAt: undefined }, "online", now)).toBe("waiting");
   });
-  it("live mode, puck offline: last real reading shown, demo puck offered", () => {
-    expect(homeReadingState(false, { ...sample, live: true }, "offline")).toEqual({ noLiveReading: false, offerDemo: true });
+  it("an old reading or a lost connection hides the number", () => {
+    expect(puckView(false, { ...real, receivedAt: now - LIVE_READING_MAX_AGE_MS - 1 }, "online", now)).toBe("waiting");
+    expect(puckView(false, real, "offline", now)).toBe("offline");
+    expect(puckView(false, real, "connecting", now)).toBe("connecting");
   });
-  it("live mode, puck online with a real reading: no demo offer", () => {
-    expect(homeReadingState(false, { ...sample, live: true }, "online")).toEqual({ noLiveReading: false, offerDemo: false });
-  });
-  it("demo puck: shows its own readings, no demo offer", () => {
-    expect(homeReadingState(true, sample, "online")).toEqual({ noLiveReading: false, offerDemo: false });
+  it("the demo puck is always reported as demo, whatever the connection", () => {
+    expect(puckView(true, real, "online", now)).toBe("demo");
+    expect(puckView(true, sample, "offline", now)).toBe("demo");
   });
   it("demo puck readings are never live, even when started from a cached real reading", () => {
     expect(asDemoReading({ ...sample, live: true }).live).toBe(false);

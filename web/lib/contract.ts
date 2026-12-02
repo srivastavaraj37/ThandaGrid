@@ -10,7 +10,7 @@ export const topics = {
 
 export type DeviceMode = "OFF" | "NORMAL" | "PRE_COOL" | "PEAK" | "EVENT" | "COMFORT_GUARD" | "USER_HOLD";
 
-/** device -> cloud every 60 s (5 s in DEMO_MODE). `demo` and `minute` are sent only by firmware 0.3.0+. */
+/** device -> cloud every 5 s (firmware 0.3.1+; every 60 s before). `demo` and `minute` are sent only by firmware 0.3.0+. */
 export interface Telemetry {
   ts: number; // unix seconds
   roomC: number;

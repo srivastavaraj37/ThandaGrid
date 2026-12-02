@@ -50,14 +50,9 @@ type BleManager = import('react-native-ble-plx').BleManager;
 type Subscription = import('react-native-ble-plx').Subscription;
 
 let managerPromise: Promise<BleManager> | null = null;
-let mockBleOverride: boolean | null = null;
-
-export function setMockBleMode(enabled: boolean) {
-  mockBleOverride = enabled;
-}
-
+/** Simulated setup only in the demo build and in a browser. On a phone, setup always talks to a real puck. */
 function usesMockBle(): boolean {
-  return (mockBleOverride ?? config.useMock) || Platform.OS === 'web';
+  return config.useMock || Platform.OS === 'web';
 }
 
 async function getManager(): Promise<BleManager> {

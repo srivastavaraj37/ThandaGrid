@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Lock } from 'lucide-react-native';
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { wifiErrorKey } from '@/components/setup/errorKeys';
 import { SetupScreen } from '@/components/setup/SetupScreen';
 import { Button } from '@/components/ui/Button';
@@ -9,6 +9,7 @@ import { PressableScale } from '@/components/ui/PressableScale';
 import { T } from '@/components/ui/T';
 import { TextField } from '@/components/ui/TextField';
 import { useTranslation, type TranslationKey } from '@/i18n';
+import { config } from '@/lib/config';
 import { haptic } from '@/lib/haptics';
 import {
   disconnectPuck,
@@ -42,7 +43,7 @@ export default function SetupWifiScreen() {
   const styles = useThemedStyles(makeStyles);
   const { t } = useTranslation();
   const { deviceId, bleDeviceId, wifiSsid, wifiPassword, setWifi } = useSetup();
-  const { device, renameDevice, selectDevice } = useApp();
+  const { device, renameDevice, selectDevice, updateSettings } = useApp();
   const puckId = bleDeviceId ?? deviceId ?? '';
   const { mode } = useLocalSearchParams<{ mode?: string }>();
 
@@ -113,6 +114,7 @@ export default function SetupWifiScreen() {
       if (mode === 'wifi') {
         // only the Wi-Fi was changed: make the puck we just talked to the one Home shows (its id comes from its
         // Bluetooth name, e.g. TGPUCK-01), let go of Bluetooth so the puck goes online, and go home
+        if (!config.useMock && Platform.OS !== 'web') updateSettings({ mockMode: false }); // a real puck was set up: leave the demo
         if (deviceId) {
           renameDevice(deviceId, device.room);
           selectDevice(deviceId);

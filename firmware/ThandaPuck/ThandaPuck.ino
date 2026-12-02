@@ -376,7 +376,7 @@ void handleBleActions() {
 #endif
 
 // ---------- sensor ----------
-bool readSensor(float& c, int& rh) {
+bool readSensor(float& c, int& rh, int attempts = 3) {
 #if defined(SENSOR_SHT31)
   float t = sht.readTemperature(), h = sht.readHumidity();
   if (isnan(t) || isnan(h)) return false;
@@ -384,7 +384,7 @@ bool readSensor(float& c, int& rh) {
   return true;
 #else
   // a DHT11 read fails now and then, so try up to 3 times before calling it a failure
-  for (int attempt = 0; attempt < 3; attempt++) {
+  for (int attempt = 0; attempt < attempts; attempt++) {
     if (attempt) delay(dht.getMinimumSamplingPeriod());
     TempAndHumidity th = dht.getTempAndHumidity();
     if (dht.getStatus() == DHTesp::ERROR_NONE && !isnan(th.temperature) && !isnan(th.humidity)) {
@@ -392,9 +392,18 @@ bool readSensor(float& c, int& rh) {
       return true;
     }
   }
-  Serial.printf("[sensor] DHT11 on GPIO %d: %s\n", PIN_DHT, dht.getStatusString());
+  if (attempts > 1) Serial.printf("[sensor] DHT11 on GPIO %d: %s\n", PIN_DHT, dht.getStatusString());
   return false;
 #endif
+}
+
+// A quick read (one try, no waiting) between the minute steps, so the apps follow the room within seconds.
+void sampleSensor() {
+  static uint32_t lastTry = 0;
+  if (millis() - lastTry < SAMPLE_MS) return;
+  lastTry = millis();
+  float c; int rh;
+  if (readSensor(c, rh, 1)) { lastC = c; lastRH = rh; lastReadMs = millis(); }
 }
 
 // ---------- infrared ----------
@@ -523,8 +532,9 @@ void ensureMqtt() {
 
 // ---------- telemetry ----------
 void sendTelemetry() {
-  if (isnan(lastC) || millis() - lastReadMs > 120000UL) {
-    Serial.println("[telemetry] skipped: no fresh sensor reading");
+  if (isnan(lastC) || millis() - lastReadMs > 15000UL) {   // an old value is never sent again as a new reading
+    static uint32_t lastNote = 0;
+    if (lastNote == 0 || millis() - lastNote > 60000UL) { lastNote = millis(); Serial.println("[telemetry] skipped: no fresh sensor reading"); }
     return;
   }
   JsonDocument d;
@@ -626,8 +636,8 @@ void stepMinute() {
 #if PIN_FAN_OUT >= 0
   analogWrite(PIN_FAN_OUT, out.fanSpeed == 0 ? 0 : (out.fanSpeed == 1 ? 80 : 255));
 #endif
-  Serial.printf("%02d:%02d %-12s room=%dC rh=%d%% ac=%s set=%dC fan=%d%s\n", minute / 60, minute % 60, tg::modeName(out.mode),
-                (int)lroundf(lastC), lastRH, out.acOn ? "on" : "off", out.setC, out.fanSpeed, out.sendIr ? " <IR>" : "");
+  Serial.printf("%02d:%02d %-12s room=%.1fC rh=%d%% ac=%s set=%dC fan=%d%s\n", minute / 60, minute % 60, tg::modeName(out.mode),
+                lastC, lastRH, out.acOn ? "on" : "off", out.setC, out.fanSpeed, out.sendIr ? " <IR>" : "");
 #ifdef USE_OLED
   draw();
 #endif
@@ -701,6 +711,7 @@ void loop() {
   const uint32_t stepMs = 60000UL;
   const uint32_t telemetryMs = TELEMETRY_MS;
 #endif
+  sampleSensor();
   if (firstStep || millis() - lastStepMs >= stepMs) {
     lastStepMs = millis();
 #ifdef DEMO_MODE

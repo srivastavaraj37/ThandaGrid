@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
-import { Link } from 'expo-router';
+import { Link, router } from 'expo-router';
+import { Wifi, WifiOff } from 'lucide-react-native';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, {
   interpolateColor,
@@ -13,7 +14,7 @@ import { useTabBarSpace } from '@/lib/useTabBarSpace';
 import { radii, spacing, type Palette, useThemedStyles, useColors } from '@/theme';
 import { useApp } from '@/state/AppProvider';
 import { config } from '@/lib/config';
-import { homeReadingState } from '@/lib/liveState';
+import { puckView } from '@/lib/liveState';
 import { useTranslation } from '@/i18n';
 import { useNow } from '@/lib/useNow';
 import {
@@ -25,6 +26,7 @@ import {
   warmth,
 } from '@/lib/format';
 import { T } from '@/components/ui/T';
+import { Button } from '@/components/ui/Button';
 import { TemperatureHero } from '@/components/home/TemperatureHero';
 import { PowerToggle } from '@/components/home/PowerToggle';
 import { TemperatureStepper } from '@/components/home/TemperatureStepper';
@@ -42,6 +44,7 @@ export default function HomeScreen() {
     connection,
     connectionError,
     settings,
+    flags,
     pendingGridEvent,
     activeGridHelp,
     setPower,
@@ -51,9 +54,11 @@ export default function HomeScreen() {
     updateSettings,
   } = useApp();
   const { t, language } = useTranslation();
-  const now = useNow();
+  const now = useNow(5_000);
   const reduced = useReducedMotion();
-  const targetBlend = warmth(telemetry.temp);
+  const view = puckView(settings.mockMode, telemetry, connection, now);
+  const showReading = view === 'live' || view === 'demo';
+  const targetBlend = showReading ? warmth(telemetry.temp) : 0;
   const blend = useSharedValue(targetBlend);
 
   // The signature: one gentle blend between cool blue and warm peach.
@@ -71,11 +76,10 @@ export default function HomeScreen() {
   }));
 
   const boosting = telemetry.overrideUntil !== null && telemetry.overrideUntil > now;
-  const stale = connection !== 'online' || now - telemetry.ts > 90_000;
   const displaySetTemp = toDisplayTemp(telemetry.setTemp, settings.unit);
-  // Live mode: only readings that really came from the puck are shown, never sample values.
-  const { noLiveReading, offerDemo } = homeReadingState(settings.mockMode, telemetry, connection);
-  const readingAt = formatClock(new Date(telemetry.ts).getHours() * 60 + new Date(telemetry.ts).getMinutes());
+  const seen = telemetry.live && telemetry.receivedAt ? new Date(telemetry.receivedAt) : null;
+  const openSetup = () => router.push(flags.setupDone && device.id !== 'none' ? '/setup/bluetooth?mode=wifi' : '/setup');
+  const leaveDemo = () => updateSettings({ mockMode: false });
   const minDisplay = toDisplayTemp(18, settings.unit);
   const maxDisplay = toDisplayTemp(30, settings.unit);
 
@@ -95,15 +99,15 @@ export default function HomeScreen() {
             <View
               style={[
                 styles.dot,
-                { backgroundColor: settings.mockMode ? colors.ink40 : connection === 'online' ? colors.blue : colors.peachDeep },
+                { backgroundColor: settings.mockMode ? colors.ink40 : view === 'live' ? colors.blue : colors.peachDeep },
               ]}
             />
             <T variant="caption" tone="muted">
               {settings.mockMode
                 ? t('home.demoBadge')
-                : connection === 'online'
+                : view === 'live'
                   ? `${t('home.liveBadge')} · ${t('home.puckOnline')}`
-                  : t('home.puckOffline')}
+                  : t(view === 'connecting' ? 'home.connectingBadge' : view === 'waiting' ? 'home.waitingBadge' : 'home.puckOffline')}
             </T>
           </View>
         </View>
@@ -113,24 +117,46 @@ export default function HomeScreen() {
           style={styles.heroScroll}
           contentContainerStyle={styles.hero}
           showsVerticalScrollIndicator={false}>
-          {noLiveReading ? (
-            <View style={styles.noReading} accessibilityRole="text">
-              <T variant="title" style={styles.centerText}>
-                {t('home.noReading')}
+          {view === 'demo' && !config.useMock ? (
+            <View style={styles.demoBanner} accessibilityRole="alert">
+              <T variant="button" style={styles.demoBannerText}>
+                {t('home.demoBanner')}
               </T>
-              <T variant="body" tone="muted" style={styles.centerText}>
-                {t('home.noReadingHint')}
+              <T variant="caption" style={styles.demoBannerText}>
+                {t('home.demoBannerBody')}
               </T>
             </View>
-          ) : (
+          ) : null}
+          {showReading ? (
             <TemperatureHero
               tempC={telemetry.temp}
               displayTemp={toDisplayTemp(telemetry.temp, settings.unit)}
               unit={settings.unit}
               humidity={telemetry.humidity}
               status={statusLine(telemetry, now, language, settings.unit)}
-              updatedLabel={stale ? `${formatAgo(telemetry.ts, now, language)} · ${readingAt}` : undefined}
+              updatedLabel={view === 'live' && telemetry.receivedAt ? formatAgo(telemetry.receivedAt, now, language) : undefined}
             />
+          ) : (
+            <View style={styles.noReading} accessibilityLiveRegion="polite">
+              <View style={styles.stateIcon}>
+                {view === 'offline' ? (
+                  <WifiOff size={30} strokeWidth={1.5} color={colors.ink} />
+                ) : (
+                  <Wifi size={30} strokeWidth={1.5} color={colors.ink} />
+                )}
+              </View>
+              <T variant="title" style={styles.centerText}>
+                {t(view === 'offline' ? 'home.offlineTitle' : view === 'connecting' ? 'home.connectingTitle' : 'home.noReading')}
+              </T>
+              <T variant="body" tone="muted" style={styles.centerText}>
+                {t(view === 'offline' ? 'home.offlineNote' : view === 'connecting' ? 'home.connectingBody' : 'home.waitingBody')}
+              </T>
+              {seen && view !== 'connecting' ? (
+                <T variant="caption" tone="muted" style={styles.centerText}>
+                  {t('home.lastSeen', { time: formatClock(seen.getHours() * 60 + seen.getMinutes()) })}
+                </T>
+              ) : null}
+            </View>
           )}
           <Link href="/plan" asChild>
             <Pressable accessibilityLabel={t('home.seeTodaysPlan')} hitSlop={12}>
@@ -139,14 +165,14 @@ export default function HomeScreen() {
               </T>
             </Pressable>
           </Link>
-          {settings.mockMode ? (
+          {settings.mockMode && config.useMock ? (
             <T variant="caption" tone="muted" style={styles.demoNote}>
               {t('home.demoNote')}
             </T>
           ) : null}
           {settings.mockMode && !config.useMock ? (
             <Pressable
-              onPress={() => updateSettings({ mockMode: false })}
+              onPress={leaveDemo}
               accessibilityRole="button"
               accessibilityLabel={t('home.backToPuck')}
               hitSlop={8}
@@ -169,26 +195,8 @@ export default function HomeScreen() {
         </ScrollView>
 
         <View style={[styles.surface, { paddingBottom: tabBarSpace }]}>
-          {connection === 'offline' && !settings.mockMode ? (
-            <T variant="caption" tone="muted" style={styles.offlineNote}>
-              {t('home.offlineNote')}
-              {connectionError ? ` (${connectionError})` : ''}
-            </T>
-          ) : null}
-          {offerDemo ? (
-            <Pressable
-              onPress={() => updateSettings({ mockMode: true })}
-              accessibilityRole="button"
-              accessibilityLabel={`${t('home.tryDemo')}, ${t('home.demoTag')}`}
-              style={({ pressed }) => [styles.demoButton, pressed && styles.pressed]}>
-              <T variant="button">{t('home.tryDemo')}</T>
-              <View style={styles.demoTag}>
-                <T variant="caption" tone="muted" style={styles.demoTagText}>
-                  {t('home.demoTag').toUpperCase()}
-                </T>
-              </View>
-            </Pressable>
-          ) : null}
+          {showReading ? (
+            <>
           <PowerToggle on={telemetry.acOn} onChange={setPower} />
           <TemperatureStepper
             value={displaySetTemp}
@@ -209,6 +217,23 @@ export default function HomeScreen() {
             }
             onPress={boostComfort}
           />
+            </>
+          ) : (
+            <View style={styles.actions}>
+              <Button label={t(device.id === 'none' ? 'home.setUpPuck' : 'home.reconnect')} fullWidth onPress={openSetup} />
+              <Button
+                label={t('home.tryDemo')}
+                variant="quiet"
+                fullWidth
+                onPress={() => updateSettings({ mockMode: true })}
+              />
+              {connectionError ? (
+                <T variant="caption" tone="faint" style={styles.centerText}>
+                  {connectionError}
+                </T>
+              ) : null}
+            </View>
+          )}
         </View>
       </SafeAreaView>
       <GridRequestSheet
@@ -235,6 +260,28 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
   },
   puckState: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingTop: spacing.xs },
   dot: { width: 7, height: 7, borderRadius: 4 },
+  stateIcon: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.ink08,
+  },
+  demoBanner: {
+    alignSelf: 'stretch',
+    marginHorizontal: spacing.screen,
+    marginBottom: spacing.md,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.control,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: colors.ink,
+    backgroundColor: colors.creamLight,
+  },
+  demoBannerText: { textAlign: 'center' },
+  actions: { gap: spacing.sm, paddingTop: spacing.xs },
   heroScroll: { flex: 1, minHeight: 0 },
   hero: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', paddingVertical: spacing.md },
   planLink: { marginTop: spacing.lg },

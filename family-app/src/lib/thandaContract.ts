@@ -2,7 +2,7 @@
  * The MQTT contract shared with the ThandaPuck firmware (firmware/ThandaPuck) and the ThandaGrid website
  * (web/lib/contract.ts). Keep these three in sync.
  *
- *   thandagrid/v1/{id}/telemetry   puck -> app, every 60 s (5 s in demo mode)
+ *   thandagrid/v1/{id}/telemetry   puck -> app, every 5 s (firmware 0.3.1+)
  *   thandagrid/v1/{id}/event       puck -> app
  *   thandagrid/v1/{id}/status      retained "online" / last will "offline"
  *   thandagrid/v1/{id}/cmd         app -> puck

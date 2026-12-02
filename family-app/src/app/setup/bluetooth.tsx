@@ -7,6 +7,7 @@ import { WaitingPulse } from '@/components/setup/WaitingPulse';
 import { Button } from '@/components/ui/Button';
 import { T } from '@/components/ui/T';
 import { useTranslation } from '@/i18n';
+import { config } from '@/lib/config';
 import { haptic } from '@/lib/haptics';
 import {
   connectPuck,
@@ -16,6 +17,7 @@ import {
   setupFailureCode,
   type FoundPuck,
 } from '@/services/puckSetup';
+import { useApp } from '@/state/AppProvider';
 import { useSetup } from '@/state/SetupProvider';
 import { spacing } from '@/theme';
 
@@ -23,6 +25,7 @@ type Status = 'searching' | 'found' | 'connecting' | 'connected' | 'idle';
 
 export default function SetupBluetoothScreen() {
   const { t } = useTranslation();
+  const { startDemo } = useApp();
   const { deviceId, setDevice, setConnection, markDemo } = useSetup();
   // mode=wifi: opened from Settings to change only the puck's Wi-Fi
   const { mode } = useLocalSearchParams<{ mode?: string }>();
@@ -119,8 +122,14 @@ export default function SetupBluetoothScreen() {
               variant="quiet"
               fullWidth
               onPress={() => {
-                markDemo();
                 controllerRef.current?.abort();
+                if (!config.useMock) {
+                  // never pretend a setup worked: open the labelled demo instead
+                  startDemo();
+                  router.replace('/');
+                  return;
+                }
+                markDemo();
                 setConnection(deviceId ?? 'DEMO-PUCK');
                 router.push(wifiHref);
               }}

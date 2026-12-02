@@ -63,8 +63,9 @@
 #define DEVICE_ID        "tgpuck-01"
 #define DEVICE_NUM       1                       // used for the 11 PM spread slot
 #define FEEDER_ID        "f1"
-#define FW_VERSION       "0.3.0"
-#define TELEMETRY_MS     60000UL                 // MQTT telemetry every 60 s (every 5 s in DEMO_MODE)
+#define FW_VERSION       "0.3.1"
+#define TELEMETRY_MS     5000UL                  // MQTT telemetry every 5 s, so the apps follow the room live
+#define SAMPLE_MS        5000UL                  // quick sensor read between the minute steps
 #define DEMO_TELEMETRY_MS 5000UL
 #define HTTP_POST_MS     60000UL                 // one row per minute to /api/telemetry
 #define FEEL_HOT_DROP_C  2                       // "I feel hot" lowers the current setting by this much (held 2 h)
