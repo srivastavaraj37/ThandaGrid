@@ -34,7 +34,9 @@ g++ -std=c++17 test_logic.cpp -o t && ./t        # 23 of 23 tests passed
 
 Bluetooth setup is on after power-up and while the app is connected; 1 minute after Wi-Fi works with no app
 connected it switches off, because Bluetooth and TLS do not fit in the ESP32's memory together (with Bluetooth on,
-every TLS handshake fails). MQTT and HTTPS start right after. Hold BOOT for 3 seconds to restart with Bluetooth setup on. Do not pair the puck
+every TLS handshake fails). MQTT and HTTPS start right after. It also switches off 20 seconds after the app's last setup step (the beep test),
+and when a connected phone has sent nothing for 3 minutes. The app reads the puck's id from its Bluetooth name
+(`ThandaPuck-tgpuck-01`), so no QR code is needed. Hold BOOT for 3 seconds to restart with Bluetooth setup on. Do not pair the puck
 in the phone's Bluetooth settings; the family app connects to it itself.
 
 Or with PlatformIO: `pio run -e devkit -t upload`.

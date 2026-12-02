@@ -10,6 +10,7 @@ import { useTranslation } from '@/i18n';
 import { haptic } from '@/lib/haptics';
 import {
   connectPuck,
+  deviceIdFromBleName,
   findPuck,
   isSetupCancelled,
   setupFailureCode,
@@ -22,7 +23,7 @@ type Status = 'searching' | 'found' | 'connecting' | 'connected' | 'idle';
 
 export default function SetupBluetoothScreen() {
   const { t } = useTranslation();
-  const { deviceId, setConnection, markDemo } = useSetup();
+  const { deviceId, setDevice, setConnection, markDemo } = useSetup();
   const [status, setStatus] = useState<Status>('searching');
   const [foundName, setFoundName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -51,6 +52,9 @@ export default function SetupBluetoothScreen() {
       await connectPuck(puck, controller.signal);
       if (attempt !== attemptRef.current || controller.signal.aborted) return;
       setConnection(puck.id);
+      // the puck's own id (from its Bluetooth name) is the one it uses on MQTT
+      const realId = deviceIdFromBleName(puck.name);
+      if (realId) setDevice(realId);
       setStatus('connected');
       haptic.confirm();
       await new Promise<void>((resolve) => setTimeout(resolve, 600));
@@ -63,7 +67,7 @@ export default function SetupBluetoothScreen() {
       setNeedsPermission(setupFailureCode(setupError) === 'permission');
       setStatus('idle');
     }
-  }, [deviceId, setConnection, t]);
+  }, [deviceId, setConnection, setDevice, t]);
 
   /* eslint-disable react-hooks/set-state-in-effect -- starting the scan on mount intentionally resets the screen state */
   useEffect(() => {

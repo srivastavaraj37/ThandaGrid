@@ -63,6 +63,8 @@
   volatile bool bleConnected = false;
   bool bleOn = false;                 // Bluetooth setup radio running (declared extern above)
   uint32_t bleIdleSince = 0;          // last boot or app disconnect
+  volatile uint32_t bleLastWriteMs = 0; // last message from the app
+  uint32_t setupDoneMs = 0;           // when the app's last setup step (beep test) finished
   // Bluetooth and TLS do not fit in the ESP32's memory together: with Bluetooth on only ~65 KB is free and
   // every TLS handshake fails (mbedTLS then reports "certificate verification failed"). So Bluetooth setup
   // stays on while the app is connected and for this long after Wi-Fi works and no app is connected, then
@@ -244,6 +246,7 @@ class TgServerCallbacks : public BLEServerCallbacks {
 // Runs in the Bluetooth task: only copy the request here, the work happens in loop().
 class TgWriteCallbacks : public BLECharacteristicCallbacks {
   void onWrite(BLECharacteristic* c) override {
+    bleLastWriteMs = millis();
     String raw = String(c->getValue().c_str());
     JsonDocument d;
     if (raw.length() == 0 || deserializeJson(d, raw)) return;
@@ -282,7 +285,14 @@ void setupBle() {
 // Switch Bluetooth off once Wi-Fi works and nobody has used setup for a while, so MQTT and HTTPS have memory.
 // Holding BOOT for 3 s restarts the puck with Bluetooth setup on again.
 void manageBle() {
-  if (bleOn && !bleConnected && WiFi.status() == WL_CONNECTED && millis() - bleIdleSince > BLE_SETUP_WINDOW_MS) {
+  const uint32_t now = millis();
+  const bool wifiUp = WiFi.status() == WL_CONNECTED;
+  // off when: no app and the window has passed; or setup finished 20 s ago; or an app has been connected
+  // but silent for 3 minutes (a phone that never lets go must not keep the puck offline)
+  const bool idleWindowOver = !bleConnected && now - bleIdleSince > BLE_SETUP_WINDOW_MS;
+  const bool setupFinished = setupDoneMs && now - setupDoneMs > 20000UL;
+  const bool appSilent = bleConnected && now - max((uint32_t)bleLastWriteMs, bleIdleSince) > 180000UL;
+  if (bleOn && wifiUp && (idleWindowOver || setupFinished || appSilent)) {
     bleNotify = nullptr;
     BLEDevice::deinit(true);
     bleOn = false;
@@ -353,6 +363,7 @@ void handleBleActions() {
     tg::Outputs test{true, (uint8_t)(out.acOn ? out.setC : 27), out.fanSpeed, true, out.mode};
     sendToAc(test);   // the family hears the AC beep
     bleSend("{\"type\":\"test\",\"ok\":true}");
+    setupDoneMs = millis();
   }
 #ifndef USE_IR
   // Without the IR receiver fitted, the BOOT button stands in for "press your remote" during setup.

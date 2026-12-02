@@ -8,12 +8,13 @@ import { TextField } from '@/components/ui/TextField';
 import { useTranslation } from '@/i18n';
 import { haptic } from '@/lib/haptics';
 import { useApp } from '@/state/AppProvider';
+import { disconnectPuck } from '@/services/puckSetup';
 import { useSetup } from '@/state/SetupProvider';
 import { spacing } from '@/theme';
 
 export default function SetupNameScreen() {
   const { t } = useTranslation();
-  const { deviceId } = useSetup();
+  const { deviceId, bleDeviceId } = useSetup();
   const { renameDevice, completeSetup } = useApp();
   const [room, setRoom] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -28,6 +29,8 @@ export default function SetupNameScreen() {
     setError(null);
     renameDevice(deviceId ?? 'DEMO-PUCK', room);
     completeSetup();
+    // setup is over: let go of Bluetooth so the puck can switch it off and go online over Wi-Fi
+    void disconnectPuck(bleDeviceId);
     haptic.confirm();
     router.replace('/');
   };

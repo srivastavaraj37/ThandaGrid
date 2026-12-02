@@ -586,6 +586,15 @@ export async function sendTestCommand(deviceId: string, signal?: AbortSignal): P
   if (!ack.ok) throw new PuckSetupError('failed');
 }
 
+/**
+ * The puck names itself "ThandaPuck-<device id>" over Bluetooth (for example ThandaPuck-tgpuck-01).
+ * That id is what it uses on MQTT, so it wins over a QR or demo code typed earlier.
+ */
+export function deviceIdFromBleName(name: string | null | undefined): string | null {
+  const match = /ThandaPuck-([A-Za-z0-9_-]{3,40})/i.exec(name ?? '');
+  return match ? match[1].toUpperCase() : null;
+}
+
 export async function disconnectPuck(deviceId?: string | null): Promise<void> {
   if (!deviceId || usesMockBle() || !managerPromise) return;
   try {
