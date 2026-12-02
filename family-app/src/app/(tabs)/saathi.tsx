@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -17,6 +16,8 @@ import { radii, spacing, type Palette, useThemedStyles, useColors } from '@/them
 import { useApp } from '@/state/AppProvider';
 import { useTranslation } from '@/i18n';
 import { LOCALES } from '@/i18n/translate';
+import { KeyboardAvoid, useKeyboardOpen } from '@/components/layout/KeyboardAvoid';
+import { useTabBarSpace } from '@/lib/useTabBarSpace';
 import { apiUrl } from '@/lib/config';
 import { formatClock, toDisplayTemp } from '@/lib/format';
 import { savingsEstimate } from '@/lib/savingsModel';
@@ -66,6 +67,9 @@ const clockOf = (ms: number) => formatClock(new Date(ms).getHours() * 60 + new D
 export default function SaathiScreen() {
   const colors = useColors();
   const styles = useThemedStyles(makeStyles);
+  const tabBarSpace = useTabBarSpace();
+  // with the keyboard open the tab bar is hidden under it, so the message box can sit right on the keyboard
+  const keyboardOpen = useKeyboardOpen();
   const { t, language } = useTranslation();
   const { telemetry, device, settings, plan, activeGridHelp, totalCredits, connection } = useApp();
   const [msgs, setMsgs] = useState<Msg[]>([]);
@@ -175,10 +179,7 @@ export default function SaathiScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 12 : 0}>
+      <KeyboardAvoid style={styles.flex}>
         <View style={styles.header}>
           <View style={styles.iconWrap}>
             <MessageCircle size={24} strokeWidth={1.75} color={colors.creamLight} />
@@ -272,7 +273,7 @@ export default function SaathiScreen() {
           ) : null}
         </ScrollView>
 
-        <View style={styles.composer}>
+        <View style={[styles.composer, { paddingBottom: keyboardOpen ? spacing.sm : tabBarSpace }]}>
           <TextInput
             value={input}
             onChangeText={setInput}
@@ -310,7 +311,7 @@ export default function SaathiScreen() {
             </Pressable>
           )}
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardAvoid>
     </SafeAreaView>
   );
 }

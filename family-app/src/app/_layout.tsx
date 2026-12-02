@@ -9,6 +9,7 @@ import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { AppKeyboardProvider } from '@/components/layout/AppKeyboardProvider';
 import { StyleSheet } from 'react-native';
 import { fontFamily, useColors, ThemeProvider, useTheme } from '@/theme';
 import { SETUP_HREF } from '@/lib/routes';
@@ -30,9 +31,11 @@ export default function RootLayout() {
 
   return (
     <GestureHandlerRootView style={styles.root}>
-      <AppProvider>
-        <ThemedApp fontsLoaded={fontsLoaded} />
-      </AppProvider>
+      <AppKeyboardProvider>
+        <AppProvider>
+          <ThemedApp fontsLoaded={fontsLoaded} />
+        </AppProvider>
+      </AppKeyboardProvider>
     </GestureHandlerRootView>
   );
 }

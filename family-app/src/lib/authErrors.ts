@@ -1,4 +1,4 @@
-import type { TranslationKey } from '@/i18n';
+import type { TranslationKey } from '../i18n/translate';
 
 /** Firebase error code to a message the family can act on. */
 export function authErrorKey(code: string): TranslationKey {

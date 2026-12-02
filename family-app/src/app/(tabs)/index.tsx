@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { Link } from 'expo-router';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, {
   interpolateColor,
   useAnimatedStyle,
@@ -9,6 +9,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useTabBarSpace } from '@/lib/useTabBarSpace';
 import { radii, spacing, type Palette, useThemedStyles, useColors } from '@/theme';
 import { useApp } from '@/state/AppProvider';
 import { config } from '@/lib/config';
@@ -34,6 +35,7 @@ import { GridRequestSheet } from '@/components/home/GridRequestSheet';
 export default function HomeScreen() {
   const colors = useColors();
   const styles = useThemedStyles(makeStyles);
+  const tabBarSpace = useTabBarSpace();
   const {
     device,
     telemetry,
@@ -106,7 +108,11 @@ export default function HomeScreen() {
           </View>
         </View>
 
-        <View style={styles.hero}>
+        {/* scrolls when the text does not fit above the controls (small phones, large text) */}
+        <ScrollView
+          style={styles.heroScroll}
+          contentContainerStyle={styles.hero}
+          showsVerticalScrollIndicator={false}>
           {noLiveReading ? (
             <View style={styles.noReading} accessibilityRole="text">
               <T variant="title" style={styles.centerText}>
@@ -160,9 +166,9 @@ export default function HomeScreen() {
               Helping the grid until {activeGridHelp.untilLabel}
             </T>
           ) : null}
-        </View>
+        </ScrollView>
 
-        <View style={styles.surface}>
+        <View style={[styles.surface, { paddingBottom: tabBarSpace }]}>
           {connection === 'offline' && !settings.mockMode ? (
             <T variant="caption" tone="muted" style={styles.offlineNote}>
               {t('home.offlineNote')}
@@ -215,11 +221,11 @@ export default function HomeScreen() {
 }
 
 const makeStyles = (colors: Palette) => StyleSheet.create({
-  root: { flex: 1,
+  root: { flex: 1, flexShrink: 1, minHeight: 0,
     // backgroundColor is animated above; this is just the pre-paint fallback.
     backgroundColor: colors.lightBlue,
   },
-  safe: { flex: 1 },
+  safe: { flex: 1, flexShrink: 1, minHeight: 0 },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -229,7 +235,8 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
   },
   puckState: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingTop: spacing.xs },
   dot: { width: 7, height: 7, borderRadius: 4 },
-  hero: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  heroScroll: { flex: 1, minHeight: 0 },
+  hero: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', paddingVertical: spacing.md },
   planLink: { marginTop: spacing.lg },
   gridHelpNote: { marginTop: spacing.xs },
   demoNote: { marginTop: spacing.xs, textAlign: 'center', paddingHorizontal: spacing.screen },

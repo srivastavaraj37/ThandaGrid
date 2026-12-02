@@ -60,3 +60,22 @@ describe("push tokens", () => {
     expect(isExpoToken("dQw4w9WgXcQ:APA91bH-fcm-token")).toBe(false);
   });
 });
+
+describe("Saathi replies in the family's own language and script", () => {
+  it("detects the script of the message", async () => {
+    const { scriptOf } = await import("./saathi-style");
+    expect(scriptOf("AC 28 pe kyun hai?")).toBe("latin");
+    expect(scriptOf("एसी 28 पर क्यों है?")).toBe("devanagari");
+    expect(scriptOf("ஏசி ஏன் 28 இல் உள்ளது?")).toBe("tamil");
+    expect(scriptOf("28?")).toBe("none");
+  });
+  it("keeps Devanagari, Tamil script and English letters as the family wrote them", async () => {
+    const { replyStyle } = await import("./saathi-style");
+    expect(replyStyle("एसी 28 पर क्यों है?", "en")).toMatch(/Devanagari letters only/);
+    expect(replyStyle("ஏசி ஏன் 28?", "en")).toMatch(/Tamil letters only/);
+    const latin = replyStyle("AC 28 pe kyun hai?", "hi");
+    expect(latin).toMatch(/Hinglish using English letters/);
+    expect(latin).toMatch(/Tanglish using English letters/);
+    expect(replyStyle("28?", "ta")).toMatch(/Tamil/);
+  });
+});

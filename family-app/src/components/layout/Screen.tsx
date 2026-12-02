@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { spacing, type Palette, useThemedStyles } from '@/theme';
+import { useTabBarSpace } from '@/lib/useTabBarSpace';
 import { KeyboardAwareScrollView } from './KeyboardAwareScrollView';
 
 interface Props {
@@ -14,7 +15,10 @@ interface Props {
 /** Quiet cream canvas for secondary screens, with room for the floating tabs. */
 export function Screen({ children, scroll = false, tabBar = true }: Props) {
   const styles = useThemedStyles(makeStyles);
-  const content = <View style={[styles.content, !tabBar && styles.noTabBar]}>{children}</View>;
+  const tabBarSpace = useTabBarSpace();
+  const content = (
+    <View style={[styles.content, tabBar ? { paddingBottom: tabBarSpace } : styles.noTabBar]}>{children}</View>
+  );
 
   return (
     <SafeAreaView style={styles.root} edges={['top']}>
