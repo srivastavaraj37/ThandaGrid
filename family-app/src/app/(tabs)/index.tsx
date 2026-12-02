@@ -42,7 +42,6 @@ export default function HomeScreen() {
     device,
     telemetry,
     connection,
-    connectionError,
     settings,
     flags,
     pendingGridEvent,
@@ -227,11 +226,6 @@ export default function HomeScreen() {
                 fullWidth
                 onPress={() => updateSettings({ mockMode: true })}
               />
-              {connectionError ? (
-                <T variant="caption" tone="faint" style={styles.centerText}>
-                  {connectionError}
-                </T>
-              ) : null}
             </View>
           )}
         </View>

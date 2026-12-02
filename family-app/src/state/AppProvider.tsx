@@ -137,11 +137,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     connectionRef.current = connection;
   }, [connection]);
 
-  // Live mode lists only pucks that were really set up, never the sample rooms of the demo.
-  const devices = useMemo(
-    () => (settings.mockMode ? allDevices : allDevices.filter((d) => !SAMPLE_IDS.has(d.id))),
-    [allDevices, settings.mockMode],
-  );
+  // Live mode lists only pucks that were really set up; the demo puck of the live app lists only sample rooms,
+  // so simulated and real readings never share a room. (The demo build keeps everything in one list.)
+  const devices = useMemo(() => {
+    if (config.useMock) return allDevices;
+    if (settings.mockMode) return MOCK_DEVICES;
+    return allDevices.filter((d) => !SAMPLE_IDS.has(d.id));
+  }, [allDevices, settings.mockMode]);
   const device = useMemo(
     () => devices.find((d) => d.id === activeDeviceId) ?? devices[0] ?? (settings.mockMode ? MOCK_DEVICE : NO_DEVICE),
     [devices, activeDeviceId, settings.mockMode],
@@ -182,7 +184,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const validDevices = cachedDevices.length > 0 ? cachedDevices : MOCK_DEVICES;
       const resolvedId = validDevices.some((d) => d.id === cachedActiveId)
         ? cachedActiveId
-        : validDevices[0].id;
+        : (validDevices.find((d) => !SAMPLE_IDS.has(d.id)) ?? validDevices[0]).id;
       setDevices(validDevices);
       setActiveDeviceId(resolvedId);
       setTelemetryByDevice((prev) => ({
@@ -267,7 +269,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!isReady) return;
     const targetId = device.id;
-    const initial = telemetryByDevice[targetId] ?? INITIAL_TELEMETRY;
+    // the demo puck never starts from a real reading
+    const cached = telemetryByDevice[targetId];
+    const initial = cached && !cached.live ? cached : INITIAL_TELEMETRY;
     const transport = createPuckTransport(settings.mockMode);
     transportRef.current = transport;
     transport.start(
@@ -282,7 +286,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
           const next = waiting ? { ...incoming, pendingSet: req.setC } : incoming;
           telemetryRef.current = next;
           setTelemetryByDevice((prev) => ({ ...prev, [targetId]: next }));
-          void writeJson(STORAGE_KEYS.telemetry, next);
+          // keep the last real reading: demo values are not saved over it
+          if (config.useMock || next.live) void writeJson(STORAGE_KEYS.telemetry, next);
         },
         onConnection: (state, err) => {
           setConnection(state);
@@ -347,9 +352,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const trimmed = room.trim();
       if (!trimmed) return;
       // Setup can finish with a freshly scanned puck, not just a seeded demo device.
-      const exists = devices.some((d) => d.id === id);
+      const exists = allDevices.some((d) => d.id === id);
       const next = exists
-        ? devices.map((d) => (d.id === id ? { ...d, room: trimmed } : d))
+        ? allDevices.map((d) => (d.id === id ? { ...d, room: trimmed } : d))
         : [
             {
               id,
@@ -358,7 +363,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
               online: true,
               firmwareVersion: '1.0.0',
             },
-            ...devices,
+            ...allDevices,
           ];
       setDevices(next);
       void writeJson(STORAGE_KEYS.devices, next);
@@ -371,7 +376,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         void writeJson(STORAGE_KEYS.activeDeviceId, id);
       }
     },
-    [devices, userId, settings.mockMode],
+    [allDevices, userId, settings.mockMode],
   );
 
   const removeDevice = useCallback(
