@@ -61,11 +61,13 @@
   Preferences prefs;
   BLECharacteristic* bleNotify = nullptr;
   volatile bool bleConnected = false;
-  bool bleOn = false;                 // Bluetooth setup radio running
+  bool bleOn = false;                 // Bluetooth setup radio running (declared extern above)
   uint32_t bleIdleSince = 0;          // last boot or app disconnect
-  // Bluetooth and TLS do not both fit in the ESP32's memory for long, so Bluetooth setup runs for
-  // this long after boot (or after the app leaves) and then switches off. Hold BOOT 3 s to set up again.
-  static const uint32_t BLE_SETUP_WINDOW_MS = 5UL * 60UL * 1000UL;
+  // Bluetooth and TLS do not fit in the ESP32's memory together: with Bluetooth on only ~65 KB is free and
+  // every TLS handshake fails (mbedTLS then reports "certificate verification failed"). So Bluetooth setup
+  // stays on while the app is connected and for this long after Wi-Fi works and no app is connected, then
+  // switches off (about 190 KB free). MQTT and HTTPS start after that. Hold BOOT 3 s to set up again.
+  static const uint32_t BLE_SETUP_WINDOW_MS = 60UL * 1000UL;
   volatile bool pendingWifi = false, pendingTest = false, pendingScan = false;
   String pendingSsid, pendingPass;
 #endif
@@ -75,6 +77,10 @@
   #include <Adafruit_GFX.h>
   #include <Adafruit_SSD1306.h>
   Adafruit_SSD1306 oled(128, 64, &Wire, -1);
+#endif
+
+#ifdef USE_BLE_SETUP
+extern bool bleOn;
 #endif
 
 // ---------- topics (same contract as web/lib/contract.ts) ----------
@@ -176,6 +182,9 @@ void tlsProbe(const char* label, const char* host, uint16_t port, const char* ca
 
 void postJson(const String& body) {
   if (WiFi.status() != WL_CONNECTED) return;
+#ifdef USE_BLE_SETUP
+  if (bleOn) return;                  // not enough memory for TLS until Bluetooth setup is off
+#endif
   WiFiClientSecure net;
   net.setCACert(HTTPS_ROOT_CA);   // Vercel
   HTTPClient http;
@@ -477,6 +486,9 @@ void onMessage(char* topic, byte* payload, unsigned int len) {
 void ensureMqtt() {
   if (mqtt.connected() || WiFi.status() != WL_CONNECTED || millis() - lastMqttTry < 5000) return;
   lastMqttTry = millis();
+#ifdef USE_BLE_SETUP
+  if (bleOn) return;                  // not enough memory for TLS until Bluetooth setup is off
+#endif
   if (time(nullptr) < 1700000000) {   // TLS checks the certificate dates, so wait for NTP first
     Serial.println("[mqtt] waiting for the clock (NTP)");
     return;

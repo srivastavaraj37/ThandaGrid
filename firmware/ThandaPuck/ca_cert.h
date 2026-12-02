@@ -4,9 +4,10 @@
 // EMQX Cloud Serverless broker (MQTT over TLS, port 8883). The broker's chain ends at DigiCert Global Root G2 and also
 // carries a copy of G2 signed by DigiCert Global Root CA, so both roots are trusted: the chain checks out either way.
 // DigiCert Global Root G2 is the same certificate as firmware/ThandaPuck/emqxsl-ca.crt.
-// The intermediate that signs the broker's certificate (Encryption Everywhere DV TLS CA - G2, signed by DigiCert
-// Global Root G2, valid to 27 Nov 2027) is trusted directly: the ESP32's TLS library did not accept the chain through
-// the roots alone ("not correctly signed by the trusted CA"). Renew this entry before November 2027.
+// Also trusted directly: the intermediate that signs the broker's certificate (Encryption Everywhere DV TLS CA - G2,
+// signed by DigiCert Global Root G2, valid to 27 Nov 2027). After it expires the chain still checks out through the
+// roots below. (The "certificate verification failed" errors seen during testing were the ESP32 running out of
+// memory with Bluetooth on, not a certificate problem.)
 // Order inside: Encryption Everywhere DV TLS CA - G2, DigiCert Global Root G2, DigiCert Global Root CA.
 static const char MQTT_ROOT_CA[] PROGMEM = R"PEM(
 -----BEGIN CERTIFICATE-----

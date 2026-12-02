@@ -32,8 +32,9 @@ g++ -std=c++17 test_logic.cpp -o t && ./t        # 23 of 23 tests passed
 4. Upload and open the serial monitor at 115200. You should see `[sensor] DHT11 on GPIO 4`, `[mqtt] connected` and
    a line every minute.
 
-Bluetooth setup is on for 5 minutes after power-up (longer while the app is connected), then it switches off so
-MQTT and HTTPS have enough memory. Hold BOOT for 3 seconds to restart with Bluetooth setup on. Do not pair the puck
+Bluetooth setup is on after power-up and while the app is connected; 1 minute after Wi-Fi works with no app
+connected it switches off, because Bluetooth and TLS do not fit in the ESP32's memory together (with Bluetooth on,
+every TLS handshake fails). MQTT and HTTPS start right after. Hold BOOT for 3 seconds to restart with Bluetooth setup on. Do not pair the puck
 in the phone's Bluetooth settings; the family app connects to it itself.
 
 Or with PlatformIO: `pio run -e devkit -t upload`.
