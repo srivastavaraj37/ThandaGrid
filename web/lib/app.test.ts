@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { topics as appTopics, fromPuckTelemetry } from "../../family-app/src/lib/thandaContract";
-import { asDemoReading, LIVE_READING_MAX_AGE_MS, puckView, usesLocalSession } from "../../family-app/src/lib/liveState";
+import { asDemoReading, FIRST_READING_GRACE_MS, LIVE_READING_MAX_AGE_MS, puckView, usesLocalSession, withFamilyRequest } from "../../family-app/src/lib/liveState";
 import { authErrorKey } from "../../family-app/src/lib/authErrors";
 import { topics } from "./contract";
 import { unknownNumbers } from "./server/gemini";
@@ -78,6 +78,17 @@ describe("family app live mode: no sample readings, sign-in kept", () => {
     expect(puckView(false, { ...real, receivedAt: now - LIVE_READING_MAX_AGE_MS - 1 }, "online", now)).toBe("waiting");
     expect(puckView(false, real, "offline", now)).toBe("offline");
     expect(puckView(false, real, "connecting", now)).toBe("connecting");
+    // just came online, first reading still on the way: keep saying "connecting", never flash "no reading"
+    expect(puckView(false, sample, "online", now, now - 3_000)).toBe("connecting");
+    expect(puckView(false, sample, "online", now, now - FIRST_READING_GRACE_MS)).toBe("waiting");
+    expect(puckView(false, real, "online", now, now - 1_000)).toBe("live");
+    // back from the background: the last real reading stays (with its age) while the next one is on its way
+    const old = { ...real, receivedAt: now - 5 * 60_000 };
+    expect(puckView(false, old, "online", now, now - 2_000)).toBe("live");
+    expect(puckView(false, old, "online", now, now - FIRST_READING_GRACE_MS)).toBe("waiting");
+    // just set up: the puck is joining Wi-Fi, so it reads "connecting", not "not connected"
+    expect(puckView(false, real, "offline", now, null, now + 60_000)).toBe("connecting");
+    expect(puckView(false, real, "offline", now, null, now - 1)).toBe("offline");
   });
   it("the demo puck is always reported as demo, whatever the connection", () => {
     expect(puckView(true, real, "online", now)).toBe("demo");
@@ -111,5 +122,42 @@ describe("family app live mode: no sample readings, sign-in kept", () => {
       const block = src.slice(src.indexOf("signIn: {"), src.indexOf("setup: {"));
       for (const k of keys) expect(block.includes(`    ${k}: '`), `${lang}.${k}`).toBe(true);
     }
+  });
+});
+
+describe("family app: a choice stays on screen until the puck applies it", () => {
+  const at = 1_800_000_000_000;
+  const reading = { temp: 25.6, humidity: 65, acOn: true, setTemp: 27, fan: "low" as const, mode: "cool" as const, overrideUntil: null, ts: at, puckMode: "NORMAL" as const, live: true };
+  const hot = { setC: 25, acOn: true, at };
+  it("a reading from before the puck's minute step does not undo it", () => {
+    const { next, done } = withFamilyRequest(reading, hot, at + 5_000);
+    expect(done).toBe(false);
+    expect(next).toMatchObject({ temp: 25.6, humidity: 65, setTemp: 27, pendingSet: 25, puckMode: "USER_HOLD" });
+  });
+  it("ends when the AC has it, or when the puck did not take it", () => {
+    expect(withFamilyRequest({ ...reading, setTemp: 25, puckMode: "USER_HOLD" }, hot, at + 60_000).done).toBe(true);
+    expect(withFamilyRequest({ ...reading, puckMode: "USER_HOLD" }, hot, at + 200_000).next.pendingSet).toBe(25);
+    expect(withFamilyRequest(reading, hot, at + 200_000)).toEqual({ next: reading, done: true });
+    expect(withFamilyRequest(reading, { ...hot, setC: 27 }, at + 5_000)).toEqual({ next: reading, done: true });
+  });
+  it("AC on and off work the same way", () => {
+    expect(withFamilyRequest(reading, { acOn: false, at }, at + 5_000).next.acOn).toBe(false);
+    expect(withFamilyRequest(reading, { acOn: false, at }, at + 130_000).next.acOn).toBe(true);
+    expect(withFamilyRequest({ ...reading, acOn: false }, { acOn: false, at }, at + 5_000).done).toBe(true);
+  });
+});
+
+
+describe("puck reading: direct link address and remote presses", () => {
+  const base = { ts: 1_800_000_000, roomC: 27, roomRH: 60, acOn: true, setC: 24, fan: 1, mode: "NORMAL" as const, irSent: false, slot: 3 };
+  it("keeps a real local address and drops a blank one", () => {
+    expect(fromPuckTelemetry({ ...base, ip: "192.168.43.120" }, null).ip).toBe("192.168.43.120");
+    expect(fromPuckTelemetry({ ...base, ip: "0.0.0.0" }, null).ip).toBeUndefined();
+    expect(fromPuckTelemetry({ ...base, ip: "not an ip" }, null).ip).toBeUndefined();
+  });
+  it("reports what the IR receiver heard, and whether the brand is supported", () => {
+    expect(fromPuckTelemetry({ ...base, irHeard: "VOLTAS", irKnown: true }, null).irHeard).toEqual({ proto: "VOLTAS", known: true });
+    expect(fromPuckTelemetry({ ...base, irHeard: "UNKNOWN", irKnown: false }, null).irHeard).toEqual({ proto: "UNKNOWN", known: false });
+    expect(fromPuckTelemetry(base, null).irHeard).toBeUndefined();
   });
 });

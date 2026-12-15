@@ -1,6 +1,7 @@
 // Which services this deployment has keys for. Never returns a key or any part of one.
 // Add ?db=1 to also check that the Supabase tables are reachable.
 
+import { phoneOtpConfigured } from "@/lib/server/phoneOtp";
 import { fcmConfigured } from "@/lib/server/fcm";
 import { geminiConfigured, geminiModel } from "@/lib/server/gemini";
 import { json, preflight } from "@/lib/server/http";
@@ -20,6 +21,7 @@ export async function GET(req: Request) {
     live_mqtt_in_browser: { configured: !!real(process.env.NEXT_PUBLIC_MQTT_URL) && !!process.env.NEXT_PUBLIC_MQTT_USERNAME },
     push_family_app_expo: { configured: !!service, note: "Expo push needs no key; tokens are stored in Supabase" },
     push_discom_app_fcm: { configured: fcmConfigured() && !!service },
+    family_phone_sign_in: { configured: phoneOtpConfigured() },
   };
   if (new URL(req.url).searchParams.get("db") === "1" && supabaseUrl && service) {
     const tables: Record<string, boolean> = {};

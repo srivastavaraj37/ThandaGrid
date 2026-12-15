@@ -102,6 +102,15 @@ describe("comfort rules (mirror of firmware/test_logic.cpp)", () => {
       expect(after120.mode).not.toBe(Mode.USER_HOLD);
     });
   });
+  it("family changes their mind a minute later: sent to the AC at once, newest choice wins", () => {
+    const k = new Controller(1);
+    runTo(k, 20 * 60, 20 * 60 + 10, 27.5, 50);
+    k.step(inp(27.5, 50, 20 * 60 + 10, false, true, 22));
+    const again = k.step(inp(27.5, 50, 20 * 60 + 11, false, true, 24));
+    expect(again.sendIr && again.setC === 24).toBe(true);
+    const back = k.step(inp(27.5, 50, 20 * 60 + 12, false, true, 22));
+    expect(back.sendIr && back.setC === 22 && back.mode === Mode.USER_HOLD).toBe(true);
+  });
   it("family switches AC off: device obeys at once", () => {
     const k = new Controller(1);
     runTo(k, 20 * 60, 20 * 60 + 5, 27.0, 50);

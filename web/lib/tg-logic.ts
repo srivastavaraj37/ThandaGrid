@@ -79,6 +79,7 @@ export class Controller {
   private heldSet = 27;
   private lastFan = 0;
   private lastOn = false;
+  private userActed = false;
   private tick = 0;
   private lastSend = 0;
   private holdUntil = 0;
@@ -99,15 +100,19 @@ export class Controller {
     const t = input.minuteOfDay;
     this.tick++;
 
+    this.userActed = false;
     if (!input.acWanted) {
       this.hotMinutes = 0;
       o.acOn = false;
       o.mode = Mode.OFF;
       return this.finish(o);
     }
-    if (input.userSet >= 16 && input.userSet <= 30 && input.userSet !== this.lastSet) {
+    if (input.userSet >= 16 && input.userSet <= 30) {
+      // the family chose a setting (app or their own remote): every new choice starts its 2 hours again
+      // and reaches the AC at once, never after the 5-minute gap
       this.holdUntil = this.tick + c.userHoldMin;
       this.heldSet = input.userSet;
+      this.userActed = true;
     }
     o.acOn = true;
     o.fanSpeed = 1;
@@ -149,7 +154,10 @@ export class Controller {
     const changed =
       o.acOn !== this.lastOn || (o.acOn && (o.setC !== this.lastSet || o.fanSpeed !== this.lastFan));
     const gapOk =
-      this.tick - this.lastSend >= this.cfg.minGapMin || o.acOn !== this.lastOn || o.mode === Mode.COMFORT_GUARD;
+      this.tick - this.lastSend >= this.cfg.minGapMin ||
+      o.acOn !== this.lastOn ||
+      o.mode === Mode.COMFORT_GUARD ||
+      this.userActed;
     if (changed && gapOk) {
       o.sendIr = true;
       this.lastSend = this.tick;

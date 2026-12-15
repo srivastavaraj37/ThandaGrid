@@ -79,3 +79,33 @@ describe("Saathi replies in the family's own language and script", () => {
     expect(replyStyle("28?", "ta")).toMatch(/Tamil/);
   });
 });
+
+describe("family phone sign-in (Twilio Verify + Firebase custom token)", () => {
+  it("accepts Indian mobile numbers only", async () => {
+    const { isIndianMobile } = await import("./phoneOtp");
+    expect(isIndianMobile("+919876543210")).toBe(true);
+    expect(isIndianMobile("+915876543210")).toBe(false);
+    expect(isIndianMobile("+14155550100")).toBe(false);
+    expect(isIndianMobile("9876543210")).toBe(false);
+  });
+  it("signs a Firebase custom token for the uid with the service account key", async () => {
+    const { generateKeyPairSync, createVerify } = await import("node:crypto");
+    const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    const pem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+    const before = process.env.FIREBASE_SERVICE_ACCOUNT;
+    process.env.FIREBASE_SERVICE_ACCOUNT = JSON.stringify({ project_id: "p", client_email: "sa@p.iam.gserviceaccount.com", private_key: pem });
+    try {
+      const { customToken } = await import("./phoneOtp");
+      const [h, p, s] = customToken("uid-1").split(".");
+      const claims = JSON.parse(Buffer.from(p, "base64url").toString());
+      expect(JSON.parse(Buffer.from(h, "base64url").toString()).alg).toBe("RS256");
+      expect(claims).toMatchObject({ uid: "uid-1", iss: "sa@p.iam.gserviceaccount.com", sub: "sa@p.iam.gserviceaccount.com" });
+      expect(claims.aud).toContain("identitytoolkit");
+      expect(claims.exp - claims.iat).toBe(3600);
+      expect(createVerify("RSA-SHA256").update(`${h}.${p}`).verify(publicKey, s, "base64url")).toBe(true);
+    } finally {
+      if (before === undefined) delete process.env.FIREBASE_SERVICE_ACCOUNT;
+      else process.env.FIREBASE_SERVICE_ACCOUNT = before;
+    }
+  });
+});
