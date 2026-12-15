@@ -1,0 +1,24 @@
+# Frees every part name so it can be positioned on its own, then lists where they are
+DISPLAY ALL;
+SMASH U1;
+SMASH U2;
+SMASH U3;
+SMASH J1;
+SMASH J2;
+SMASH JP1;
+SMASH JP2;
+SMASH Q1;
+SMASH D1;
+SMASH D2;
+SMASH D3;
+SMASH D4;
+SMASH R1;
+SMASH R2;
+SMASH R3;
+SMASH R4;
+SMASH R5;
+SMASH R6;
+SMASH C1;
+SMASH C2;
+SMASH C3;
+RUN 'C:/ThandaGrid_YYH/hardware/pcb/dump_names.ulp';

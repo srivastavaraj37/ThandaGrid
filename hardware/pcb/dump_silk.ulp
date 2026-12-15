@@ -1,0 +1,20 @@
+// Lists every silkscreen text and line on the board (layers 21 and 25), for gen_labels.py --verify
+void T(string owner, UL_TEXT t) {
+  if (t.layer == 21 || t.layer == 25)
+    printf("TEXT|%s|%s|%d|%.4f|%.4f|%.1f|%.4f|%d|%d|%d\n", owner, t.value, t.layer, u2mm(t.x), u2mm(t.y), t.angle, u2mm(t.size), t.ratio, t.font, t.align);
+}
+board(B) {
+  output("C:/ThandaGrid_YYH/hardware/pcb/_silk.txt") {
+    printf("FONT_VECTOR|%d\n", FONT_VECTOR);
+    printf("ALIGN_BOTTOM_LEFT|%d\n", ALIGN_BOTTOM_LEFT);
+    B.texts(t) T("board", t);
+    B.wires(w) if (w.layer == 21 || w.layer == 25) printf("LINE|board|%d|%.4f\n", w.layer, u2mm(w.width));
+    B.circles(c) if (c.layer == 21 || c.layer == 25) printf("LINE|board|%d|%.4f\n", c.layer, u2mm(c.width));
+    B.elements(E) {
+      E.texts(t) T(E.name, t);
+      E.package.texts(t) T(E.name + " footprint", t);
+      E.package.wires(w) if (w.layer == 21 || w.layer == 25) printf("LINE|%s|%d|%.4f\n", E.name, w.layer, u2mm(w.width));
+      E.package.circles(c) if (c.layer == 21 || c.layer == 25) printf("LINE|%s|%d|%.4f\n", E.name, c.layer, u2mm(c.width));
+    }
+  }
+}

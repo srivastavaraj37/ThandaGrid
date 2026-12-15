@@ -1,0 +1,10 @@
+// Lists every schematic part with its device, package and library.
+schematic(S) {
+  output("C:/ThandaGrid_YYH/hardware/pcb/_sch_parts.txt") {
+    S.parts(P) {
+      string pkg = "NO-PACKAGE";
+      if (P.device.package) pkg = P.device.package.name;
+      printf("%s|%s|%s|%s|%s|populate=%d\n", P.name, P.device.name, pkg, P.device.library, P.value, P.populate);
+    }
+  }
+}

@@ -1,0 +1,5 @@
+GRID MM 0.01;
+MOVE 'C3' (-19.2 25.19);
+GRID MM 0.5;
+RATSNEST;
+RUN 'C:/ThandaGrid_YYH/hardware/pcb/dump_board.ulp';

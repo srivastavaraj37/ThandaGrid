@@ -1,0 +1,27 @@
+// Lists board elements (position, rotation, package), signals with their pads,
+// routed track lengths per layer, vias, and unrouted airwires.
+board(B) {
+  output("C:/ThandaGrid_YYH/hardware/pcb/_brd_dump.txt") {
+    printf("AREA %.3f %.3f %.3f %.3f\n", u2mm(B.area.x1), u2mm(B.area.y1), u2mm(B.area.x2), u2mm(B.area.y2));
+    B.elements(E) {
+      printf("ELEMENT %s|%s|%s|%.3f|%.3f|%.1f|%s\n", E.name, E.package.name, E.package.library, u2mm(E.x), u2mm(E.y), E.angle, E.value);
+    }
+    B.elements(E2) { E2.package.contacts(C) { if (C.pad) printf("PAD %s|%s|%s|%.6f|%.6f|%.3f|%.3f|%d|%d|%.1f\n", E2.name, C.name, C.signal, u2mm(C.pad.x), u2mm(C.pad.y), u2mm(C.pad.diameter[1]), u2mm(C.pad.drill), C.pad.shape[1], C.pad.elongation, C.pad.angle); if (C.smd) printf("SMD %s|%s|%s|%.6f|%.6f|%.3f|%.3f|%.1f\n", E2.name, C.name, C.signal, u2mm(C.smd.x), u2mm(C.smd.y), u2mm(C.smd.dx), u2mm(C.smd.dy), C.smd.angle); } }
+    B.holes(H) printf("HOLE %.3f %.3f %.3f\n", u2mm(H.x), u2mm(H.y), u2mm(H.drill));
+    B.signals(S) {
+      printf("SIGNAL %s:", S.name);
+      S.contactrefs(C) printf(" %s.%s", C.element.name, C.contact.name);
+      printf("\n");
+      int air = 0, vias = 0;
+      real top = 0, bot = 0;
+      S.wires(W) {
+        real len = sqrt(pow(u2mm(W.x2 - W.x1), 2) + pow(u2mm(W.y2 - W.y1), 2));
+        if (W.layer == 19) { air++; printf("  AIR %s (%.4f %.4f) (%.4f %.4f) len=%.4f\n", S.name, u2mm(W.x1), u2mm(W.y1), u2mm(W.x2), u2mm(W.y2), len); }
+        if (W.layer == 1) top += len;
+        if (W.layer == 16 || W.layer == 304) bot += len;
+      }
+      S.vias(V) vias++;
+      printf("  ROUTE %s top=%.1f bottom=%.1f vias=%d airwires=%d\n", S.name, top, bot, vias, air);
+    }
+  }
+}

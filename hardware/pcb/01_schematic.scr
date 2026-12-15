@@ -1,0 +1,209 @@
+# ThandaPuck v1 - schematic
+# Run in an EMPTY schematic of a new Fusion Electronics design:
+#   SCRIPT 'C:/ThandaGrid_YYH/hardware/pcb/01_schematic.scr'
+# Libraries that must be "in use": your own ESP32-DEVKITC-32E, mini_360_buck and
+# Connector, plus rcl, adafruit, SparkFun-LED, SparkFun-Sensors,
+# SparkFun-Capacitors, pinhead, supply1.
+# All coordinates are millimetres on the standard 2.54 mm (0.1 inch) grid.
+
+GRID MM 2.54;
+SET WIRE_BEND 2;
+
+# ---------- parts ----------
+ADD 'ESP32-DEVKITC-32E@ESP32-DEVKITC-32E' 'U1' R0 (60.96 0);
+
+# IR LED driver
+ADD 'R-EU_R1206@rcl' 'R1' R0  (-81.28 0);
+ADD '2N2222@adafruit' 'Q1' R0 (-68.58 0);
+ADD 'R-EU_R1206@rcl' 'R2' R90 (-73.66 -7.62);
+ADD 'LED-IRTSAL6100@SparkFun-LED' 'D1' R0 (-66.04 17.78);
+ADD 'LED-IRTSAL6100@SparkFun-LED' 'D2' R0 (-53.34 17.78);
+ADD 'LED-IRTSAL6100@SparkFun-LED' 'D3' R0 (-40.64 17.78);
+ADD 'R-EU_R1206@rcl' 'R3' R90 (-66.04 27.94);
+ADD 'R-EU_R1206@rcl' 'R4' R90 (-53.34 27.94);
+ADD 'R-EU_R1206@rcl' 'R5' R90 (-40.64 27.94);
+ADD '100UF-POLAR-RADIAL-2.5MM-25V-20%@SparkFun-Capacitors' 'C1' R0 (-27.94 22.86);
+ADD 'C-EUC1206@rcl' 'C2' R0 (-17.78 22.86);
+
+# IR receiver
+ADD 'TSOP38238@SparkFun-Sensors' 'U2' R0 (-30.48 -50.8);
+ADD 'R-EU_R1206@rcl' 'R6' R0 (-66.04 -43.18);
+ADD 'C-EUC1206@rcl' 'C3' R0 (-55.88 -48.26);
+
+# Sensor headers
+ADD 'PINHD-1X3@pinhead' 'JP1' R0 (132.08 -25.4);
+ADD 'PINHD-1X4@pinhead' 'JP2' R0 (132.08 12.7);
+
+# Power input: 2-pin terminal block -> Mini-360 buck (set to 5.0 V) -> +5V
+ADD 'MINI_360_BUCK@mini_360_buck' 'U3' R0 (139.7 45.72);
+ADD '2828XX-2282837-2@Connector' 'J1' MR0 (101.6 76.2);
+
+# Supply symbols
+ADD '+5V@supply1'  'P+1' R0 (-53.34 40.64);
+ADD '+3V3@supply1' 'P+2' R0 (-76.2 -35.56);
+ADD 'GND@supply1' 'GND1' R0 (-73.66 -17.78);
+ADD 'GND@supply1' 'GND2' R0 (-66.04 -17.78);
+ADD 'GND@supply1' 'GND3' R0 (-22.86 10.16);
+ADD 'GND@supply1' 'GND4' R0 (-50.8 -66.04);
+
+# ---------- values ----------
+VALUE R1 '220';
+VALUE R2 '10k';
+VALUE R3 '33';
+VALUE R4 '33';
+VALUE R5 '33';
+VALUE R6 '100';
+VALUE C1 '100uF';
+VALUE C2 '0.1uF';
+VALUE C3 '10uF';
+VALUE JP1 'DHT11';
+VALUE JP2 'SHT31';
+VALUE U3 'Mini-360 5V';
+
+# ---------- LED driver nets ----------
+NET 'IR_DRV' (-86.36 0) (-91.44 0);
+NET 'Q1_B' (-76.2 0) (-73.66 0);
+NET 'Q1_B' (-73.66 0) (-71.12 0);
+NET 'Q1_B' (-73.66 0) (-73.66 -2.54);
+JUNCTION (-73.66 0);
+NET 'GND' (-73.66 -12.7) (-73.66 -15.24);
+NET 'GND' (-66.04 -5.08) (-66.04 -15.24);
+
+NET 'LED_K' (-66.04 5.08) (-66.04 10.16);
+NET 'LED_K' (-66.04 10.16) (-66.04 12.7);
+NET 'LED_K' (-66.04 10.16) (-53.34 10.16);
+NET 'LED_K' (-53.34 10.16) (-40.64 10.16);
+NET 'LED_K' (-53.34 10.16) (-53.34 12.7);
+NET 'LED_K' (-40.64 10.16) (-40.64 12.7);
+JUNCTION (-66.04 10.16);
+JUNCTION (-53.34 10.16);
+
+NET 'LED1_A' (-66.04 20.32) (-66.04 22.86);
+NET 'LED2_A' (-53.34 20.32) (-53.34 22.86);
+NET 'LED3_A' (-40.64 20.32) (-40.64 22.86);
+
+NET '+5V' (-66.04 33.02) (-66.04 35.56);
+NET '+5V' (-66.04 35.56) (-53.34 35.56);
+NET '+5V' (-53.34 33.02) (-53.34 35.56);
+NET '+5V' (-53.34 35.56) (-53.34 38.1);
+NET '+5V' (-53.34 35.56) (-40.64 35.56);
+NET '+5V' (-40.64 33.02) (-40.64 35.56);
+NET '+5V' (-40.64 35.56) (-27.94 35.56);
+NET '+5V' (-27.94 25.4) (-27.94 35.56);
+NET '+5V' (-27.94 35.56) (-17.78 35.56);
+NET '+5V' (-17.78 25.4) (-17.78 35.56);
+JUNCTION (-53.34 35.56);
+JUNCTION (-40.64 35.56);
+JUNCTION (-27.94 35.56);
+
+NET 'GND' (-27.94 17.78) (-27.94 15.24);
+NET 'GND' (-27.94 15.24) (-22.86 15.24);
+NET 'GND' (-22.86 15.24) (-17.78 15.24);
+NET 'GND' (-17.78 17.78) (-17.78 15.24);
+NET 'GND' (-22.86 15.24) (-22.86 12.7);
+JUNCTION (-22.86 15.24);
+
+# ---------- IR receiver nets ----------
+NET '+3V3' (-71.12 -43.18) (-76.2 -43.18);
+NET '+3V3' (-76.2 -43.18) (-76.2 -38.1);
+NET 'RX_VCC' (-60.96 -43.18) (-55.88 -43.18);
+NET 'RX_VCC' (-55.88 -43.18) (-55.88 -45.72);
+NET 'RX_VCC' (-55.88 -43.18) (-40.64 -43.18);
+NET 'RX_VCC' (-40.64 -43.18) (-40.64 -48.26);
+NET 'RX_VCC' (-40.64 -48.26) (-38.1 -48.26);
+JUNCTION (-55.88 -43.18);
+NET 'IR_RX' (-38.1 -50.8) (-43.18 -50.8);
+NET 'GND' (-38.1 -53.34) (-45.72 -53.34);
+NET 'GND' (-45.72 -53.34) (-45.72 -60.96);
+NET 'GND' (-55.88 -53.34) (-55.88 -60.96);
+NET 'GND' (-55.88 -60.96) (-50.8 -60.96);
+NET 'GND' (-50.8 -60.96) (-45.72 -60.96);
+NET 'GND' (-50.8 -60.96) (-50.8 -63.5);
+JUNCTION (-50.8 -60.96);
+
+# ---------- ESP32 pin stubs ----------
+NET '+3V3'     (40.64 22.86)  (35.56 22.86);
+NET 'DHT_DATA' (40.64 5.08)   (35.56 5.08);
+NET 'IR_DRV'   (40.64 0)      (35.56 0);
+NET 'GND'      (40.64 -10.16) (35.56 -10.16);
+NET 'IR_RX'    (40.64 -12.7)  (35.56 -12.7);
+NET '+5V'      (40.64 -22.86) (35.56 -22.86);
+NET 'GND'      (81.28 22.86)  (86.36 22.86);
+NET 'SCL'      (81.28 17.78)  (86.36 17.78);
+NET 'SDA'      (81.28 10.16)  (86.36 10.16);
+NET 'GND'      (81.28 7.62)   (86.36 7.62);
+
+# ---------- header stubs ----------
+# JP1 DHT11: 1 = 3V3, 2 = DATA (GPIO33), 3 = GND
+NET '+3V3'     (129.54 -22.86) (124.46 -22.86);
+NET 'DHT_DATA' (129.54 -25.4)  (124.46 -25.4);
+NET 'GND'      (129.54 -27.94) (124.46 -27.94);
+# JP2 SHT31: 1 = 3V3, 2 = GND, 3 = SDA (GPIO21), 4 = SCL (GPIO22)
+NET '+3V3' (129.54 17.78) (124.46 17.78);
+NET 'GND'  (129.54 15.24) (124.46 15.24);
+NET 'SDA'  (129.54 12.7)  (124.46 12.7);
+NET 'SCL'  (129.54 10.16) (124.46 10.16);
+
+# ---------- power input and buck ----------
+# J1: 1 = GND, 2 = VIN (same order as the Robofest POWER connector)
+NET 'GND' (106.68 78.74) (111.76 78.74);
+NET 'VIN' (106.68 76.2) (119.38 76.2);
+NET 'VIN' (119.38 76.2) (121.92 76.2);
+NET 'VIN' (119.38 66.04) (119.38 76.2);
+NET 'VIN' (121.92 66.04) (121.92 76.2);
+JUNCTION (119.38 76.2);
+NET 'GND' (127 66.04) (127 76.2);
+NET 'GND' (129.54 66.04) (129.54 76.2);
+NET 'GND' (127 76.2) (129.54 76.2);
+NET 'GND' (129.54 76.2) (134.62 76.2);
+JUNCTION (129.54 76.2);
+NET '+5V' (119.38 55.88) (119.38 45.72);
+NET '+5V' (121.92 55.88) (121.92 45.72);
+NET '+5V' (121.92 45.72) (119.38 45.72);
+NET '+5V' (119.38 45.72) (114.3 45.72);
+JUNCTION (119.38 45.72);
+NET 'GND' (127 55.88) (127 45.72);
+NET 'GND' (129.54 55.88) (129.54 45.72);
+NET 'GND' (127 45.72) (129.54 45.72);
+NET 'GND' (129.54 45.72) (134.62 45.72);
+JUNCTION (129.54 45.72);
+
+# ---------- net labels ----------
+LABEL R0 (109.22 78.74) (111.76 78.74);
+LABEL R0 (132.08 76.2) (134.62 76.2);
+LABEL R180 (116.84 45.72) (114.3 45.72);
+LABEL R0 (132.08 45.72) (134.62 45.72);
+LABEL R180 (-88.9 0) (-91.44 0);
+LABEL R180 (-40.64 -50.8) (-43.18 -50.8);
+LABEL R180 (38.1 22.86)  (35.56 22.86);
+LABEL R180 (38.1 5.08)   (35.56 5.08);
+LABEL R180 (38.1 0)      (35.56 0);
+LABEL R180 (38.1 -10.16) (35.56 -10.16);
+LABEL R180 (38.1 -12.7)  (35.56 -12.7);
+LABEL R180 (38.1 -22.86) (35.56 -22.86);
+LABEL R0 (83.82 22.86) (86.36 22.86);
+LABEL R0 (83.82 17.78) (86.36 17.78);
+LABEL R0 (83.82 10.16) (86.36 10.16);
+LABEL R0 (83.82 7.62)  (86.36 7.62);
+LABEL R180 (127 -22.86) (124.46 -22.86);
+LABEL R180 (127 -25.4)  (124.46 -25.4);
+LABEL R180 (127 -27.94) (124.46 -27.94);
+LABEL R180 (127 17.78) (124.46 17.78);
+LABEL R180 (127 15.24) (124.46 15.24);
+LABEL R180 (127 12.7)  (124.46 12.7);
+LABEL R180 (127 10.16) (124.46 10.16);
+
+# ---------- title ----------
+LAYER 97;
+CHANGE SIZE 3.81;
+TEXT 'ThandaPuck v1' R0 (-91.44 50.8);
+CHANGE SIZE 1.778;
+TEXT 'IR LED driver: 3 x 940 nm LED, 100 mA each, switched by Q1 from GPIO26' R0 (-91.44 45.72);
+TEXT 'IR receiver TSOP38238: OUT to GPIO13' R0 (-91.44 -30.48);
+TEXT 'Power: J1 (7 to 23 V DC) -> Mini-360 buck -> +5V -> ESP32 EXT_5V and IR LEDs' R0 (93.98 86.36);
+TEXT 'Set the Mini-360 output to 5.0 V BEFORE plugging in the ESP32.' R0 (93.98 83.82);
+LAYER 91;
+
+GRID INCH 0.1;
+WINDOW FIT;
+ERC;

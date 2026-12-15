@@ -1,0 +1,86 @@
+Netlist
+
+Exported from ThandaPuck v1 PCB (~recovered).sch at 16/12/2026 1:06 am
+
+EAGLE Version 9.7.0 Copyright (c) 1988-2026 Autodesk, Inc.
+
+Net      Part     Pad      Pin        Sheet
+
++3V3     JP1      1        1          1
+         JP2      1        1          1
+         R6       1        1          1
+         U1       J2_1     3V3        1
+
++5V      C1       1        +          1
+         C2       1        1          1
+         R3       2        2          1
+         R4       2        2          1
+         R5       2        2          1
+         U1       J2_19    EXT_5V     1
+         U3       OUT1+    OUT1+      1
+         U3       OUT2+    OUT2+      1
+
+DHT_DATA JP1      2        2          1
+         U1       J2_8     IO33       1
+
+GND      C1       2        -          1
+         C2       2        2          1
+         C3       2        2          1
+         J1       1        1          1
+         JP1      3        3          1
+         JP2      2        2          1
+         Q1       E        E          1
+         R2       1        1          1
+         U1       J2_14    GND_J2_14  1
+         U1       J3_1     GND_J3_1   1
+         U1       J3_7     GND_J3_7   1
+         U2       2        GND        1
+         U3       IN1-     IN1-       1
+         U3       IN2-     IN2-       1
+         U3       OUT1-    OUT1-      1
+         U3       OUT2-    OUT2-      1
+
+IR_DRV   R1       1        1          1
+         U1       J2_10    IO26       1
+
+IR_RX    U1       J2_15    IO13       1
+         U2       1        OUT        1
+
+LED1_A   D1       A        A          1
+         R3       1        1          1
+
+LED2_A   D2       A        A          1
+         R4       1        1          1
+
+LED3_A   D3       A        A          1
+         R5       1        1          1
+
+LED_K    D1       K        C          1
+         D2       K        C          1
+         D3       K        C          1
+         Q1       C        C          1
+
+Q1_B     Q1       B        B          1
+         R1       2        2          1
+         R2       2        2          1
+
+RX_VCC   C3       1        1          1
+         R6       2        2          1
+         U2       3        VS         1
+
+SCL      JP2      4        4          1
+         U1       J3_3     IO22       1
+
+SDA      JP2      3        3          1
+         U1       J3_6     IO21       1
+
+VBAT     J1       2        2          1
+         J2       1        1          1
+
+VIN      D4       C        C          1
+         U3       IN1+     IN1+       1
+         U3       IN2+     IN2+       1
+
+VSW      D4       A        A          1
+         J2       2        2          1
+

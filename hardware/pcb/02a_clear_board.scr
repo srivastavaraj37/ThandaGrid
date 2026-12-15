@@ -1,0 +1,5 @@
+# Clears the whole board so 02_board.scr can rebuild it
+DISPLAY ALL;
+DELETE SIGNALS;
+GROUP ALL;
+DELETE (>0 0);

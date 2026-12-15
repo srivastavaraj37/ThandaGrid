@@ -1,0 +1,6 @@
+# ThandaPuck v1 - standard designators for the two terminal blocks
+NAME POWER J1;
+NAME SWITCH J2;
+VALUE J1 'BATT 7.4V';
+VALUE J2 'ON/OFF SW';
+EXPORT NETLIST 'C:/ThandaGrid_YYH/hardware/pcb/_netlist.txt';

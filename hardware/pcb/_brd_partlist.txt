@@ -1,0 +1,13 @@
+Partlist
+
+Exported from .brd at 14/12/2026 7:48 pm
+
+EAGLE Version 9.7.0 Copyright (c) 1988-2026 Autodesk, Inc.
+
+Assembly variant: 
+
+Part     Value             Package                  Library           Position (mil)        Orientation
+
+J1       2828XX-2282837-2  TERMBLK_508-2N           Connector         (-950 2650)           R0
+U1       ESP32-DEVKITC-32E MODULE_ESP32-DEVKITC-32E ESP32-DEVKITC-32E (-1100 1050)          R0
+U3       Mini-360 5V       MINI_360_BUCK            mini_360_buck     (-2350 50)            R0

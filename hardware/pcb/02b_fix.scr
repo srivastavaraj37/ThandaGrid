@@ -1,0 +1,28 @@
+# One-off repair: re-add the three modules and rebuild all connections
+GRID MM 0.5;
+ADD 'MODULE_ESP32-DEVKITC-32E@C:/ThandaGrid_YYH/hardware/pcb/lib/ESP32-DEVKITC-32E.lbr' 'U1' R0 (0 8);
+ADD 'MINI_360_BUCK@C:/ThandaGrid_YYH/hardware/pcb/lib/mini_360_buck.lbr' 'U3' R0 (16.5 -17);
+ADD 'TERMBLK_508-2N@Connector' 'J1' R180 (30.08 12);
+VALUE 'U3' 'Mini-360 5V';
+DELETE SIGNALS;
+SIGNAL '+3V3' 'JP1' '1' 'JP2' '1' 'R6' '1' 'U1' 'J2_1';
+SIGNAL '+5V' 'C1' '1' 'C2' '1' 'R3' '2' 'R4' '2' 'R5' '2' 'U1' 'J2_19' 'U3' 'OUT1+' 'U3' 'OUT2+';
+SIGNAL 'DHT_DATA' 'JP1' '2' 'U1' 'J2_8';
+SIGNAL 'GND' 'C1' '2' 'C2' '2' 'C3' '2' 'J1' '1' 'JP1' '3' 'JP2' '2' 'Q1' 'E' 'R2' '1' 'U1' 'J2_14' 'U1' 'J3_1' 'U1' 'J3_7' 'U2' '2' 'U3' 'IN1-' 'U3' 'IN2-' 'U3' 'OUT1-' 'U3' 'OUT2-';
+SIGNAL 'IR_DRV' 'R1' '1' 'U1' 'J2_10';
+SIGNAL 'IR_RX' 'U1' 'J2_15' 'U2' '1';
+SIGNAL 'LED1_A' 'D1' 'A' 'R3' '1';
+SIGNAL 'LED2_A' 'D2' 'A' 'R4' '1';
+SIGNAL 'LED3_A' 'D3' 'A' 'R5' '1';
+SIGNAL 'LED_K' 'D1' 'K' 'D2' 'K' 'D3' 'K' 'Q1' 'C';
+SIGNAL 'Q1_B' 'Q1' 'B' 'R1' '2' 'R2' '2';
+SIGNAL 'RX_VCC' 'C3' '1' 'R6' '2' 'U2' '3';
+SIGNAL 'SCL' 'JP2' '4' 'U1' 'J3_3';
+SIGNAL 'SDA' 'JP2' '3' 'U1' 'J3_6';
+SIGNAL 'VIN' 'J1' '2' 'U3' 'IN1+' 'U3' 'IN2+';
+LAYER 1;
+DISPLAY NONE;
+DISPLAY 1 16 17 18 19 20 21 23 25 39 41 42 43 44 45 51;
+RATSNEST;
+WINDOW FIT;
+RUN 'C:/ThandaGrid_YYH/hardware/pcb/dump_board.ulp';

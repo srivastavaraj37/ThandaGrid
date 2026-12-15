@@ -1,0 +1,291 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE eagle SYSTEM "eagle.dtd">
+<eagle version="9.7.0">
+<drawing>
+<settings>
+<setting alwaysvectorfont="no"/>
+<setting keepoldvectorfont="yes"/>
+<setting verticaltext="up"/>
+</settings>
+<grid distance="0.1" unitdist="inch" unit="inch" style="lines" multiple="1" display="yes" altdistance="0.01" altunitdist="inch" altunit="inch"/>
+<layers>
+<layer number="1" name="Top" blackcolor="0xccc90d0c" whitecolor="0xccc90d0c" coloredcolor="0xccc90d0c" blackhighlight="0xccc90000" whitehighlight="0xccc90000" coloredhighlight="0xccc90000" fill="1" visible="yes" active="yes"/>
+<layer number="16" name="Bottom" blackcolor="0xcc0696d7" whitecolor="0xcc0696d7" coloredcolor="0xcc0696d7" blackhighlight="0xcc0097d7" whitehighlight="0xcc0097d7" coloredhighlight="0xcc0097d7" fill="1" visible="yes" active="yes"/>
+<layer number="17" name="Pads" blackcolor="0xcc3ddc97" whitecolor="0xcc0dab76" coloredcolor="0xcc0dab76" blackhighlight="0xcc00dc79" whitehighlight="0xcc00ab6f" coloredhighlight="0xcc00ab6f" fill="1" visible="yes" active="yes"/>
+<layer number="18" name="Vias" blackcolor="0xcc3ddc97" whitecolor="0xcc0dab76" coloredcolor="0xcc0dab76" blackhighlight="0xcc00dc79" whitehighlight="0xcc00ab6f" coloredhighlight="0xcc00ab6f" fill="1" visible="yes" active="yes"/>
+<layer number="19" name="Unrouted" blackcolor="0xccc8c832" whitecolor="0xbbc8c832" coloredcolor="0xbbc8c832" blackhighlight="0xccc8c800" whitehighlight="0xbbc8c800" coloredhighlight="0xbbc8c800" fill="1" visible="yes" active="yes"/>
+<layer number="20" name="Dimension" blackcolor="0xcceec643" whitecolor="0xcceec643" coloredcolor="0xcceec643" blackhighlight="0xcceeb300" whitehighlight="0xcceeb300" coloredhighlight="0xcceeb300" fill="1" visible="yes" active="yes"/>
+<layer number="21" name="tPlace" blackcolor="0xccc8c8c8" whitecolor="0xbb808080" coloredcolor="0xbb808080" blackhighlight="0xccc8c8c8" whitehighlight="0xbb808080" coloredhighlight="0xbb808080" fill="1" visible="yes" active="yes"/>
+<layer number="22" name="bPlace" blackcolor="0xccc8c8c8" whitecolor="0xbb808080" coloredcolor="0xbb808080" blackhighlight="0xccc8c8c8" whitehighlight="0xbb808080" coloredhighlight="0xbb808080" fill="1" visible="yes" active="yes"/>
+<layer number="23" name="tOrigins" blackcolor="0xccafd134" whitecolor="0xccafd134" coloredcolor="0xccafd134" blackhighlight="0xcca7d100" whitehighlight="0xcca7d100" coloredhighlight="0xcca7d100" fill="1" visible="yes" active="yes"/>
+<layer number="24" name="bOrigins" blackcolor="0xccafd134" whitecolor="0xccafd134" coloredcolor="0xccafd134" blackhighlight="0xcca7d100" whitehighlight="0xcca7d100" coloredhighlight="0xcca7d100" fill="1" visible="yes" active="yes"/>
+<layer number="25" name="tNames" blackcolor="0xccf5f5f5" whitecolor="0xbb808080" coloredcolor="0xbb808080" blackhighlight="0xccf5f5f5" whitehighlight="0xbb808080" coloredhighlight="0xbb808080" fill="1" visible="yes" active="yes"/>
+<layer number="26" name="bNames" blackcolor="0xccc8c8c8" whitecolor="0xbb808080" coloredcolor="0xbb808080" blackhighlight="0xccc8c8c8" whitehighlight="0xbb808080" coloredhighlight="0xbb808080" fill="1" visible="yes" active="yes"/>
+<layer number="27" name="tValues" blackcolor="0xccc8c8c8" whitecolor="0xbb808080" coloredcolor="0xbb808080" blackhighlight="0xccc8c8c8" whitehighlight="0xbb808080" coloredhighlight="0xbb808080" fill="1" visible="yes" active="yes"/>
+<layer number="28" name="bValues" blackcolor="0xccc8c8c8" whitecolor="0xbb808080" coloredcolor="0xbb808080" blackhighlight="0xccc8c8c8" whitehighlight="0xbb808080" coloredhighlight="0xbb808080" fill="1" visible="yes" active="yes"/>
+<layer number="29" name="tStop" blackcolor="0xccc8c8c8" whitecolor="0xbb808080" coloredcolor="0xbb808080" blackhighlight="0xccc8c8c8" whitehighlight="0xbb808080" coloredhighlight="0xbb808080" fill="3" visible="yes" active="yes"/>
+<layer number="30" name="bStop" blackcolor="0xccc8c8c8" whitecolor="0xbb808080" coloredcolor="0xbb808080" blackhighlight="0xccc8c8c8" whitehighlight="0xbb808080" coloredhighlight="0xbb808080" fill="6" visible="no" active="yes"/>
+<layer number="31" name="tCream" blackcolor="0xccc8c8c8" whitecolor="0xbb808080" coloredcolor="0xbb808080" blackhighlight="0xccc8c8c8" whitehighlight="0xbb808080" coloredhighlight="0xbb808080" fill="4" visible="yes" active="yes"/>
+<layer number="32" name="bCream" blackcolor="0xccc8c8c8" whitecolor="0xbb808080" coloredcolor="0xbb808080" blackhighlight="0xccc8c8c8" whitehighlight="0xbb808080" coloredhighlight="0xbb808080" fill="5" visible="no" active="yes"/>
+<layer number="33" name="tFinish" blackcolor="0xccc8c832" whitecolor="0xbbc8c832" coloredcolor="0xbbc8c832" blackhighlight="0xccc8c800" whitehighlight="0xbbc8c800" coloredhighlight="0xbbc8c800" fill="3" visible="no" active="yes"/>
+<layer number="34" name="bFinish" blackcolor="0xccc8c832" whitecolor="0xbbc8c832" coloredcolor="0xbbc8c832" blackhighlight="0xccc8c800" whitehighlight="0xbbc8c800" coloredhighlight="0xbbc8c800" fill="6" visible="no" active="yes"/>
+<layer number="35" name="tGlue" blackcolor="0xccc8c8c8" whitecolor="0xbb808080" coloredcolor="0xbb808080" blackhighlight="0xccc8c8c8" whitehighlight="0xbb808080" coloredhighlight="0xbb808080" fill="4" visible="no" active="yes"/>
+<layer number="36" name="bGlue" blackcolor="0xccc8c8c8" whitecolor="0xbb808080" coloredcolor="0xbb808080" blackhighlight="0xccc8c8c8" whitehighlight="0xbb808080" coloredhighlight="0xbb808080" fill="5" visible="no" active="yes"/>
+<layer number="37" name="tTest" blackcolor="0xccc8c8c8" whitecolor="0xbb808080" coloredcolor="0xbb808080" blackhighlight="0xccc8c8c8" whitehighlight="0xbb808080" coloredhighlight="0xbb808080" fill="1" visible="no" active="yes"/>
+<layer number="38" name="bTest" blackcolor="0xccc8c8c8" whitecolor="0xbb808080" coloredcolor="0xbb808080" blackhighlight="0xccc8c8c8" whitehighlight="0xbb808080" coloredhighlight="0xbb808080" fill="1" visible="no" active="yes"/>
+<layer number="39" name="tKeepout" blackcolor="0xccc90d0c" whitecolor="0xccc90d0c" coloredcolor="0xccc90d0c" blackhighlight="0xccc90000" whitehighlight="0xccc90000" coloredhighlight="0xccc90000" fill="11" visible="yes" active="yes"/>
+<layer number="40" name="bKeepout" blackcolor="0xcc0696d7" whitecolor="0xcc0696d7" coloredcolor="0xcc0696d7" blackhighlight="0xcc0097d7" whitehighlight="0xcc0097d7" coloredhighlight="0xcc0097d7" fill="11" visible="yes" active="yes"/>
+<layer number="41" name="tRestrict" blackcolor="0xccc90d0c" whitecolor="0xccc90d0c" coloredcolor="0xccc90d0c" blackhighlight="0xccc90000" whitehighlight="0xccc90000" coloredhighlight="0xccc90000" fill="10" visible="yes" active="yes"/>
+<layer number="42" name="bRestrict" blackcolor="0xcc0696d7" whitecolor="0xcc0696d7" coloredcolor="0xcc0696d7" blackhighlight="0xcc0097d7" whitehighlight="0xcc0097d7" coloredhighlight="0xcc0097d7" fill="10" visible="yes" active="yes"/>
+<layer number="43" name="vRestrict" blackcolor="0xcc3ddc97" whitecolor="0xcc0dab76" coloredcolor="0xcc0dab76" blackhighlight="0xcc00dc79" whitehighlight="0xcc00ab6f" coloredhighlight="0xcc00ab6f" fill="10" visible="yes" active="yes"/>
+<layer number="44" name="Drills" blackcolor="0xccc8c8c8" whitecolor="0xbb808080" coloredcolor="0xbb808080" blackhighlight="0xccc8c8c8" whitehighlight="0xbb808080" coloredhighlight="0xbb808080" fill="1" visible="no" active="yes"/>
+<layer number="45" name="Holes" blackcolor="0xccc8c8c8" whitecolor="0xbb808080" coloredcolor="0xbb808080" blackhighlight="0xccc8c8c8" whitehighlight="0xbb808080" coloredhighlight="0xbb808080" fill="1" visible="no" active="yes"/>
+<layer number="46" name="Milling" blackcolor="0xcc32c8c8" whitecolor="0xb432c8c8" coloredcolor="0xb432c8c8" blackhighlight="0xcc00c8c8" whitehighlight="0xb400c8c8" coloredhighlight="0xb400c8c8" fill="1" visible="no" active="yes"/>
+<layer number="47" name="Measures" blackcolor="0xccc8c8c8" whitecolor="0xbb808080" coloredcolor="0xbb808080" blackhighlight="0xccc8c8c8" whitehighlight="0xbb808080" coloredhighlight="0xbb808080" fill="1" visible="no" active="yes"/>
+<layer number="48" name="Document" blackcolor="0xccc8c8c8" whitecolor="0xbb808080" coloredcolor="0xbb808080" blackhighlight="0xccc8c8c8" whitehighlight="0xbb808080" coloredhighlight="0xbb808080" fill="1" visible="yes" active="yes"/>
+<layer number="49" name="Reference" blackcolor="0xccc8c8c8" whitecolor="0xbb808080" coloredcolor="0xbb808080" blackhighlight="0xccc8c8c8" whitehighlight="0xbb808080" coloredhighlight="0xbb808080" fill="1" visible="yes" active="yes"/>
+<layer number="51" name="tDocu" blackcolor="0xccc8c8c8" whitecolor="0xbb808080" coloredcolor="0xbb808080" blackhighlight="0xccc8c8c8" whitehighlight="0xbb808080" coloredhighlight="0xbb808080" fill="1" visible="yes" active="yes"/>
+<layer number="52" name="bDocu" blackcolor="0xccc8c8c8" whitecolor="0xbb808080" coloredcolor="0xbb808080" blackhighlight="0xccc8c8c8" whitehighlight="0xbb808080" coloredhighlight="0xbb808080" fill="1" visible="yes" active="yes"/>
+<layer number="90" name="Modules" blackcolor="0xccffba08" whitecolor="0xccffba08" coloredcolor="0xccffba08" blackhighlight="0xccffb700" whitehighlight="0xccffb700" coloredhighlight="0xccffb700" fill="1" visible="yes" active="yes"/>
+<layer number="91" name="Nets" blackcolor="0xcc3ddc97" whitecolor="0xcc097952" coloredcolor="0xcc0dab76" blackhighlight="0xcc00dc79" whitehighlight="0xcc00794f" coloredhighlight="0xcc00ab6f" fill="1" visible="yes" active="yes"/>
+<layer number="92" name="Busses" blackcolor="0xcc0696d7" whitecolor="0xcc0696d7" coloredcolor="0xcc0696d7" blackhighlight="0xcc0097d7" whitehighlight="0xcc0097d7" coloredhighlight="0xcc0097d7" fill="1" visible="yes" active="yes"/>
+<layer number="93" name="Pins" blackcolor="0xcc3ddc97" whitecolor="0xcc0dab76" coloredcolor="0xcc0dab76" blackhighlight="0xcc00dc79" whitehighlight="0xcc00ab6f" coloredhighlight="0xcc00ab6f" fill="1" visible="yes" active="yes"/>
+<layer number="94" name="Symbols" blackcolor="0xccc90d0c" whitecolor="0xccc90d0c" coloredcolor="0xccc90d0c" blackhighlight="0xccc90000" whitehighlight="0xccc90000" coloredhighlight="0xccc90000" fill="1" visible="yes" active="yes"/>
+<layer number="95" name="Names" blackcolor="0xccc8c8c8" whitecolor="0xbb000000" coloredcolor="0xbb808080" blackhighlight="0xccc8c8c8" whitehighlight="0xbb000000" coloredhighlight="0xbb808080" fill="1" visible="yes" active="yes"/>
+<layer number="96" name="Values" blackcolor="0xccc8c8c8" whitecolor="0xbb000000" coloredcolor="0xbb808080" blackhighlight="0xccc8c8c8" whitehighlight="0xbb000000" coloredhighlight="0xbb808080" fill="1" visible="yes" active="yes"/>
+<layer number="97" name="Info" blackcolor="0xccc8c8c8" whitecolor="0xbb000000" coloredcolor="0xbb808080" blackhighlight="0xccc8c8c8" whitehighlight="0xbb000000" coloredhighlight="0xbb808080" fill="1" visible="yes" active="yes"/>
+<layer number="98" name="Guide" blackcolor="0xccc8c832" whitecolor="0xbbc8c832" coloredcolor="0xbbc8c832" blackhighlight="0xccc8c800" whitehighlight="0xbbc8c800" coloredhighlight="0xbbc8c800" fill="1" visible="yes" active="yes"/>
+</layers>
+<library>
+<packages>
+<package name="MODULE_ESP32-DEVKITC-32E" use_placeholder="yes">
+<text x="-9.2075" y="31.4325" size="1.27" layer="25">&gt;NAME</text>
+<text x="-13.97" y="-25.7175" size="1.27" layer="27">&gt;VALUE</text>
+<wire x1="-13.97" y1="-23.13" x2="-13.97" y2="23.13" width="0.127" layer="51"/>
+<wire x1="-12.97" y1="-24.13" x2="-4.05" y2="-24.13" width="0.127" layer="51"/>
+<wire x1="4.05" y1="-24.13" x2="12.97" y2="-24.13" width="0.127" layer="51"/>
+<wire x1="13.97" y1="-23.13" x2="13.97" y2="23.13" width="0.127" layer="51"/>
+<wire x1="-12.97" y1="24.13" x2="-9" y2="24.13" width="0.127" layer="51"/>
+<wire x1="9" y1="24.13" x2="12.97" y2="24.13" width="0.127" layer="51"/>
+<wire x1="-12.97" y1="-24.13" x2="-13.97" y2="-23.13" width="0.127" layer="51" curve="-90"/>
+<wire x1="13.97" y1="-23.13" x2="12.97" y2="-24.13" width="0.127" layer="51" curve="-90"/>
+<wire x1="12.97" y1="24.13" x2="13.97" y2="23.13" width="0.127" layer="51" curve="-90"/>
+<wire x1="-13.97" y1="23.13" x2="-12.97" y2="24.13" width="0.127" layer="51" curve="-90"/>
+<wire x1="-9" y1="24.13" x2="-9" y2="30.87" width="0.127" layer="51"/>
+<wire x1="-9" y1="30.87" x2="9" y2="30.87" width="0.127" layer="51"/>
+<wire x1="9" y1="30.87" x2="9" y2="24.13" width="0.127" layer="51"/>
+<wire x1="-4.05" y1="-24.13" x2="-4.05" y2="-25.13" width="0.127" layer="51"/>
+<wire x1="-4.05" y1="-25.13" x2="4.05" y2="-25.13" width="0.127" layer="51"/>
+<wire x1="4.05" y1="-25.13" x2="4.05" y2="-24.13" width="0.127" layer="51"/>
+<wire x1="-14.22" y1="-24.38" x2="-4.3" y2="-24.38" width="0.05" layer="39"/>
+<wire x1="-4.3" y1="-24.38" x2="-4.3" y2="-25.38" width="0.05" layer="39"/>
+<wire x1="-4.3" y1="-25.38" x2="4.3" y2="-25.38" width="0.05" layer="39"/>
+<wire x1="4.3" y1="-25.38" x2="4.3" y2="-24.38" width="0.05" layer="39"/>
+<wire x1="4.3" y1="-24.38" x2="14.22" y2="-24.38" width="0.05" layer="39"/>
+<wire x1="14.22" y1="-24.38" x2="14.22" y2="24.38" width="0.05" layer="39"/>
+<wire x1="14.22" y1="24.38" x2="9.25" y2="24.38" width="0.05" layer="39"/>
+<wire x1="9.25" y1="24.38" x2="9.25" y2="31.12" width="0.05" layer="39"/>
+<wire x1="9.25" y1="31.12" x2="-9.25" y2="31.12" width="0.05" layer="39"/>
+<wire x1="-9.25" y1="31.12" x2="-9.25" y2="24.38" width="0.05" layer="39"/>
+<wire x1="-9.25" y1="24.38" x2="-14.22" y2="24.38" width="0.05" layer="39"/>
+<wire x1="-14.22" y1="24.38" x2="-14.22" y2="-24.38" width="0.05" layer="39"/>
+<wire x1="-13.97" y1="-23.13" x2="-13.97" y2="23.13" width="0.127" layer="21"/>
+<wire x1="-12.97" y1="-24.13" x2="-4.05" y2="-24.13" width="0.127" layer="21"/>
+<wire x1="4.05" y1="-24.13" x2="12.97" y2="-24.13" width="0.127" layer="21"/>
+<wire x1="13.97" y1="-23.13" x2="13.97" y2="23.13" width="0.127" layer="21"/>
+<wire x1="-12.97" y1="24.13" x2="-9" y2="24.13" width="0.127" layer="21"/>
+<wire x1="9" y1="24.13" x2="12.97" y2="24.13" width="0.127" layer="21"/>
+<wire x1="-12.97" y1="-24.13" x2="-13.97" y2="-23.13" width="0.127" layer="21" curve="-90"/>
+<wire x1="13.97" y1="-23.13" x2="12.97" y2="-24.13" width="0.127" layer="21" curve="-90"/>
+<wire x1="12.97" y1="24.13" x2="13.97" y2="23.13" width="0.127" layer="21" curve="-90"/>
+<wire x1="-13.97" y1="23.13" x2="-12.97" y2="24.13" width="0.127" layer="21" curve="-90"/>
+<wire x1="-9" y1="24.13" x2="-9" y2="30.87" width="0.127" layer="21"/>
+<wire x1="-9" y1="30.87" x2="9" y2="30.87" width="0.127" layer="21"/>
+<wire x1="9" y1="30.87" x2="9" y2="24.13" width="0.127" layer="21"/>
+<wire x1="-4.05" y1="-24.13" x2="-4.05" y2="-25.13" width="0.127" layer="21"/>
+<wire x1="-4.05" y1="-25.13" x2="4.05" y2="-25.13" width="0.127" layer="21"/>
+<wire x1="4.05" y1="-25.13" x2="4.05" y2="-24.13" width="0.127" layer="21"/>
+<circle x="-14.5" y="22.835" radius="0.1" width="0.2" layer="21"/>
+<circle x="-14.5" y="22.835" radius="0.1" width="0.2" layer="51"/>
+<pad name="J2_1" x="-12.7" y="22.835" drill="0.9" shape="square"/>
+<pad name="J3_1" x="12.7" y="22.835" drill="0.9"/>
+<pad name="J2_2" x="-12.7" y="20.295" drill="0.9"/>
+<pad name="J3_2" x="12.7" y="20.295" drill="0.9"/>
+<pad name="J2_3" x="-12.7" y="17.755" drill="0.9"/>
+<pad name="J3_3" x="12.7" y="17.755" drill="0.9"/>
+<pad name="J2_4" x="-12.7" y="15.215" drill="0.9"/>
+<pad name="J3_4" x="12.7" y="15.215" drill="0.9"/>
+<pad name="J2_5" x="-12.7" y="12.675" drill="0.9"/>
+<pad name="J3_5" x="12.7" y="12.675" drill="0.9"/>
+<pad name="J2_6" x="-12.7" y="10.135" drill="0.9"/>
+<pad name="J3_6" x="12.7" y="10.135" drill="0.9"/>
+<pad name="J2_7" x="-12.7" y="7.595" drill="0.9"/>
+<pad name="J3_7" x="12.7" y="7.595" drill="0.9"/>
+<pad name="J2_8" x="-12.7" y="5.055" drill="0.9"/>
+<pad name="J3_8" x="12.7" y="5.055" drill="0.9"/>
+<pad name="J2_9" x="-12.7" y="2.515" drill="0.9"/>
+<pad name="J3_9" x="12.7" y="2.515" drill="0.9"/>
+<pad name="J2_10" x="-12.7" y="-0.025" drill="0.9"/>
+<pad name="J3_10" x="12.7" y="-0.025" drill="0.9"/>
+<pad name="J2_11" x="-12.7" y="-2.565" drill="0.9"/>
+<pad name="J3_11" x="12.7" y="-2.565" drill="0.9"/>
+<pad name="J2_12" x="-12.7" y="-5.105" drill="0.9"/>
+<pad name="J3_12" x="12.7" y="-5.105" drill="0.9"/>
+<pad name="J2_13" x="-12.7" y="-7.645" drill="0.9"/>
+<pad name="J3_13" x="12.7" y="-7.645" drill="0.9"/>
+<pad name="J2_14" x="-12.7" y="-10.185" drill="0.9"/>
+<pad name="J3_14" x="12.7" y="-10.185" drill="0.9"/>
+<pad name="J2_15" x="-12.7" y="-12.725" drill="0.9"/>
+<pad name="J3_15" x="12.7" y="-12.725" drill="0.9"/>
+<pad name="J2_16" x="-12.7" y="-15.265" drill="0.9"/>
+<pad name="J3_16" x="12.7" y="-15.265" drill="0.9"/>
+<pad name="J2_17" x="-12.7" y="-17.805" drill="0.9"/>
+<pad name="J3_17" x="12.7" y="-17.805" drill="0.9"/>
+<pad name="J2_18" x="-12.7" y="-20.345" drill="0.9"/>
+<pad name="J3_18" x="12.7" y="-20.345" drill="0.9"/>
+<pad name="J2_19" x="-12.7" y="-22.885" drill="0.9"/>
+<pad name="J3_19" x="12.7" y="-22.885" drill="0.9"/>
+</package>
+</packages>
+<symbols>
+<symbol name="ESP32-DEVKITC-32E">
+<pin name="3V3" x="-20.32" y="22.86" length="middle" direction="pwr"/>
+<pin name="EN" x="-20.32" y="20.32" length="middle" direction="in"/>
+<pin name="SENSOR_VP" x="-20.32" y="17.78" length="middle"/>
+<pin name="SENSOR_VN" x="-20.32" y="15.24" length="middle"/>
+<pin name="IO34" x="-20.32" y="12.7" length="middle"/>
+<pin name="IO35" x="-20.32" y="10.16" length="middle"/>
+<pin name="IO32" x="-20.32" y="7.62" length="middle"/>
+<pin name="IO33" x="-20.32" y="5.08" length="middle"/>
+<pin name="IO25" x="-20.32" y="2.54" length="middle"/>
+<pin name="IO26" x="-20.32" y="0" length="middle"/>
+<pin name="IO27" x="-20.32" y="-2.54" length="middle"/>
+<pin name="IO14" x="-20.32" y="-5.08" length="middle"/>
+<pin name="IO12" x="-20.32" y="-7.62" length="middle"/>
+<pin name="GND_J2_14" x="-20.32" y="-10.16" length="middle" direction="pwr"/>
+<pin name="IO13" x="-20.32" y="-12.7" length="middle"/>
+<pin name="SD2" x="-20.32" y="-15.24" length="middle"/>
+<pin name="SD3" x="-20.32" y="-17.78" length="middle"/>
+<pin name="CMD" x="-20.32" y="-20.32" length="middle"/>
+<pin name="EXT_5V" x="-20.32" y="-22.86" length="middle" direction="pwr"/>
+<pin name="GND_J3_1" x="20.32" y="22.86" length="middle" direction="pwr" rot="R180"/>
+<pin name="IO23" x="20.32" y="20.32" length="middle" rot="R180"/>
+<pin name="IO22" x="20.32" y="17.78" length="middle" rot="R180"/>
+<pin name="TXD0" x="20.32" y="15.24" length="middle" rot="R180"/>
+<pin name="RXD0" x="20.32" y="12.7" length="middle" rot="R180"/>
+<pin name="IO21" x="20.32" y="10.16" length="middle" rot="R180"/>
+<pin name="GND_J3_7" x="20.32" y="7.62" length="middle" direction="pwr" rot="R180"/>
+<pin name="IO19" x="20.32" y="5.08" length="middle" rot="R180"/>
+<pin name="IO18" x="20.32" y="2.54" length="middle" rot="R180"/>
+<pin name="IO5" x="20.32" y="0" length="middle" rot="R180"/>
+<pin name="IO17" x="20.32" y="-2.54" length="middle" rot="R180"/>
+<pin name="IO16" x="20.32" y="-5.08" length="middle" rot="R180"/>
+<pin name="IO4" x="20.32" y="-7.62" length="middle" rot="R180"/>
+<pin name="IO0" x="20.32" y="-10.16" length="middle" rot="R180"/>
+<pin name="IO2" x="20.32" y="-12.7" length="middle" rot="R180"/>
+<pin name="IO15" x="20.32" y="-15.24" length="middle" rot="R180"/>
+<pin name="SD1" x="20.32" y="-17.78" length="middle" rot="R180"/>
+<pin name="SD0" x="20.32" y="-20.32" length="middle" rot="R180"/>
+<pin name="CLK" x="20.32" y="-22.86" length="middle" function="clk" rot="R180"/>
+</symbol>
+<symbol name="BUCK">
+<wire x1="-12.7" y1="25.4" x2="-2.54" y2="25.4" width="0.254" layer="94"/>
+<wire x1="-2.54" y1="25.4" x2="-2.54" y2="12.7" width="0.254" layer="94"/>
+<wire x1="-2.54" y1="12.7" x2="-12.7" y2="12.7" width="0.254" layer="94"/>
+<wire x1="-12.7" y1="12.7" x2="-12.7" y2="25.4" width="0.254" layer="94"/>
+<pin name="IN1+" x="-12.7" y="25.4" length="middle" rot="R90"/>
+<pin name="IN2+" x="-10.16" y="25.4" length="middle" rot="R90"/>
+<pin name="IN1-" x="-5.08" y="25.4" length="middle" rot="R90"/>
+<pin name="IN2-" x="-2.54" y="25.4" length="middle" rot="R90"/>
+<pin name="OUT1+" x="-12.7" y="12.7" length="middle" rot="R270"/>
+<pin name="OUT2+" x="-10.16" y="12.7" length="middle" rot="R270"/>
+<pin name="OUT1-" x="-5.08" y="12.7" length="middle" rot="R270"/>
+<pin name="OUT2-" x="-2.54" y="12.7" length="middle" rot="R270"/>
+</symbol>
+</symbols>
+<atts>
+<att name="AVAILABILITY" constant="yes"/>
+<att name="CHECK_PRICES" constant="yes"/>
+<att name="DESCRIPTION" constant="yes"/>
+<att name="MF" constant="yes"/>
+<att name="MP" constant="yes"/>
+<att name="PACKAGE" constant="yes"/>
+<att name="PRICE" constant="yes"/>
+<att name="SNAPEDA_LINK" constant="yes"/>
+</atts>
+<devicesets>
+<deviceset name="ESP32-DEVKITC-32E" prefix="U">
+<description> &lt;a href="https://pricing.snapeda.com/parts/ESP32-DEVKITC-32E/Espressif%20Systems/view-part?ref=eda"&gt;Check availability&lt;/a&gt;</description>
+<gates>
+<gate name="ESP32" symbol="ESP32-DEVKITC-32E" x="0" y="0"/>
+</gates>
+<devices>
+<device name="" package="MODULE_ESP32-DEVKITC-32E">
+<connects>
+<connect gate="ESP32" pin="3V3" pad="J2_1"/>
+<connect gate="ESP32" pin="CLK" pad="J3_19"/>
+<connect gate="ESP32" pin="CMD" pad="J2_18"/>
+<connect gate="ESP32" pin="EN" pad="J2_2"/>
+<connect gate="ESP32" pin="EXT_5V" pad="J2_19"/>
+<connect gate="ESP32" pin="GND_J2_14" pad="J2_14"/>
+<connect gate="ESP32" pin="GND_J3_1" pad="J3_1"/>
+<connect gate="ESP32" pin="GND_J3_7" pad="J3_7"/>
+<connect gate="ESP32" pin="IO0" pad="J3_14"/>
+<connect gate="ESP32" pin="IO12" pad="J2_13"/>
+<connect gate="ESP32" pin="IO13" pad="J2_15"/>
+<connect gate="ESP32" pin="IO14" pad="J2_12"/>
+<connect gate="ESP32" pin="IO15" pad="J3_16"/>
+<connect gate="ESP32" pin="IO16" pad="J3_12"/>
+<connect gate="ESP32" pin="IO17" pad="J3_11"/>
+<connect gate="ESP32" pin="IO18" pad="J3_9"/>
+<connect gate="ESP32" pin="IO19" pad="J3_8"/>
+<connect gate="ESP32" pin="IO2" pad="J3_15"/>
+<connect gate="ESP32" pin="IO21" pad="J3_6"/>
+<connect gate="ESP32" pin="IO22" pad="J3_3"/>
+<connect gate="ESP32" pin="IO23" pad="J3_2"/>
+<connect gate="ESP32" pin="IO25" pad="J2_9"/>
+<connect gate="ESP32" pin="IO26" pad="J2_10"/>
+<connect gate="ESP32" pin="IO27" pad="J2_11"/>
+<connect gate="ESP32" pin="IO32" pad="J2_7"/>
+<connect gate="ESP32" pin="IO33" pad="J2_8"/>
+<connect gate="ESP32" pin="IO34" pad="J2_5"/>
+<connect gate="ESP32" pin="IO35" pad="J2_6"/>
+<connect gate="ESP32" pin="IO4" pad="J3_13"/>
+<connect gate="ESP32" pin="IO5" pad="J3_10"/>
+<connect gate="ESP32" pin="RXD0" pad="J3_5"/>
+<connect gate="ESP32" pin="SD0" pad="J3_18"/>
+<connect gate="ESP32" pin="SD1" pad="J3_17"/>
+<connect gate="ESP32" pin="SD2" pad="J2_16"/>
+<connect gate="ESP32" pin="SD3" pad="J2_17"/>
+<connect gate="ESP32" pin="SENSOR_VN" pad="J2_4"/>
+<connect gate="ESP32" pin="SENSOR_VP" pad="J2_3"/>
+<connect gate="ESP32" pin="TXD0" pad="J3_4"/>
+</connects>
+<att_values>
+<att_value name="AVAILABILITY" value=""/>
+<att_value name="CHECK_PRICES" value=""/>
+<att_value name="DESCRIPTION" value=""/>
+<att_value name="MF" value=""/>
+<att_value name="MP" value=""/>
+<att_value name="PACKAGE" value="None"/>
+<att_value name="PRICE" value=""/>
+<att_value name="SNAPEDA_LINK" value=""/>
+</att_values>
+<att_sets>
+<att_set name="">
+<att_value name="AVAILABILITY" value="In Stock"/>
+<att_value name="CHECK_PRICES" value="https://www.snapeda.com/parts/ESP32-DEVKITC-32E/Espressif+Systems/view-part/?ref=eda"/>
+<att_value name="DESCRIPTION" value="                                                      The ESP32-DEVKITC-32E transceiver evaluation board from Espressif Systems is a powerful development tool for wireless communication technologies. It supports 802.11 b/g/n Wi-Fi and Bluetooth® Smart Ready 4.x (BLE) dual-mode at 2.4GHz, making it ideal for a variety of IoT applications. Equipped with a PCB antenna and 4MB flash, this board provides reliable connectivity and ample memory for developing and testing RF, RFID, and wireless solutions.                                              "/>
+<att_value name="MF" value="Espressif Systems"/>
+<att_value name="MP" value="ESP32-DEVKITC-32E"/>
+<att_value name="PRICE" value="None"/>
+<att_value name="SNAPEDA_LINK" value="https://www.snapeda.com/parts/ESP32-DEVKITC-32E/Espressif+Systems/view-part/?ref=snap"/>
+</att_set>
+</att_sets>
+</device>
+</devices>
+</deviceset>
+</devicesets>
+</library>
+</drawing>
+</eagle>

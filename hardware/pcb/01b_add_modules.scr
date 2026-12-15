@@ -1,0 +1,9 @@
+# ThandaPuck v1 - adds the ESP32 DevKit and the Mini-360 buck from local copies
+# of the user's own libraries (identical to the ones in the Robofest design).
+GRID MM 2.54;
+ADD 'ESP32-DEVKITC-32E@C:/ThandaGrid_YYH/hardware/pcb/lib/ESP32-DEVKITC-32E.lbr' 'U1' R0 (60.96 0);
+ADD 'MINI_360_BUCK@C:/ThandaGrid_YYH/hardware/pcb/lib/mini_360_buck.lbr' 'U3' R0 (139.7 45.72);
+VALUE U3 'Mini-360 5V';
+GRID INCH 0.1;
+WINDOW FIT;
+ERC;

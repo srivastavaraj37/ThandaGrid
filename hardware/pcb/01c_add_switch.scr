@@ -1,0 +1,20 @@
+# ThandaPuck v1 - adds the SWITCH terminal (same 2-pin block as POWER) in series with the supply
+GRID MM 2.54;
+SET WIRE_BEND 2;
+NAME J1 POWER;
+DELETE (114.3 76.2);
+ADD '2828XX-2282837-2@Connector' 'SWITCH' MR0 (101.6 60.96);
+NET 'VBAT' (106.68 76.2) (111.76 76.2);
+NET 'VBAT' (111.76 76.2) (111.76 63.5);
+NET 'VBAT' (111.76 63.5) (106.68 63.5);
+NET 'VIN' (106.68 60.96) (116.84 60.96);
+NET 'VIN' (116.84 60.96) (116.84 76.2);
+NET 'VIN' (116.84 76.2) (119.38 76.2);
+LAYER 97;
+CHANGE SIZE 1.778;
+TEXT 'SWITCH: wire an on/off switch here (same terminal block as POWER)' R0 (93.98 55.88);
+LAYER 91;
+GRID INCH 0.1;
+WINDOW FIT;
+EXPORT NETLIST 'C:/ThandaGrid_YYH/hardware/pcb/_netlist.txt';
+ERC;
