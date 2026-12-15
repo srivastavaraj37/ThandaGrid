@@ -60,6 +60,12 @@ int main() {
     CHECK(o.mode == USER_HOLD, "their setting still held after 1.5 hours");
     o = runTo(k, 21 * 60 + 50, 22 * 60 + 30, 24.0f, 50);
     CHECK(o.mode != USER_HOLD, "after 2 hours ThandaGrid takes over again"); }
+  { Controller k(1); runTo(k, 20 * 60, 20 * 60 + 10, 27.5f, 50);
+    auto o = k.step(in(27.5f, 50, 20 * 60 + 10, false, true, 22));
+    o = k.step(in(27.5f, 50, 20 * 60 + 11, false, true, 24));
+    CHECK(o.sendIr && o.setC == 24, "family changes their mind a minute later: sent to the AC at once");
+    o = k.step(in(27.5f, 50, 20 * 60 + 12, false, true, 22));
+    CHECK(o.sendIr && o.setC == 22 && o.mode == USER_HOLD, "and back again: the newest choice always wins"); }
   { Controller k(1); auto o = runTo(k, 20 * 60, 20 * 60 + 5, 27.0f, 50);
     o = k.step(in(27.0f, 50, 20 * 60 + 5, false, false));
     CHECK(!o.acOn && o.sendIr, "family switches AC off: device obeys at once"); }

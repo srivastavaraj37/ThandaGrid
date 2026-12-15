@@ -27,9 +27,9 @@ g++ -std=c++17 test_logic.cpp -o t && ./t        # 23 of 23 tests passed
    DHT sensor library for ESPx (plus IRremoteESP8266, Adafruit SHT31, Adafruit SSD1306 if you turn those on).
 2. Open `ThandaPuck/ThandaPuck.ino`. Copy `secrets.example.h` to `secrets.h` and fill it in. In `tg_config.h` pick
    the board (`BOARD_ESP32_DEVKIT` or `BOARD_ESP32_C3`), the sensor (`SENSOR_DHT11` now) and the switches.
-3. Wiring for the breadboard test (ESP32 DevKit): DHT11 DATA to GPIO 4, VCC to 3V3, GND to GND. Nothing else is
+3. Wiring for the breadboard test (ESP32 DevKit): DHT11 DATA to GPIO 33, VCC to 3V3, GND to GND. Nothing else is
    needed: without the IR parts or the display the puck logs what it would do and keeps running.
-4. Upload and open the serial monitor at 115200. You should see `[sensor] DHT11 on GPIO 4`, `[mqtt] connected` and
+4. Upload and open the serial monitor at 115200. You should see `[sensor] DHT11 on GPIO 33`, `[mqtt] connected` and
    a line every minute.
 
 Bluetooth setup is on after power-up and while the app is connected; 1 minute after Wi-Fi works with no app

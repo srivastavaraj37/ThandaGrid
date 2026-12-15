@@ -55,14 +55,16 @@ class Controller {
     const uint16_t t = in.minuteOfDay;
     tick++;
 
+    userActed = false;
     if (!in.acWanted) {                                   // AC off: nothing to do
       hotMinutes = 0;
       o.acOn = false; o.mode = OFF;
       return finish(o);
     }
-    if (in.userSet >= 16 && in.userSet <= 30 && in.userSet != lastSet) {   // family used their own remote
-      holdUntil = tick + cfg.userHoldMin;
+    if (in.userSet >= 16 && in.userSet <= 30) {   // the family chose a setting (app or their own remote)
+      holdUntil = tick + cfg.userHoldMin;         // every new choice starts its 2 hours again
       heldSet = (uint8_t)in.userSet;
+      userActed = true;                            // ... and reaches the AC at once, never after the 5-minute gap
     }
     o.acOn = true;
     o.fanSpeed = 1;
@@ -96,13 +98,13 @@ class Controller {
  private:
   Config cfg;
   uint8_t slot = 0, lastSet = 27, heldSet = 27, lastFan = 0;
-  bool lastOn = false;
+  bool lastOn = false, userActed = false;
   uint32_t tick = 0, lastSend = 0, holdUntil = 0;
   uint16_t hotMinutes = 0;
 
   Outputs finish(Outputs o) {
     const bool changed = o.acOn != lastOn || (o.acOn && (o.setC != lastSet || o.fanSpeed != lastFan));
-    const bool gapOk = tick - lastSend >= cfg.minGapMin || o.acOn != lastOn || o.mode == COMFORT_GUARD;
+    const bool gapOk = tick - lastSend >= cfg.minGapMin || o.acOn != lastOn || o.mode == COMFORT_GUARD || userActed;
     if (changed && gapOk) {
       o.sendIr = true; lastSend = tick;
       lastOn = o.acOn; lastSet = o.setC; lastFan = o.fanSpeed;

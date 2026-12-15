@@ -19,13 +19,13 @@
   #define PIN_FAN_OUT     10    // ceiling fan request (LED or relay driver); -1 to disable
   #define STATUS_LED_ON   LOW
 #else
-  // ESP32 DevKit wiring: DHT11 VCC to 3V3, GND to GND, DATA to GPIO 4 (10k pull-up to 3V3 if the
+  // ESP32 DevKit wiring: DHT11 VCC to 3V3, GND to GND, DATA to GPIO 33 (10k pull-up to 3V3 if the
   // sensor is a bare 4-pin part; the 3-pin modules already have it).
-  #define PIN_DHT         4     // DHT11 data
+  #define PIN_DHT         33    // DHT11 data
   #define PIN_I2C_SCL     22    // SHT31 / OLED clock
   #define PIN_I2C_SDA     21
-  #define PIN_IR_LED      18    // IR LED transistor (only with USE_IR)
-  #define PIN_IR_RECV     14    // TSOP38238 output (only with USE_IR)
+  #define PIN_IR_LED      26    // IR LEDs (through their transistor/MOSFET driver)
+  #define PIN_IR_RECV     13    // TSOP receiver output
   #define PIN_STATUS_LED  2
   #define PIN_FAN_OUT     25
   #define STATUS_LED_ON   HIGH
@@ -37,9 +37,9 @@
 // #define SENSOR_SHT31
 
 // ---------------- Infrared ----------------
-// Comment out USE_IR if the IR LED and TSOP are not connected yet: the puck then logs the command it would
-// send and blinks the status LED instead.
-// #define USE_IR
+// The finished puck has the IR LEDs on GPIO 26 and the TSOP receiver on GPIO 13. Comment out USE_IR only
+// on a board without them: the puck then logs the command it would send and blinks the status LED instead.
+#define USE_IR
 #define AC_PROTOCOL     decode_type_t::VOLTAS   // the family's AC brand, chosen during setup
 #define AC_MODEL        -1                      // IRremoteESP8266 model number, -1 = default
 
@@ -63,10 +63,10 @@
 #define DEVICE_ID        "tgpuck-01"
 #define DEVICE_NUM       1                       // used for the 11 PM spread slot
 #define FEEDER_ID        "f1"
-#define FW_VERSION       "0.3.1"
-#define TELEMETRY_MS     5000UL                  // MQTT telemetry every 5 s, so the apps follow the room live
-#define SAMPLE_MS        5000UL                  // quick sensor read between the minute steps
-#define DEMO_TELEMETRY_MS 5000UL
+#define FW_VERSION       "0.6.6"
+#define TELEMETRY_MS     2000UL                  // MQTT telemetry every 2 s, so the apps follow the room live
+#define SAMPLE_MS        2000UL                  // DHT11 read every 2 s (it needs at least 1 s between reads)
+#define DEMO_TELEMETRY_MS 2000UL
 #define HTTP_POST_MS     60000UL                 // one row per minute to /api/telemetry
 #define FEEL_HOT_DROP_C  2                       // "I feel hot" lowers the current setting by this much (held 2 h)
 #define TZ_INFO          "IST-5:30"              // India time for the real clock (NTP)
