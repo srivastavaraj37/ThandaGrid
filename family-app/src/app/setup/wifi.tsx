@@ -15,6 +15,7 @@ import {
   disconnectPuck,
   isSetupCancelled,
   provisionWifi,
+  puckWifiStatus,
   scanWifi,
   setupFailureCode,
   type WifiNetwork,
@@ -43,7 +44,7 @@ export default function SetupWifiScreen() {
   const styles = useThemedStyles(makeStyles);
   const { t } = useTranslation();
   const { deviceId, bleDeviceId, wifiSsid, wifiPassword, setWifi } = useSetup();
-  const { device, renameDevice, selectDevice, updateSettings } = useApp();
+  const { device, renameDevice, selectDevice, updateSettings, notePuckStarting } = useApp();
   const puckId = bleDeviceId ?? deviceId ?? '';
   const { mode } = useLocalSearchParams<{ mode?: string }>();
 
@@ -67,6 +68,18 @@ export default function SetupWifiScreen() {
     },
     [],
   );
+
+  // Setting up again: if the puck is already on Wi-Fi, this step is offered as done instead of asked again.
+  const [current, setCurrent] = useState<string | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    void puckWifiStatus(puckId, controller.signal)
+      .then((status) => {
+        if (!controller.signal.aborted && status?.connected && status.ssid) setCurrent(status.ssid);
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [puckId]);
 
   const scan = useCallback(async () => {
     scanRef.current?.abort();
@@ -97,8 +110,8 @@ export default function SetupWifiScreen() {
   const needsPassword = !(way === 'scan' && picked?.open);
   const showPasswordField = way !== 'scan' || (picked !== null && !picked.open);
 
-  const submit = async () => {
-    if (!ssid) {
+  const submit = async (keep?: string) => {
+    if (!keep && !ssid) {
       setError(t(way === 'scan' ? 'setup.wifiPick' : 'setup.wifiErrorName'));
       return;
     }
@@ -108,8 +121,12 @@ export default function SetupWifiScreen() {
     setBusy(true);
     setError(null);
     try {
-      await provisionWifi(puckId, ssid, secret, controller.signal);
-      setWifi(ssid, secret);
+      // keeping the Wi-Fi the puck is already on: nothing is sent, so nothing can fail
+      if (keep) setWifi(keep, wifiPassword ?? '');
+      else {
+        await provisionWifi(puckId, ssid, secret, controller.signal);
+        setWifi(ssid, secret);
+      }
       haptic.confirm();
       if (mode === 'wifi') {
         // only the Wi-Fi was changed: make the puck we just talked to the one Home shows (its id comes from its
@@ -119,6 +136,7 @@ export default function SetupWifiScreen() {
           renameDevice(deviceId, device.room);
           selectDevice(deviceId);
         }
+        notePuckStarting();
         void disconnectPuck(bleDeviceId);
         router.replace('/');
       } else {
@@ -128,7 +146,7 @@ export default function SetupWifiScreen() {
       if (!isSetupCancelled(setupError)) {
         const code = setupFailureCode(setupError);
         const base = t(wifiErrorKey(setupError));
-        const plain = code === 'password' || code === 'ssid';
+        const plain = code === 'password' || code === 'ssid' || code === 'join';
         const detail = code ?? (setupError instanceof Error ? setupError.message : 'unknown');
         setError(plain ? base : `${base} (${detail})`);
       }
@@ -152,6 +170,20 @@ export default function SetupWifiScreen() {
           <T variant="caption" tone="muted" style={styles.center}>
             {t('setup.wifiNote24')}
           </T>
+          {current ? (
+            <>
+              <T variant="caption" tone="blue" style={styles.center} accessibilityLiveRegion="polite">
+                {t('setup.wifiAlready', { name: current })}
+              </T>
+              <Button
+                label={t('setup.wifiKeep')}
+                variant="peach"
+                onPress={() => void submit(current)}
+                disabled={busy}
+                fullWidth
+              />
+            </>
+          ) : null}
           <Button
             label={busy ? t('setup.wifiConnecting') : t('setup.wifiConnect')}
             onPress={() => void submit()}

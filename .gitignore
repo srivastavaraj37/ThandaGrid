@@ -41,3 +41,4 @@ GoogleService-Info.plist
 *firebase-adminsdk*.json
 credentials.json
 
+builds/

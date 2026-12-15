@@ -66,6 +66,6 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
   number: { color: colors.ink },
   unit: { marginTop: spacing.md, marginLeft: spacing.xxs },
   humidity: { marginTop: spacing.xxs },
-  status: { marginTop: spacing.lg, textAlign: 'center', maxWidth: 320 },
-  updated: { marginTop: spacing.sm },
+  status: { marginTop: spacing.sm, textAlign: 'center', maxWidth: 320 },
+  updated: { marginTop: spacing.xs },
 });

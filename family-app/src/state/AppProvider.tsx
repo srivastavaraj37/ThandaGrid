@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { AppState } from 'react-native';
 import { apiUrl, config, firebaseConfigured } from '@/lib/config';
-import { usesLocalSession } from '@/lib/liveState';
+import { HOLD_MS, PUCK_START_GRACE_MS, type FamilyRequest, usesLocalSession, withFamilyRequest } from '@/lib/liveState';
 import { FEEDER_ID } from '@/lib/thandaContract';
 import type {
   ActiveGridHelp,
@@ -70,6 +71,16 @@ interface AppContextValue {
   telemetryByDevice: Record<string, Telemetry>;
   connection: ConnectionState;
   connectionError: string | null;
+  /** when the puck last came online (phone clock); null while it is not online */
+  onlineSince: number | null;
+  /** the puck's IR receiver last heard a remote: when, which protocol, and whether that AC brand is supported */
+  irHeard: { proto: string; known: boolean; at: number } | null;
+  /** until when the puck is expected to be starting up (after setup or a Wi-Fi change) */
+  puckStartingUntil: number | null;
+  /** the puck was just set up or given new Wi-Fi: it is starting, not offline */
+  notePuckStarting: () => void;
+  /** connect to the puck again (does not open setup) */
+  retryConnection: () => void;
   settings: AppSettings;
   plan: DayPlan;
   flags: Flags;
@@ -100,6 +111,8 @@ interface AppContextValue {
 
 const SAMPLE_IDS = new Set([...MOCK_DEVICES.map((d) => d.id), 'DEMO-PUCK']);
 /** live mode before any puck was set up */
+/** Grid help raised by the demo (real DISCOM requests have other ids, for example dr-...). */
+const isSampleEvent = (id: string) => id.startsWith('grid-');
 const NO_DEVICE: Device = { id: 'none', name: 'ThandaPuck', room: 'Home', online: false, firmwareVersion: '-' };
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -115,6 +128,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
     useState<Record<string, Telemetry>>(MOCK_TELEMETRY_BY_DEVICE);
   const [connection, setConnection] = useState<ConnectionState>('connecting');
   const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [onlineSince, setOnlineSince] = useState<number | null>(null);
+  const onlineSinceRef = useRef<number | null>(null);
+  const [irHeard, setIrHeard] = useState<{ proto: string; known: boolean; at: number } | null>(null);
+  const irHeardKeyRef = useRef('');
+  const [puckStartingUntil, setPuckStartingUntil] = useState<number | null>(null);
+  const [retryKey, setRetryKey] = useState(0);
+  const notePuckStarting = useCallback(() => setPuckStartingUntil(Date.now() + PUCK_START_GRACE_MS), []);
+  const retryConnection = useCallback(() => setRetryKey((k) => k + 1), []);
+
+  // Back in front after a while: the next reading is a few seconds away, so the grace for it starts again
+  // (the last reading stays on screen meanwhile instead of a "Connecting" or "No reading" screen).
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active' || onlineSinceRef.current === null) return;
+      onlineSinceRef.current = Date.now();
+      setOnlineSince(onlineSinceRef.current);
+    });
+    return () => sub.remove();
+  }, []);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [plan, setPlan] = useState<DayPlan>(MOCK_DAY_PLAN);
   const [flags, setFlags] = useState<Flags>({ welcomeDone: false, setupDone: false });
@@ -122,15 +154,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // is remembered after they sign in; live sessions come from Firebase Auth.
   const [session, setSession] = useState(false);
   const [userId, setUserId] = useState<string | null>(null);
-  const [dailyStats, setDailyStats] = useState<DailyStat[]>(MOCK_DAILY_STATS);
-  const [gridEvents, setGridEvents] = useState<GridEvent[]>(MOCK_GRID_EVENTS);
+  const [dailyStats, setDailyStats] = useState<DailyStat[]>(config.useMock ? MOCK_DAILY_STATS : []);
+  const [allGridEvents, setGridEvents] = useState<GridEvent[]>(MOCK_GRID_EVENTS);
   const [pendingGridEvent, setPendingGridEvent] = useState<GridEvent | null>(null);
-  const [activeGridHelp, setActiveGridHelp] = useState<ActiveGridHelp | null>(null);
+  const [anyGridHelp, setActiveGridHelp] = useState<ActiveGridHelp | null>(null);
   const transportRef = useRef<PuckTransport | null>(null);
   const overrideNotifIdRef = useRef<string | null>(null);
   const drRef = useRef<DrMessage | null>(null);
   const answeredRef = useRef(new Set<string>());
-  const requestedRef = useRef<{ setC: number; at: number } | null>(null);
+  const requestedRef = useRef<FamilyRequest | null>(null);
   const connectionRef = useRef<ConnectionState>(connection);
 
   useEffect(() => {
@@ -144,6 +176,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (settings.mockMode) return MOCK_DEVICES;
     return allDevices.filter((d) => !SAMPLE_IDS.has(d.id));
   }, [allDevices, settings.mockMode]);
+  // the same for grid help: sample history and credits never count for a real home
+  const gridEvents = useMemo(
+    () => (config.useMock ? allGridEvents : allGridEvents.filter((e) => isSampleEvent(e.id) === settings.mockMode)),
+    [allGridEvents, settings.mockMode],
+  );
+  const activeGridHelp =
+    anyGridHelp && (config.useMock || isSampleEvent(anyGridHelp.eventId) === settings.mockMode) ? anyGridHelp : null;
   const device = useMemo(
     () => devices.find((d) => d.id === activeDeviceId) ?? devices[0] ?? (settings.mockMode ? MOCK_DEVICE : NO_DEVICE),
     [devices, activeDeviceId, settings.mockMode],
@@ -198,7 +237,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
         mockMode: config.useMock ? cachedSettings.mockMode : false,
       });
       setPlan(cachedPlan);
-      setFlags(cachedFlags);
+      // the live app was closed inside the demo: its "setup done" does not count for a real home
+      const demoSetup = !config.useMock && nativePhoneAuth && cachedSettings.mockMode && !validDevices.some((d) => !SAMPLE_IDS.has(d.id));
+      const startFlags = demoSetup ? { ...cachedFlags, setupDone: false } : cachedFlags;
+      setFlags(startFlags);
+      if (demoSetup) {
+        void writeJson(STORAGE_KEYS.flags, startFlags);
+        void writeJson(STORAGE_KEYS.settings, { ...DEFAULT_SETTINGS, ...cachedSettings, mockMode: false });
+      }
       setGridEvents(cachedGridEvents);
       setActiveGridHelp(cachedActiveGridHelp);
       // Demo (and the web copy) remember a local sign-in; the live app signs in with the phone number.
@@ -272,18 +318,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // the demo puck never starts from a real reading
     const cached = telemetryByDevice[targetId];
     const initial = cached && !cached.live ? cached : INITIAL_TELEMETRY;
+    requestedRef.current = null;
     const transport = createPuckTransport(settings.mockMode);
     transportRef.current = transport;
     transport.start(
       targetId,
       {
         onTelemetry: (incoming) => {
-          // The rules may hold a new setting back for up to 5 minutes; until the AC has it, show the family's choice.
-          const req = requestedRef.current;
-          const waiting =
-            req && incoming.puckMode === 'USER_HOLD' && incoming.setTemp !== req.setC && Date.now() - req.at < 6 * 60_000;
-          if (req && !waiting) requestedRef.current = null;
-          const next = waiting ? { ...incoming, pendingSet: req.setC } : incoming;
+          // The puck applies a choice on its next minute step, and may hold the AC signal back for up to 5 minutes.
+          // the same reading can come over both links: show each remote press once
+          if (incoming.irHeard) {
+            const key = `${incoming.ts}-${incoming.irHeard.proto}`;
+            if (key !== irHeardKeyRef.current) {
+              irHeardKeyRef.current = key;
+              setIrHeard({ ...incoming.irHeard, at: Date.now() });
+            }
+          }
+          const { next, done } = withFamilyRequest(incoming, requestedRef.current, Date.now());
+          if (done) requestedRef.current = null;
           telemetryRef.current = next;
           setTelemetryByDevice((prev) => ({ ...prev, [targetId]: next }));
           // keep the last real reading: demo values are not saved over it
@@ -291,6 +343,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         },
         onConnection: (state, err) => {
           setConnection(state);
+          const since = state === 'online' ? (onlineSinceRef.current ?? Date.now()) : null;
+          if (since !== onlineSinceRef.current) {
+            onlineSinceRef.current = since;
+            setOnlineSince(since);
+          }
           if (state === 'online') {
             setConnectionError(null);
           } else if (err !== undefined) {
@@ -323,21 +380,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
       transport.stop();
       transportRef.current = null;
     };
-    // Restart transport only when ready state, active device, or mockMode changes.
+    // Restart transport only when ready state, active device, mockMode changes, or the family taps Try again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isReady, device.id, device.online, settings.mockMode]);
+  }, [isReady, device.id, device.online, settings.mockMode, retryKey]);
 
   /**
    * Sends one command to the puck. The screen updates at once with `optimistic`, and the puck's next telemetry
    * confirms it. Nothing is sent, and nothing changes on screen, while a live puck is offline.
    */
   const command = useCallback(
-    (cmd: PuckCmd, optimistic: Partial<Telemetry> = {}) => {
+    (cmd: PuckCmd, optimistic: Partial<Telemetry> = {}, request?: Omit<FamilyRequest, 'at'>) => {
       if (!settings.mockMode && connectionRef.current !== 'online') return;
+      const req = request ? { ...request, at: Date.now() } : null;
+      if (req) requestedRef.current = req;
+      // not delivered: the next reading shows what the puck is really doing
+      const notSent = () => {
+        if (req && requestedRef.current === req) requestedRef.current = null;
+      };
       const next: Telemetry = { ...telemetryRef.current, ...optimistic };
       telemetryRef.current = next;
       setTelemetryByDevice((prev) => ({ ...prev, [device.id]: next }));
-      void transportRef.current?.command(device.id, cmd);
+      transportRef.current?.command(device.id, cmd).then((sent) => { if (sent === false) notSent(); }, notSent);
     },
     [device.id, settings.mockMode],
   );
@@ -450,6 +513,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [gridEvents],
   );
 
+  /** Live app only: the demo is over, and setup counts as done only if a real puck was set up. */
+  const leaveDemo = useCallback(() => {
+    if (config.useMock || !nativePhoneAuth || !settings.mockMode) return;
+    setSettings((prev) => {
+      const next = { ...prev, mockMode: false };
+      void writeJson(STORAGE_KEYS.settings, next);
+      return next;
+    });
+    const hasPuck = allDevices.some((d) => !SAMPLE_IDS.has(d.id));
+    setFlags((prev) => {
+      const next = { ...prev, setupDone: hasPuck };
+      void writeJson(STORAGE_KEYS.flags, next);
+      return next;
+    });
+  }, [settings.mockMode, allDevices]);
+
   const value = useMemo<AppContextValue>(
     () => ({
       isReady: isReady && authReady,
@@ -460,6 +539,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       telemetryByDevice,
       connection,
       connectionError,
+      onlineSince,
+      irHeard,
+      puckStartingUntil,
+      notePuckStarting,
+      retryConnection,
       settings,
       plan,
       flags,
@@ -472,6 +556,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (uid) {
           setPhoneUid(uid);
           setUserId(uid);
+          // a real account never continues in the demo someone tried before signing in
+          leaveDemo();
           return;
         }
         setSession(true);
@@ -482,6 +568,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setPhoneUid(null);
         void writeJson(STORAGE_KEYS.session, false);
         void signOutPhone().catch(() => undefined);
+        leaveDemo();
       },
       startDemo: () => {
         setSettings((prev) => {
@@ -500,20 +587,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
       selectDevice,
       renameDevice,
       removeDevice,
-      setPower: (on) => command({ type: 'AC', on }, { acOn: on }),
+      setPower: (on) => command({ type: 'AC', on }, { acOn: on, pendingSet: undefined }, { acOn: on }),
       // Choosing a temperature is the family's own choice: the puck keeps it for 2 hours, like their remote.
       setSetTemp: (celsius) => {
         const setC = Math.min(30, Math.max(18, Math.round(celsius)));
-        requestedRef.current = { setC, at: Date.now() };
-        command({ type: 'SET', setC }, { setTemp: setC, acOn: true, overrideUntil: Date.now() + 2 * 60 * 60 * 1000, puckMode: 'USER_HOLD' });
+        command(
+          { type: 'SET', setC },
+          { pendingSet: setC, acOn: true, overrideUntil: Date.now() + HOLD_MS, puckMode: 'USER_HOLD' },
+          { setC, acOn: true },
+        );
       },
       boostComfort: () => {
         const until = Date.now() + 2 * 60 * 60 * 1000;
         const base = telemetry.acOn ? telemetry.setTemp : 27;
-        requestedRef.current = { setC: Math.max(16, base - 2), at: Date.now() };
+        const setC = Math.max(16, base - 2);
         command(
           { type: 'FEEL_HOT' },
-          { acOn: true, setTemp: Math.max(16, base - 2), overrideUntil: until, puckMode: 'USER_HOLD' },
+          { acOn: true, pendingSet: setC, overrideUntil: until, puckMode: 'USER_HOLD' },
+          { setC, acOn: true },
         );
         void cancelScheduledNotification(overrideNotifIdRef.current);
         overrideNotifIdRef.current = null;
@@ -559,6 +650,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         });
       },
       completeSetup: () => {
+        notePuckStarting();
         setFlags((f) => {
           const next = { ...f, setupDone: true };
           void writeJson(STORAGE_KEYS.flags, next);
@@ -589,6 +681,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [
       isReady,
       authReady,
+      leaveDemo,
       session,
       phoneUid,
       userId,
@@ -598,6 +691,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       telemetryByDevice,
       connection,
       connectionError,
+      onlineSince,
+      irHeard,
+      puckStartingUntil,
+      notePuckStarting,
+      retryConnection,
       settings,
       plan,
       flags,

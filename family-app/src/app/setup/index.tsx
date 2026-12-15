@@ -8,7 +8,7 @@ import { T } from '@/components/ui/T';
 import { useTranslation } from '@/i18n';
 import { config } from '@/lib/config';
 import { haptic } from '@/lib/haptics';
-import { DEMO_PUCK_CODE, parsePuckCode } from '@/services/puckSetup';
+import { DEMO_PUCK_CODE, parsePuckCode, puckMacFromCode } from '@/services/puckSetup';
 import { useApp } from '@/state/AppProvider';
 import { useSetup } from '@/state/SetupProvider';
 import { spacing } from '@/theme';
@@ -19,8 +19,8 @@ export default function SetupScanScreen() {
   const { setDevice, markDemo } = useSetup();
   const [error, setError] = useState<string | null>(null);
 
-  const continueWith = (id: string) => {
-    setDevice(id);
+  const continueWith = (id: string, mac: string | null = null) => {
+    setDevice(id, mac);
     setError(null);
     haptic.confirm();
     router.push('/setup/bluetooth');
@@ -30,9 +30,10 @@ export default function SetupScanScreen() {
     const id = parsePuckCode(data);
     if (!id) {
       setError(t('setup.scanInvalid'));
-      return;
+      return false;
     }
-    continueWith(id);
+    continueWith(id, puckMacFromCode(data));
+    return true;
   };
 
   return (

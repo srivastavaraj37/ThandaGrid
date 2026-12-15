@@ -7,7 +7,8 @@ import { Button } from '@/components/ui/Button';
 import { T } from '@/components/ui/T';
 
 interface Props {
-  onScanned: (data: string) => void;
+  /** Return false when the code is not a puck code: the camera keeps looking. */
+  onScanned: (data: string) => boolean | void;
   onError: (kind: 'camera' | 'scan') => void;
 }
 
@@ -59,7 +60,12 @@ export function QrScanner({ onScanned, onError }: Props) {
         onBarcodeScanned={({ data }) => {
           if (scanned.current) return;
           scanned.current = true;
-          onScanned(data);
+          if (onScanned(data) === false) {
+            // not a puck code: look again shortly, so the right code can still be read
+            setTimeout(() => {
+              scanned.current = false;
+            }, 1500);
+          }
         }}
         onMountError={() => {
           setMountFailed(true);

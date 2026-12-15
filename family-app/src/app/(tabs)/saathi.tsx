@@ -14,6 +14,7 @@ import * as Speech from 'expo-speech';
 import { AlertTriangle, MessageCircle, Mic, Send, ShieldCheck, Volume2 } from 'lucide-react-native';
 import { radii, spacing, type Palette, useThemedStyles, useColors } from '@/theme';
 import { useApp } from '@/state/AppProvider';
+import { puckView } from '@/lib/liveState';
 import { useTranslation } from '@/i18n';
 import { LOCALES } from '@/i18n/translate';
 import { KeyboardAvoid, useKeyboardOpen } from '@/components/layout/KeyboardAvoid';
@@ -62,6 +63,28 @@ const webRecognition = (): RecognitionCtor | null => {
 };
 
 
+/** Room the server keeps for the facts (web/app/api/saathi/route.ts). */
+const FACTS_MAX = 2500;
+
+/** The chat so far, so Saathi can follow up. Newest first choice, but the very first question is always kept. */
+function chatSoFar(msgs: Msg[], room: number): string {
+  const head = '\nEARLIER IN THIS CHAT (only to follow the conversation; readings in it may be old, use the facts above):';
+  const line = (m: Msg) => `${m.role === 'user' ? 'Family' : 'Saathi'}: ${m.text.replace(/\s+/g, ' ').slice(0, 220)}`;
+  const usable = msgs.filter((m) => !m.error);
+  if (usable.length === 0) return '';
+  const first = `First question: ${line(usable[0])}`;
+  let left = room - head.length - first.length - 2;
+  if (left < 0) return '';
+  const recent: string[] = [];
+  for (const m of usable.slice(1).reverse()) {
+    const l = line(m);
+    if (l.length + 1 > left) break;
+    left -= l.length + 1;
+    recent.unshift(l);
+  }
+  return [head, first, ...recent].join('\n');
+}
+
 const clockOf = (ms: number) => formatClock(new Date(ms).getHours() * 60 + new Date(ms).getMinutes());
 
 export default function SaathiScreen() {
@@ -71,7 +94,7 @@ export default function SaathiScreen() {
   // with the keyboard open the tab bar is hidden under it, so the message box can sit right on the keyboard
   const keyboardOpen = useKeyboardOpen();
   const { t, language } = useTranslation();
-  const { telemetry, device, settings, plan, activeGridHelp, totalCredits, connection } = useApp();
+  const { telemetry, device, settings, plan, activeGridHelp, totalCredits, connection, onlineSince, puckStartingUntil } = useApp();
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
@@ -88,24 +111,31 @@ export default function SaathiScreen() {
     const est = savingsEstimate();
     const source = settings.mockMode ? 'SIMULATED demo puck (no real device connected)' : 'LIVE from the real ThandaPuck';
     const lines = [`Time now: ${clockOf(now)}`, `Room: ${device.room}`, `Readings below are ${source}.`];
-    if (!settings.mockMode && connection !== 'online') {
-      lines.push(`The puck is offline. Last reading at ${clockOf(telemetry.ts)}. Do not guess new readings.`);
+    const noReading = !settings.mockMode && !telemetry.live;
+    const view = puckView(settings.mockMode, telemetry, connection, now, onlineSince, puckStartingUntil);
+    if (noReading) {
+      lines[2] = 'No reading has come from the puck yet. The room temperature, humidity and AC state are unknown: say so and never guess them.';
+    } else if (!settings.mockMode && view !== 'live') {
+      lines[2] = `The puck is not sending now. The readings below are OLD, from ${clockOf(telemetry.ts)}. Say they are old; never call them current.`;
     }
-    lines.push(
+    const readings = [
       `Room temperature: ${toDisplayTemp(telemetry.temp, settings.unit)} °${unit}${telemetry.sensor === 'DHT11' ? ' (DHT11 sensor, whole degrees)' : ''}`,
       `Humidity: ${Math.round(telemetry.humidity)}%`,
-      `AC: ${telemetry.acOn ? `on, set to ${toDisplayTemp(telemetry.setTemp, settings.unit)} °${unit}` : 'off'}; ceiling fan: ${telemetry.fan}`,
+      `AC: ${telemetry.acOn ? `on, set to ${toDisplayTemp(telemetry.setTemp, settings.unit)} °${unit}${telemetry.pendingSet === undefined ? '' : ` (family chose ${toDisplayTemp(telemetry.pendingSet, settings.unit)} °${unit}, the AC gets it within 5 minutes)`}` : 'off'}; ceiling fan: ${telemetry.fan}`,
       telemetry.puckMode ? `Comfort rule now: ${MODE_WORDS[telemetry.puckMode] ?? telemetry.puckMode}` : '',
       telemetry.overrideUntil && telemetry.overrideUntil > now
         ? `Family's own choice kept until ${clockOf(telemetry.overrideUntil)}`
         : '',
+    ];
+    if (!noReading) lines.push(...readings);
+    lines.push(
       `Tonight: pre-cool from ${formatClock(plan.precoolAt)}, peak ${formatClock(plan.peakStart)} to ${formatClock(plan.peakEnd)}; this home returns to 27 °C at ${formatClock(23 * 60 + (telemetry.slot ?? 0))}`,
       `DISCOM grid help now: ${activeGridHelp ? `yes, until ${activeGridHelp.untilLabel}` : 'no'}. Grid credits earned so far: ${totalCredits}`,
       `SIMULATED savings estimate for a summer season: about Rs ${est.seasonRs} (${Math.round(est.seasonKwhSaved)} kWh), compared with 22 °C and the fan off. In a typical week of ${new Date(2026, 3 + est.weekMonthIndex, 15).toLocaleDateString('en-IN', { month: 'long' })}: about Rs ${Math.round(est.weekDailyRs * 7)}.`,
       'There is no power meter yet, so exact savings for this home are not known.',
     );
     return lines.filter(Boolean).join('\n');
-  }, [telemetry, device.room, settings, plan, activeGridHelp, totalCredits, connection, now]);
+  }, [telemetry, device.room, settings, plan, activeGridHelp, totalCredits, connection, onlineSince, puckStartingUntil, now]);
 
   useEffect(() => {
     scrollRef.current?.scrollToEnd({ animated: true });
@@ -133,7 +163,7 @@ export default function SaathiScreen() {
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question: q, lang: LANG_CODE[language], facts }),
+        body: JSON.stringify({ question: q, lang: LANG_CODE[language], facts: facts + chatSoFar(msgs, FACTS_MAX - facts.length) }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.status === 503 && data.error === 'not-configured') {

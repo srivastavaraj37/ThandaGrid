@@ -60,18 +60,20 @@ export default function SavingsScreen() {
         </T>
       </View>
 
-      <SegmentedControl
-        options={[
-          { value: 'season', label: t('savings.season') },
-          { value: 'week', label: t('savings.typicalWeek') },
-        ]}
-        value={range}
-        onChange={(next) => {
-          setRange(next);
-          setSelected(null);
-        }}
-        accessibilityLabel={t('savings.periodLabel')}
-      />
+      <View style={styles.range}>
+        <SegmentedControl
+          options={[
+            { value: 'season', label: t('savings.season') },
+            { value: 'week', label: t('savings.typicalWeek') },
+          ]}
+          value={range}
+          onChange={(next) => {
+            setRange(next);
+            setSelected(null);
+          }}
+          accessibilityLabel={t('savings.periodLabel')}
+        />
+      </View>
 
       <View style={styles.selection}>
         {selected !== null ? (
@@ -134,6 +136,7 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     paddingVertical: 2,
   },
   badgeText: { letterSpacing: 0.8 },
+  range: { marginTop: spacing.md },
   selection: { height: 20, justifyContent: 'flex-end', marginTop: spacing.lg },
   stats: {
     flexDirection: 'row',

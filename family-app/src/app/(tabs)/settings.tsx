@@ -1,10 +1,11 @@
+import Constants from 'expo-constants';
 import { useRef, useState } from 'react';
 import { router } from 'expo-router';
 import { ChevronRight } from 'lucide-react-native';
 import { Linking, Platform, Pressable, StyleSheet, Switch, View } from 'react-native';
 import { radii, spacing, type Palette, useThemedStyles, useColors } from '@/theme';
 import { haptic } from '@/lib/haptics';
-import { SETUP_HREF } from '@/lib/routes';
+import { SETUP_AGAIN_HREF, SETUP_HREF } from '@/lib/routes';
 import { useApp } from '@/state/AppProvider';
 import { useTranslation } from '@/i18n';
 import { Screen } from '@/components/layout/Screen';
@@ -14,7 +15,7 @@ import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { T } from '@/components/ui/T';
 import { TextField } from '@/components/ui/TextField';
 
-const APP_VERSION = '1.1.0';
+const APP_VERSION = Constants.expoConfig?.version ?? '1.0.0';
 
 const UNIT_OPTIONS = [
   { value: 'celsius', label: '°C' },
@@ -141,7 +142,7 @@ export default function SettingsScreen() {
             </View>
           </View>
           <View style={[styles.row, styles.rowDivider]}>
-            <T variant="body">{t('settings.temperatureUnit')}</T>
+            <T variant="body" style={styles.rowLabel}>{t('settings.temperatureUnit')}</T>
             <View style={styles.unitControl}>
               <SegmentedControl
                 options={UNIT_OPTIONS}
@@ -206,7 +207,7 @@ export default function SettingsScreen() {
           <Pressable
             onPress={() => {
               haptic.tap();
-              router.push(SETUP_HREF);
+              router.push(SETUP_AGAIN_HREF);
             }}
             accessibilityRole="button"
             accessibilityLabel={t('settings.setupAgain')}
@@ -413,7 +414,9 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     alignItems: 'center',
     gap: spacing.xs,
   },
+  rowLabel: { flexShrink: 1 },
   unitControl: {
+    flexShrink: 0,
     width: 120,
   },
   version: { alignItems: 'center', paddingVertical: spacing.xl, minHeight: 44 },

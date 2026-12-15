@@ -22,6 +22,8 @@ export function wifiErrorKey(error: unknown): TranslationKey {
       return 'setup.wifiErrorPassword';
     case 'ssid':
       return 'setup.wifiErrorNotFound';
+    case 'join':
+      return 'setup.wifiErrorJoin';
     case 'off':
     case 'permission':
     case 'unsupported':

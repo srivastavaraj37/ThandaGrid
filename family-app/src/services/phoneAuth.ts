@@ -47,4 +47,19 @@ export async function confirmPhoneCode(_verificationId: string, _code: string): 
   throw Object.assign(new Error('Phone sign-in needs the Android app'), { code: 'auth/unsupported-platform' });
 }
 
+const needsApp = () =>
+  Object.assign(new Error('Sign-in needs the Android app'), { code: 'auth/unsupported-platform' });
+
+export async function signInWithEmail(_email: string, _password: string): Promise<PhoneUser> {
+  throw needsApp();
+}
+
+export async function signUpWithEmail(_email: string, _password: string): Promise<PhoneUser> {
+  throw needsApp();
+}
+
+export async function sendPasswordReset(_email: string): Promise<void> {
+  throw needsApp();
+}
+
 export async function signOutPhone(): Promise<void> {}

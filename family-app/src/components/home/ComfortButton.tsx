@@ -30,8 +30,8 @@ export function ComfortButton({ active, remainingLabel, onPress, onStop }: Props
         accessibilityHint={t('home.iFeelHotHint')}
         style={styles.pressable}>
         <View style={styles.button}>
-          <Thermometer size={20} strokeWidth={1.75} color={colors.ink} />
-          <T variant="button" style={{ color: colors.ink }}>
+          <Thermometer size={20} strokeWidth={1.75} color={colors.onPeach} />
+          <T variant="button" style={{ color: colors.onPeach }}>
             {t('home.iFeelHot')}
           </T>
         </View>

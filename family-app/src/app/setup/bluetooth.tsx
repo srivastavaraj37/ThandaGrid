@@ -11,6 +11,7 @@ import { config } from '@/lib/config';
 import { haptic } from '@/lib/haptics';
 import {
   connectPuck,
+  connectPuckByMac,
   deviceIdFromBleName,
   findPuck,
   isSetupCancelled,
@@ -26,7 +27,7 @@ type Status = 'searching' | 'found' | 'connecting' | 'connected' | 'idle';
 export default function SetupBluetoothScreen() {
   const { t } = useTranslation();
   const { startDemo } = useApp();
-  const { deviceId, setDevice, setConnection, markDemo } = useSetup();
+  const { deviceId, bleMac, setDevice, setConnection, markDemo } = useSetup();
   // mode=wifi: opened from Settings to change only the puck's Wi-Fi
   const { mode } = useLocalSearchParams<{ mode?: string }>();
   const wifiHref = mode === 'wifi' ? '/setup/wifi?mode=wifi' : '/setup/wifi';
@@ -48,15 +49,26 @@ export default function SetupBluetoothScreen() {
     setNeedsPermission(false);
 
     try {
-      const puck: FoundPuck = await findPuck(deviceId, controller.signal);
-      if (attempt !== attemptRef.current || controller.signal.aborted) return;
-      setFoundName(puck.name);
-      setStatus('found');
-      haptic.tap();
+      // the QR code carries the puck's Bluetooth address: connect to it straight away, and only look for the
+      // puck by name when it does not answer there
+      let puck: FoundPuck | null = null;
+      if (bleMac) {
+        setStatus('connecting');
+        puck = await connectPuckByMac(bleMac, controller.signal);
+        if (attempt !== attemptRef.current || controller.signal.aborted) return;
+        if (!puck) setStatus('searching');
+      }
+      if (!puck) {
+        puck = await findPuck(deviceId, controller.signal);
+        if (attempt !== attemptRef.current || controller.signal.aborted) return;
+        setFoundName(puck.name);
+        setStatus('found');
+        haptic.tap();
 
-      setStatus('connecting');
-      await connectPuck(puck, controller.signal);
-      if (attempt !== attemptRef.current || controller.signal.aborted) return;
+        setStatus('connecting');
+        await connectPuck(puck, controller.signal);
+        if (attempt !== attemptRef.current || controller.signal.aborted) return;
+      }
       setConnection(puck.id);
       // the puck's own id (from its Bluetooth name) is the one it uses on MQTT
       const realId = deviceIdFromBleName(puck.name);
@@ -73,7 +85,7 @@ export default function SetupBluetoothScreen() {
       setNeedsPermission(setupFailureCode(setupError) === 'permission');
       setStatus('idle');
     }
-  }, [deviceId, setConnection, setDevice, t, wifiHref]);
+  }, [bleMac, deviceId, setConnection, setDevice, t, wifiHref]);
 
   /* eslint-disable react-hooks/set-state-in-effect -- starting the scan on mount intentionally resets the screen state */
   useEffect(() => {

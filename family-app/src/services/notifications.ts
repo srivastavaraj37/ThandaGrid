@@ -52,7 +52,7 @@ export function listenForGridRequests(callback: (event: GridEvent) => void) {
     const data = notification.request.content.data as Record<string, unknown>;
     if (data?.kind !== 'grid-request') return;
     callback({
-      id: String(data.id ?? `grid-${Date.now()}`),
+      id: String(data.id ?? `push-${Date.now()}`),
       title: 'Grid help',
       message: String(data.message ?? ''),
       createdAt: Date.now(),

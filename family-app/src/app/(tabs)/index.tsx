@@ -42,6 +42,10 @@ export default function HomeScreen() {
     device,
     telemetry,
     connection,
+    onlineSince,
+    irHeard,
+    puckStartingUntil,
+    retryConnection,
     settings,
     flags,
     pendingGridEvent,
@@ -55,7 +59,7 @@ export default function HomeScreen() {
   const { t, language } = useTranslation();
   const now = useNow(5_000);
   const reduced = useReducedMotion();
-  const view = puckView(settings.mockMode, telemetry, connection, now);
+  const view = puckView(settings.mockMode, telemetry, connection, now, onlineSince, puckStartingUntil);
   const showReading = view === 'live' || view === 'demo';
   const targetBlend = showReading ? warmth(telemetry.temp) : 0;
   const blend = useSharedValue(targetBlend);
@@ -69,13 +73,13 @@ export default function HomeScreen() {
     backgroundColor: interpolateColor(
       blend.value,
       [0, 1],
-      [colors.lightBlue, colors.peach],
+      [colors.heroCool, colors.heroWarm],
       'RGB',
     ),
   }));
 
   const boosting = telemetry.overrideUntil !== null && telemetry.overrideUntil > now;
-  const displaySetTemp = toDisplayTemp(telemetry.setTemp, settings.unit);
+  const displaySetTemp = toDisplayTemp(telemetry.pendingSet ?? telemetry.setTemp, settings.unit);
   const seen = telemetry.live && telemetry.receivedAt ? new Date(telemetry.receivedAt) : null;
   const openSetup = () => router.push(flags.setupDone && device.id !== 'none' ? '/setup/bluetooth?mode=wifi' : '/setup');
   const leaveDemo = () => updateSettings({ mockMode: false });
@@ -111,11 +115,12 @@ export default function HomeScreen() {
           </View>
         </View>
 
-        {/* scrolls when the text does not fit above the controls (small phones, large text) */}
+        {/* one scroll for the reading and the controls, so nothing is ever cut off (small phones, large text) */}
         <ScrollView
           style={styles.heroScroll}
-          contentContainerStyle={styles.hero}
+          contentContainerStyle={styles.page}
           showsVerticalScrollIndicator={false}>
+          <View style={styles.hero}>
           {view === 'demo' && !config.useMock ? (
             <View style={styles.demoBanner} accessibilityRole="alert">
               <T variant="button" style={styles.demoBannerText}>
@@ -124,6 +129,16 @@ export default function HomeScreen() {
               <T variant="caption" style={styles.demoBannerText}>
                 {t('home.demoBannerBody')}
               </T>
+              <Pressable
+                onPress={leaveDemo}
+                accessibilityRole="button"
+                accessibilityLabel={t('home.backToPuck')}
+                hitSlop={8}
+                style={styles.linkButton}>
+                <T variant="button" tone="blue">
+                  {t('home.backToPuck')}
+                </T>
+              </Pressable>
             </View>
           ) : null}
           {showReading ? (
@@ -157,6 +172,11 @@ export default function HomeScreen() {
               ) : null}
             </View>
           )}
+          {!settings.mockMode && irHeard && now - irHeard.at < 20_000 ? (
+            <T variant="caption" tone={irHeard.known ? 'blue' : 'peach'} style={styles.gridHelpNote} accessibilityLiveRegion="polite">
+              {irHeard.known ? t('home.remoteHeard', { brand: irHeard.proto }) : t('home.remoteHeardUnknown')}
+            </T>
+          ) : null}
           <Link href="/plan" asChild>
             <Pressable accessibilityLabel={t('home.seeTodaysPlan')} hitSlop={12}>
               <T variant="caption" tone="blue" style={styles.planLink}>
@@ -169,18 +189,6 @@ export default function HomeScreen() {
               {t('home.demoNote')}
             </T>
           ) : null}
-          {settings.mockMode && !config.useMock ? (
-            <Pressable
-              onPress={leaveDemo}
-              accessibilityRole="button"
-              accessibilityLabel={t('home.backToPuck')}
-              hitSlop={8}
-              style={styles.linkButton}>
-              <T variant="caption" tone="blue">
-                {t('home.backToPuck')}
-              </T>
-            </Pressable>
-          ) : null}
           {telemetry.demo && typeof telemetry.minute === 'number' ? (
             <T variant="caption" tone="peach" style={styles.gridHelpNote}>
               {t('home.demoTime', { time: formatClock(telemetry.minute) })}
@@ -191,7 +199,7 @@ export default function HomeScreen() {
               Helping the grid until {activeGridHelp.untilLabel}
             </T>
           ) : null}
-        </ScrollView>
+          </View>
 
         <View style={[styles.surface, { paddingBottom: tabBarSpace }]}>
           {showReading ? (
@@ -219,7 +227,15 @@ export default function HomeScreen() {
             </>
           ) : (
             <View style={styles.actions}>
-              <Button label={t(device.id === 'none' ? 'home.setUpPuck' : 'home.reconnect')} fullWidth onPress={openSetup} />
+              {device.id === 'none' ? (
+                <Button label={t('home.setUpPuck')} fullWidth onPress={openSetup} />
+              ) : view === 'connecting' ? null : (
+                <>
+                  {/* Try again reconnects; it never sends the family back into setup */}
+                  <Button label={t('setup.retry')} fullWidth onPress={retryConnection} />
+                  <Button label={t('settings.changeWifi')} variant="quiet" fullWidth onPress={openSetup} />
+                </>
+              )}
               <Button
                 label={t('home.tryDemo')}
                 variant="quiet"
@@ -229,6 +245,7 @@ export default function HomeScreen() {
             </View>
           )}
         </View>
+        </ScrollView>
       </SafeAreaView>
       <GridRequestSheet
         event={pendingGridEvent}
@@ -242,7 +259,7 @@ export default function HomeScreen() {
 const makeStyles = (colors: Palette) => StyleSheet.create({
   root: { flex: 1, flexShrink: 1, minHeight: 0,
     // backgroundColor is animated above; this is just the pre-paint fallback.
-    backgroundColor: colors.lightBlue,
+    backgroundColor: colors.heroCool,
   },
   safe: { flex: 1, flexShrink: 1, minHeight: 0 },
   header: {
@@ -277,8 +294,9 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
   demoBannerText: { textAlign: 'center' },
   actions: { gap: spacing.sm, paddingTop: spacing.xs },
   heroScroll: { flex: 1, minHeight: 0 },
-  hero: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', paddingVertical: spacing.md },
-  planLink: { marginTop: spacing.lg },
+  page: { flexGrow: 1 },
+  hero: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', paddingVertical: spacing.xs },
+  planLink: { marginTop: spacing.sm },
   gridHelpNote: { marginTop: spacing.xs },
   demoNote: { marginTop: spacing.xs, textAlign: 'center', paddingHorizontal: spacing.screen },
   surface: {
@@ -286,15 +304,15 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     borderTopLeftRadius: radii.section,
     borderTopRightRadius: radii.section,
     paddingHorizontal: spacing.screen,
-    paddingTop: spacing.lg,
+    paddingTop: spacing.md,
     // Keeps the comfort button above the floating tab bar.
     paddingBottom: spacing.tabBarClearance,
-    gap: spacing.sm,
+    gap: spacing.xs,
   },
   offlineNote: { marginBottom: spacing.xs },
   noReading: { alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.screen },
   centerText: { textAlign: 'center' },
-  linkButton: { minHeight: 44, justifyContent: 'center', marginTop: spacing.xxs },
+  linkButton: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   demoButton: {
     minHeight: 52,
     borderRadius: radii.pill,

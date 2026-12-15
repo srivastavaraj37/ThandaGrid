@@ -20,6 +20,10 @@ export const lightColors = {
   peachSoft: '#F8DACC',
   peachDeep: '#DC987C',
 
+  /** Home background: cool room to warm room */
+  heroCool: '#A6C8E2',
+  heroWarm: '#F4BAA3',
+
   ink: '#1F3547',
   ink60: 'rgba(31, 53, 71, 0.60)',
   ink40: 'rgba(31, 53, 71, 0.40)',
@@ -51,6 +55,9 @@ export const darkColors: Palette = {
   peach: '#F0A98E',
   peachSoft: '#3B2A24',
   peachDeep: '#F4BAA3',
+
+  heroCool: '#22465F',
+  heroWarm: '#6A4236',
 
   ink: '#E8EFF4',
   ink60: 'rgba(232, 239, 244, 0.68)',

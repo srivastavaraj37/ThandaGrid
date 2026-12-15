@@ -26,6 +26,10 @@ export interface Telemetry {
   minute?: number;
   /** The family's choice while the puck waits to send it (it never sends IR more often than every 5 minutes). */
   pendingSet?: number;
+  /** the puck's address on the local network (direct link, no cloud) */
+  ip?: string;
+  /** the puck's IR receiver heard a remote just before this reading */
+  irHeard?: { proto: string; known: boolean };
   /** True only for readings that really came from the puck (never for sample or demo values). */
   live?: boolean;
   /** when this phone received the reading (its own clock, so a wrong puck clock cannot fake freshness) */

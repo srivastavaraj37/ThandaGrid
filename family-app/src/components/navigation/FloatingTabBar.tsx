@@ -32,7 +32,7 @@ export function TabButton({
         }}
         style={styles.button}>
         <Icon size={22} strokeWidth={1.75} color={tint} />
-        <T variant="caption" style={{ color: tint }}>
+        <T variant="caption" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={{ color: tint }}>
           {label}
         </T>
       </Pressable>

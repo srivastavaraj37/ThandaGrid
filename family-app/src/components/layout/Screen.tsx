@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { spacing, type Palette, useThemedStyles } from '@/theme';
 import { useTabBarSpace } from '@/lib/useTabBarSpace';
 import { KeyboardAwareScrollView } from './KeyboardAwareScrollView';
@@ -16,8 +16,9 @@ interface Props {
 export function Screen({ children, scroll = false, tabBar = true }: Props) {
   const styles = useThemedStyles(makeStyles);
   const tabBarSpace = useTabBarSpace();
+  const insets = useSafeAreaInsets();
   const content = (
-    <View style={[styles.content, tabBar ? { paddingBottom: tabBarSpace } : styles.noTabBar]}>{children}</View>
+    <View style={[styles.content, { paddingBottom: tabBar ? tabBarSpace : insets.bottom + spacing.lg }]}>{children}</View>
   );
 
   return (
@@ -43,5 +44,4 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     paddingTop: spacing.lg,
     paddingBottom: spacing.tabBarClearance,
   },
-  noTabBar: { paddingBottom: spacing.lg },
 });

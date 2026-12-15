@@ -1,7 +1,9 @@
+import { AppState, type NativeEventSubscription } from 'react-native';
 import { config } from '@/lib/config';
+import { readJson, writeJson } from '@/services/storage';
 import type { ConnectionState, Telemetry } from '@/lib/types';
 import { INITIAL_TELEMETRY } from '@/data/mock';
-import { asDemoReading } from '@/lib/liveState';
+import { asDemoReading, CONNECTION_BLIP_MS, HOLD_MS, REQUEST_GRACE_MS } from '@/lib/liveState';
 import { Controller, Mode } from '@/lib/tg-logic';
 import {
   type DrMessage,
@@ -159,6 +161,12 @@ export class MockPuckTransport implements PuckTransport {
  * "online" means the broker is connected AND the puck itself reports online; otherwise the app shows offline
  * with the last reading and when it arrived. Commands are not sent while offline.
  */
+const LOCAL_POLL_MS = 1000; // direct link: one reading a second while the app is open
+const LOCAL_TIMEOUT_MS = 900;
+const LOCAL_IDLE_MS = 10_000; // not on the puck's network (or the app is hidden): check now and then
+const LOCAL_FAILS_BEFORE_SLOW = 3;
+const LOCAL_FRESH_MS = 5000;
+
 export class MqttPuckTransport implements PuckTransport {
   private client: import('mqtt').MqttClient | null = null;
   private handlers: TransportHandlers | null = null;
@@ -166,9 +174,100 @@ export class MqttPuckTransport implements PuckTransport {
   private puckOnline: boolean | null = null;
   private statusTimer: ReturnType<typeof setTimeout> | null = null;
   private overrideUntil: number | null = null;
+  private holdAskedAt = 0;
+  /** when the broker link dropped after the puck had been online (0 while it is up) */
+  private droppedAt = 0;
+  private blipTimer: ReturnType<typeof setTimeout> | null = null;
+  private appStateSub: NativeEventSubscription | null = null;
+  private shownOnline = false;
+  // Direct link: the puck serves its latest reading at http://<ip>/t on the home Wi-Fi or the phone's hotspot.
+  private localIp: string | null = null;
+  private localTimer: ReturnType<typeof setTimeout> | null = null;
+  private localFails = 0;
+  private lastLocalAt = 0;
+  private deviceKey = '';
+
+  private localFresh() {
+    return Date.now() - this.lastLocalAt < LOCAL_FRESH_MS;
+  }
+
+  /** One reading from the puck, from the cloud or the direct link: the same handling for both. */
+  private takeReading(data: unknown, retained: boolean) {
+    if (!this.handlers || !isPuckTelemetry(data)) return;
+    // a reading sent before the puck's next minute step does not cancel the choice just made
+    if (data.mode !== 'USER_HOLD' && Date.now() - this.holdAskedAt >= REQUEST_GRACE_MS) this.overrideUntil = null;
+    this.puckOnline = true;
+    this.emitConnection();
+    const reading = fromPuckTelemetry(data, this.overrideUntil);
+    // A retained reading (sent when the app connects) may be old: it counts from the puck's own time,
+    // never as just received, so an old value is not shown as live.
+    const receivedAt = retained ? Math.min(Date.now(), reading.ts) : Date.now();
+    this.handlers.onTelemetry({ ...reading, receivedAt });
+    if (reading.ip && reading.ip !== this.localIp) {
+      this.localIp = reading.ip;
+      this.localFails = 0;
+      void writeJson(this.deviceKey, reading.ip);
+      this.scheduleLocal(0);
+    }
+  }
+
+  private scheduleLocal(delay: number) {
+    if (this.localTimer) clearTimeout(this.localTimer);
+    this.localTimer = setTimeout(() => void this.pollLocal(), delay);
+  }
+
+  private async pollLocal() {
+    this.localTimer = null;
+    if (!this.handlers || !this.localIp) return;
+    // only while the app is on screen; it starts again when the app comes back
+    if (AppState.currentState !== 'active') return this.scheduleLocal(LOCAL_IDLE_MS);
+    const ctrl = new AbortController();
+    const timeout = setTimeout(() => ctrl.abort(), LOCAL_TIMEOUT_MS);
+    try {
+      const res = await fetch(`http://${this.localIp}/t`, { signal: ctrl.signal, cache: 'no-store' });
+      if (!res.ok) throw new Error(String(res.status));
+      const data = await res.json();
+      this.localFails = 0;
+      this.lastLocalAt = Date.now();
+      this.takeReading(data, false);
+    } catch {
+      this.localFails++;
+      if (this.localFails === LOCAL_FAILS_BEFORE_SLOW) this.emitConnection();
+    } finally {
+      clearTimeout(timeout);
+    }
+    if (this.handlers) this.scheduleLocal(this.localFails >= LOCAL_FAILS_BEFORE_SLOW ? LOCAL_IDLE_MS : LOCAL_POLL_MS);
+  }
 
   private emitConnection(error?: string | null) {
     if (!this.handlers) return;
+    // the direct Wi-Fi link alone is enough to show the puck as connected
+    if (this.localFresh() && this.puckOnline !== false) {
+      this.droppedAt = 0;
+      this.shownOnline = true;
+      this.handlers.onConnection('online', null);
+      return;
+    }
+    // A short drop (the phone put the app in the background, a network hand-over) reconnects by itself:
+    // the family keeps seeing their puck as connected instead of a "Connecting" screen each time.
+    if (!this.brokerUp && this.shownOnline && this.puckOnline !== false) {
+      if (!this.droppedAt) this.droppedAt = Date.now();
+      if (Date.now() - this.droppedAt < CONNECTION_BLIP_MS) {
+        if (!this.blipTimer) {
+          this.blipTimer = setTimeout(() => {
+            this.blipTimer = null;
+            this.emitConnection(error);
+          }, CONNECTION_BLIP_MS - (Date.now() - this.droppedAt) + 50);
+        }
+        return;
+      }
+    }
+    if (this.brokerUp) {
+      this.droppedAt = 0;
+      if (this.blipTimer) clearTimeout(this.blipTimer);
+      this.blipTimer = null;
+    }
+    this.shownOnline = this.brokerUp && this.puckOnline === true;
     if (!this.brokerUp) this.handlers.onConnection('offline', error);
     else if (this.puckOnline === false) this.handlers.onConnection('offline', null);
     // the broker alone says nothing about the puck: wait for its status or a reading
@@ -184,6 +283,14 @@ export class MqttPuckTransport implements PuckTransport {
     this.handlers = handlers;
     handlers.onConnection('connecting');
     const id = topicId(deviceId);
+    // the direct link starts at once from the address the puck reported last time
+    this.deviceKey = `tg.puckIp.${id}`;
+    void readJson<string | null>(this.deviceKey, null).then((ip) => {
+      if (ip && !this.localIp && this.handlers) {
+        this.localIp = ip;
+        this.scheduleLocal(0);
+      }
+    });
     const subs = [topics.telemetry(id), topics.status(id), topics.dr(FEEDER_ID)];
 
     try {
@@ -228,7 +335,18 @@ export class MqttPuckTransport implements PuckTransport {
           this.emitConnection();
         }, 12_000);
       });
-      client.on('reconnect', () => handlers.onConnection('connecting'));
+      client.on('reconnect', () => {
+        if (!this.shownOnline) handlers.onConnection('connecting');
+      });
+      // back in front: reconnect at once instead of waiting for the next retry
+      this.appStateSub = AppState.addEventListener('change', (state) => {
+        if (state !== 'active') return;
+        if (this.client && !this.client.connected) this.client.reconnect();
+        if (this.localIp) {
+          this.localFails = 0;
+          this.scheduleLocal(0);
+        }
+      });
       client.on('offline', () => {
         this.brokerUp = false;
         this.emitConnection();
@@ -242,19 +360,15 @@ export class MqttPuckTransport implements PuckTransport {
         this.emitConnection(err?.message ?? 'MQTT error');
       });
 
-      client.on('message', (topic, payload) => {
+      client.on('message', (topic, payload, packet) => {
         const text = payload.toString();
         try {
           if (topic === topics.status(id)) {
-            this.puckOnline = text.trim().toLowerCase() !== 'offline';
+            // the cloud may still say "offline" while the puck answers on the home Wi-Fi (no internet there)
+            this.puckOnline = text.trim().toLowerCase() !== 'offline' || this.localFresh();
             this.emitConnection();
           } else if (topic === topics.telemetry(id)) {
-            const data = JSON.parse(text);
-            if (!isPuckTelemetry(data)) return;
-            if (data.mode !== 'USER_HOLD') this.overrideUntil = null;
-            this.puckOnline = true;
-            this.emitConnection();
-            handlers.onTelemetry({ ...fromPuckTelemetry(data, this.overrideUntil), receivedAt: Date.now() });
+            this.takeReading(JSON.parse(text), !!packet?.retain);
           } else if (topic === topics.dr(FEEDER_ID)) {
             handlers.onGridRequest?.(text ? (JSON.parse(text) as DrMessage) : null);
           }
@@ -267,15 +381,57 @@ export class MqttPuckTransport implements PuckTransport {
     }
   }
 
+  /**
+   * A command goes to the puck both ways at once: straight over Wi-Fi (same network, no internet needed, the
+   * fastest) and through the cloud. The puck acts on the first copy and ignores the second (same id).
+   */
   async command(deviceId: string, cmd: PuckCmd): Promise<boolean> {
-    if (!this.client?.connected || this.puckOnline === false) return false;
-    if (cmd.type === 'FEEL_HOT' || cmd.type === 'SET') this.overrideUntil = Date.now() + 2 * 3600_000;
-    await this.client.publishAsync(topics.cmd(topicId(deviceId)), JSON.stringify(cmd), { qos: 1 });
-    return true;
+    const cloudUp = this.client?.connected === true && this.puckOnline !== false;
+    const wifiUp = this.localIp !== null && this.localFresh();
+    if (!cloudUp && !wifiUp) return false;
+    if (cmd.type === 'FEEL_HOT' || cmd.type === 'SET') {
+      this.holdAskedAt = Date.now();
+      this.overrideUntil = this.holdAskedAt + HOLD_MS;
+    }
+    const body = JSON.stringify({ ...cmd, id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}` });
+    const overWifi = wifiUp ? this.commandOverWifi(body) : Promise.resolve(false);
+    const overCloud =
+      cloudUp && this.client
+        ? this.client.publishAsync(topics.cmd(topicId(deviceId)), body, { qos: 1 }).then(
+            () => true,
+            () => false,
+          )
+        : Promise.resolve(false);
+    const [wifiOk, cloudOk] = await Promise.all([overWifi, overCloud]);
+    return wifiOk || cloudOk;
+  }
+
+  private async commandOverWifi(body: string): Promise<boolean> {
+    const ctrl = new AbortController();
+    const timeout = setTimeout(() => ctrl.abort(), LOCAL_TIMEOUT_MS);
+    try {
+      const res = await fetch(`http://${this.localIp}/cmd`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain' },
+        body,
+        signal: ctrl.signal,
+      });
+      if (res.ok) this.scheduleLocal(250);   // show the puck's answer at once, not at the next second
+      return res.ok;
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timeout);
+    }
   }
 
   stop() {
     if (this.statusTimer) clearTimeout(this.statusTimer);
+    if (this.blipTimer) clearTimeout(this.blipTimer);
+    if (this.localTimer) clearTimeout(this.localTimer);
+    this.localTimer = null;
+    this.appStateSub?.remove();
+    this.appStateSub = null;
     this.client?.end(true);
     this.client = null;
     this.handlers = null;

@@ -74,7 +74,12 @@ export function SegmentedControl<T extends string>({
             accessibilityRole="tab"
             accessibilityLabel={option.label}
             accessibilityState={{ selected }}>
-            <T variant="body" style={selected ? styles.selectedLabel : styles.label}>
+            <T
+              variant="body"
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.7}
+              style={selected ? styles.selectedLabel : styles.label}>
               {option.label}
             </T>
           </Pressable>

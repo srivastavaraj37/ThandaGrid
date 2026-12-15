@@ -4,6 +4,8 @@ import type { ReactNode } from 'react';
 interface SetupValues {
   deviceId: string | null;
   bleDeviceId: string | null;
+  /** Bluetooth address from the printed QR code, when it has one. */
+  bleMac: string | null;
   wifiSsid: string | null;
   /** Kept in memory only; never persisted to AsyncStorage. */
   wifiPassword: string | null;
@@ -13,7 +15,7 @@ interface SetupValues {
 }
 
 interface SetupContextValue extends SetupValues {
-  setDevice: (id: string) => void;
+  setDevice: (id: string, mac?: string | null) => void;
   setConnection: (id: string) => void;
   setWifi: (ssid: string, password: string) => void;
   setRemote: (code: string) => void;
@@ -24,6 +26,7 @@ interface SetupContextValue extends SetupValues {
 const INITIAL: SetupValues = {
   deviceId: null,
   bleDeviceId: null,
+  bleMac: null,
   wifiSsid: null,
   wifiPassword: null,
   remoteCode: null,
@@ -38,7 +41,8 @@ export function SetupProvider({ children }: { children: ReactNode }) {
   const [values, setValues] = useState<SetupValues>(INITIAL);
 
   const setDevice = useCallback(
-    (id: string) => setValues((v) => ({ ...v, deviceId: id })),
+    (id: string, mac?: string | null) =>
+      setValues((v) => ({ ...v, deviceId: id, bleMac: mac === undefined ? v.bleMac : mac })),
     [],
   );
   const setConnection = useCallback(

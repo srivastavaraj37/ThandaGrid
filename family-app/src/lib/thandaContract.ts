@@ -42,6 +42,11 @@ export interface PuckTelemetry {
   sensor?: string;
   demo?: boolean;
   minute?: number;
+  /** the puck's address on the home Wi-Fi (or phone hotspot), for the direct link */
+  ip?: string;
+  /** what the IR receiver just heard (sent once): the protocol name, and whether the AC brand is supported */
+  irHeard?: string;
+  irKnown?: boolean;
 }
 
 /** App -> puck. SET is the family choosing a temperature: held for 2 hours, like their own remote. */
@@ -88,6 +93,8 @@ export function fromPuckTelemetry(raw: PuckTelemetry, previousOverrideUntil: num
     firmware: raw.fw,
     demo: raw.demo,
     minute: raw.minute,
+    ip: typeof raw.ip === 'string' && /^\d{1,3}(\.\d{1,3}){3}$/.test(raw.ip) && raw.ip !== '0.0.0.0' ? raw.ip : undefined,
+    irHeard: typeof raw.irHeard === 'string' && raw.irHeard ? { proto: raw.irHeard, known: !!raw.irKnown } : undefined,
     live: true,
   };
 }

@@ -3,16 +3,20 @@ import { router } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 import { Screen } from '@/components/layout/Screen';
 import { Button } from '@/components/ui/Button';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { T } from '@/components/ui/T';
 import { TextField } from '@/components/ui/TextField';
 import { useTranslation, type TranslationKey } from '@/i18n';
 import { config } from '@/lib/config';
-import { authErrorKey } from '@/lib/authErrors';
+import { authErrorKey, emailErrorKey } from '@/lib/authErrors';
 import { haptic } from '@/lib/haptics';
 import { SETUP_HREF } from '@/lib/routes';
 import {
   confirmPhoneCode,
   nativePhoneAuth,
+  sendPasswordReset,
+  signInWithEmail,
+  signUpWithEmail,
   startPhoneVerification,
   type VerificationHandle,
 } from '@/services/phoneAuth';
@@ -28,6 +32,7 @@ function phoneError(raw: string): TranslationKey | null {
   const digits = raw.replace(/\D/g, '');
   if (digits.length < 10) return 'signIn.errorShort';
   if (digits.length > 10) return 'signIn.errorLong';
+  if (!/^[6-9]/.test(digits)) return 'signIn.errorNotMobile';
   return null;
 }
 
@@ -42,6 +47,12 @@ export default function SignInScreen() {
   const demoBuild = config.useMock;
   const canUsePhone = demoBuild || nativePhoneAuth;
 
+  const [method, setMethod] = useState<'phone' | 'email'>('email');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [emailBusy, setEmailBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [phone, setPhone] = useState('');
   const [code, setCode] = useState('');
   const [step, setStep] = useState<'phone' | 'code'>('phone');
@@ -106,7 +117,7 @@ export default function SignInScreen() {
         setCode('');
         setStep('code');
         setSending(false);
-        setAutoRead(true);
+        setAutoRead(!verificationId.startsWith('server:')); // our server's SMS is not read by Firebase
         setResendIn(RESEND_SECONDS);
         haptic.confirm();
       },
@@ -118,6 +129,7 @@ export default function SignInScreen() {
       },
       onTimeout: () => setAutoRead(false),
       onError: (codeStr) => {
+        console.warn('[sign-in] phone:', codeStr);
         setSending(false);
         setAutoRead(false);
         setError(t(authErrorKey(codeStr)));
@@ -132,6 +144,52 @@ export default function SignInScreen() {
       return;
     }
     send(phone.replace(/\D/g, ''), false);
+  };
+
+  const validEmail = () => {
+    const ok = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+    if (!ok) setError(t('signIn.errorEmailInvalid'));
+    return ok;
+  };
+
+  const runEmail = async (work: () => Promise<void>) => {
+    if (emailBusy) return;
+    setEmailBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await work();
+    } catch (emailError) {
+      const codeStr = String((emailError as { code?: string } | null)?.code ?? '');
+      console.warn('[sign-in] email:', codeStr);
+      setError(t(emailErrorKey(codeStr)));
+    } finally {
+      setEmailBusy(false);
+    }
+  };
+
+  const handleEmail = () => {
+    if (!validEmail()) return;
+    if (password.length < 6) {
+      setError(t('signIn.errorPasswordShort'));
+      return;
+    }
+    void runEmail(async () => {
+      if (demoBuild) {
+        finish();
+        return;
+      }
+      const user = await (creating ? signUpWithEmail : signInWithEmail)(email.trim(), password);
+      finish(user.uid);
+    });
+  };
+
+  const handleForgot = () => {
+    if (!validEmail()) return;
+    void runEmail(async () => {
+      if (!demoBuild) await sendPasswordReset(email.trim());
+      setNotice(t('signIn.resetSent'));
+    });
   };
 
   const handleCodeChange = (raw: string) => {
@@ -188,13 +246,96 @@ export default function SignInScreen() {
         <T variant="caption" tone="blue">
           {t('signIn.title')}
         </T>
-        <T variant="title">{step === 'phone' ? t('signIn.phoneTitle') : t('signIn.otpTitle')}</T>
+        <T variant="title">
+          {method === 'email'
+            ? t(creating ? 'signIn.emailNewTitle' : 'signIn.emailTitle')
+            : t(step === 'phone' ? 'signIn.phoneTitle' : 'signIn.otpTitle')}
+        </T>
         <T variant="body" tone="muted">
-          {step === 'phone' ? t('signIn.phoneHint') : t('signIn.otpHint', { phone: displayPhone(phone) })}
+          {method === 'email' ? t('signIn.emailHint') : step === 'phone' ? t('signIn.phoneHint') : t('signIn.otpHint', { phone: displayPhone(phone) })}
         </T>
       </View>
 
       {step === 'phone' ? (
+        <View style={styles.method}>
+          <SegmentedControl
+            options={[
+              { value: 'email', label: t('signIn.methodEmail') },
+              { value: 'phone', label: t('signIn.methodPhone') },
+            ]}
+            value={method}
+            onChange={(next) => {
+              // an SMS still on its way must not switch the screen back to the code box
+              handleRef.current?.cancel();
+              setSending(false);
+              setMethod(next);
+              setError(null);
+              setNotice(null);
+            }}
+            accessibilityLabel={t('signIn.methodLabel')}
+          />
+        </View>
+      ) : null}
+
+      {method === 'email' ? (
+        <View style={styles.form}>
+          <TextField
+            label={t('signIn.emailLabel')}
+            placeholder="name@example.com"
+            value={email}
+            onChangeText={(value) => {
+              setEmail(value);
+              setError(null);
+            }}
+            keyboardType="email-address"
+            textContentType="emailAddress"
+            autoComplete="email"
+            error={error === t('signIn.errorEmailInvalid') ? error : null}
+          />
+          <TextField
+            label={t('signIn.passwordLabel')}
+            placeholder={t('signIn.passwordPlaceholder')}
+            value={password}
+            onChangeText={(value) => {
+              setPassword(value);
+              setError(null);
+            }}
+            secureTextEntry
+            textContentType={creating ? 'newPassword' : 'password'}
+            autoComplete={creating ? 'new-password' : 'current-password'}
+            error={error === t('signIn.errorEmailInvalid') ? null : error}
+            hint={notice ?? undefined}
+            returnKeyType="done"
+            onSubmitEditing={handleEmail}
+          />
+          <Button
+            label={t(emailBusy ? 'signIn.emailWorking' : creating ? 'signIn.emailCreate' : 'signIn.emailSignIn')}
+            onPress={handleEmail}
+            disabled={emailBusy}
+            fullWidth
+          />
+          <Button
+            label={t(creating ? 'signIn.emailToSignIn' : 'signIn.emailToCreate')}
+            variant="quiet"
+            fullWidth
+            disabled={emailBusy}
+            onPress={() => {
+              setCreating((value) => !value);
+              setError(null);
+              setNotice(null);
+            }}
+          />
+          {creating ? null : (
+            <Button
+              label={t('signIn.forgotPassword')}
+              variant="quiet"
+              fullWidth
+              disabled={emailBusy}
+              onPress={handleForgot}
+            />
+          )}
+        </View>
+      ) : step === 'phone' ? (
         <View style={styles.form}>
           <TextField
             label={t('signIn.phoneLabel')}
@@ -283,6 +424,7 @@ export default function SignInScreen() {
 const styles = StyleSheet.create({
   header: { gap: spacing.sm, marginBottom: spacing.xl },
   form: { gap: spacing.md },
+  method: { marginBottom: spacing.lg },
   demo: { gap: spacing.xs, marginTop: spacing.xl },
   center: { textAlign: 'center' },
 });

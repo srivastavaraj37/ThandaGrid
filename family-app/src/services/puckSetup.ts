@@ -1,5 +1,7 @@
 import { PermissionsAndroid, Platform, type Permission } from 'react-native';
 import { config } from '@/lib/config';
+import { topicId } from '@/lib/thandaContract';
+import { readJson } from '@/services/storage';
 
 /**
  * The puck currently exposes a Nordic UART-style setup link. If firmware changes,
@@ -19,6 +21,7 @@ export type SetupFailureCode =
   | 'failed'
   | 'password'
   | 'network'
+  | 'join'
   | 'ssid';
 
 export class PuckSetupError extends Error {
@@ -145,10 +148,23 @@ function normaliseId(raw: string | null | undefined): string | null {
   return /^[A-Za-z0-9_-]{4,64}$/.test(value) ? value.toUpperCase() : null;
 }
 
-/** Accepts thandagrid: URLs, JSON `{ "id": "..." }`, and plain puck IDs. */
+// The printed sticker: HTTPS://THANDA-GRID.VERCEL.APP/P/<device id>/<Bluetooth MAC, 12 hex>/<setup code>
+const STICKER = /\/P\/([A-Za-z0-9_-]{4,64})\/([0-9A-Fa-f]{12})(?:\/[A-Za-z0-9_-]*)?\/?(?:[?#].*)?$/i;
+
+/** The puck's Bluetooth address from its printed QR code (AA:BB:CC:DD:EE:FF), or null when the code has none. */
+export function puckMacFromCode(raw: string): string | null {
+  const match = STICKER.exec(raw.trim());
+  if (!match) return null;
+  return (match[2].toUpperCase().match(/.{2}/g) ?? []).join(':');
+}
+
+/** Accepts the printed sticker URL, thandagrid: URLs, JSON `{ "id": "..." }`, and plain puck IDs. */
 export function parsePuckCode(raw: string): string | null {
   const value = raw.trim();
   if (!value) return null;
+
+  const sticker = STICKER.exec(value);
+  if (sticker) return normaliseId(sticker[1]);
 
   const jsonStart = value.indexOf('{');
   if (jsonStart >= 0) {
@@ -316,6 +332,31 @@ export async function findPuck(
   });
 }
 
+/**
+ * Connects straight to the Bluetooth address printed in the puck's QR code, with no scan. Resolves null when the
+ * puck does not answer at that address, so the caller can look for it by name instead.
+ */
+export async function connectPuckByMac(mac: string, signal?: AbortSignal): Promise<FoundPuck | null> {
+  if (usesMockBle() || Platform.OS !== 'android') return null;
+  const manager = await readyManager(signal);
+  try {
+    const device = await manager.connectToDevice(mac, { autoConnect: false, timeout: 6000 });
+    await device.requestMTU(256).catch(() => undefined);
+    await device.discoverAllServicesAndCharacteristics();
+    if (signal?.aborted) throw abortError();
+    const services = await device.services();
+    if (!services.some((service) => service.uuid.toLowerCase() === SETUP_SERVICE_UUID)) {
+      await manager.cancelDeviceConnection(mac).catch(() => undefined);
+      return null;
+    }
+    return { id: device.id, name: device.name ?? device.localName ?? 'ThandaPuck' };
+  } catch (error) {
+    if (isAbortError(error)) throw error;
+    await manager.cancelDeviceConnection(mac).catch(() => undefined);
+    return null;
+  }
+}
+
 export async function connectPuck(puck: FoundPuck, signal?: AbortSignal): Promise<void> {
   if (usesMockBle()) {
     await delay(900, signal);
@@ -332,18 +373,232 @@ export async function connectPuck(puck: FoundPuck, signal?: AbortSignal): Promis
   if (signal?.aborted) throw abortError();
 }
 
-async function ensureConnected(manager: BleManager, deviceId: string, signal?: AbortSignal): Promise<void> {
+// ---------- setup link: Bluetooth, or the home Wi-Fi when the puck is already online ----------
+const WIFI_LINK = 'wifi:';
+const WIFI_POLL_MS = 350;
+const WIFI_REQUEST_MS = 2500;
+
+type SetupMessage = Record<string, unknown>;
+interface LinkListener {
+  onMessage: (message: SetupMessage) => void;
+  onError: (error: unknown) => void;
+}
+
+async function fetchJson(url: string, init?: RequestInit): Promise<unknown> {
+  const ctrl = new AbortController();
+  const timeout = setTimeout(() => ctrl.abort(), WIFI_REQUEST_MS);
+  try {
+    const res = await fetch(url, { ...init, signal: ctrl.signal, cache: 'no-store' });
+    if (!res.ok) throw new Error(String(res.status));
+    return await res.json();
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+/** The puck answers setup requests at http://<ip>/setup. The app posts a request and collects the answers. */
+class WifiSetupLink {
+  private seq = -1;
+  private listeners = new Set<LinkListener>();
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private ready: Promise<void> | null = null;
+  private fails = 0;
+
+  constructor(private readonly ip: string) {}
+
+  private async poll(): Promise<void> {
+    const data = (await fetchJson(`http://${this.ip}/setup?after=${Math.max(0, this.seq)}`)) as {
+      seq?: unknown;
+      msgs?: unknown;
+    };
+    const seq = typeof data.seq === 'number' ? data.seq : 0;
+    // the first answer only marks where we start: older answers belong to an earlier step
+    if (this.seq >= 0 && seq > this.seq && Array.isArray(data.msgs)) {
+      for (const message of data.msgs) {
+        if (!message || typeof message !== 'object') continue;
+        for (const listener of [...this.listeners]) listener.onMessage(message as SetupMessage);
+      }
+    }
+    this.seq = seq;
+  }
+
+  private loop() {
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      if (this.listeners.size === 0) return;
+      void this.poll().then(
+        () => {
+          this.fails = 0;
+        },
+        () => {
+          this.fails++;
+          if (this.fails < 6) return;
+          this.fails = 0;
+          for (const listener of [...this.listeners]) listener.onError(new PuckSetupError('network'));
+        },
+      ).finally(() => {
+        if (this.listeners.size > 0 && !this.timer) this.loop();
+      });
+    }, WIFI_POLL_MS);
+  }
+
+  private start(): Promise<void> {
+    if (!this.ready) {
+      this.seq = -1;
+      this.fails = 0;
+      this.ready = this.poll().catch(() => {
+        this.ready = null;
+        throw new PuckSetupError('network');
+      });
+    }
+    return this.ready;
+  }
+
+  monitor(listener: LinkListener): { remove: () => void } {
+    this.listeners.add(listener);
+    void this.start().then(
+      () => {
+        if (this.listeners.size > 0 && !this.timer) this.loop();
+      },
+      (error: unknown) => listener.onError(error),
+    );
+    return {
+      remove: () => {
+        this.listeners.delete(listener);
+        if (this.listeners.size === 0) {
+          if (this.timer) clearTimeout(this.timer);
+          this.timer = null;
+          this.ready = null;
+        }
+      },
+    };
+  }
+
+  async write(payload: SetupMessage): Promise<void> {
+    await this.start();
+    try {
+      await fetchJson(`http://${this.ip}/setup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain' },
+        body: JSON.stringify(payload),
+      });
+    } catch {
+      throw new PuckSetupError('network');
+    }
+  }
+}
+
+const bleHubs = new Map<string, { listeners: Set<LinkListener>; subscription: Subscription | null }>();
+const wifiLinks = new Map<string, WifiSetupLink>();
+function wifiLink(deviceId: string): WifiSetupLink | null {
+  if (!deviceId.startsWith(WIFI_LINK)) return null;
+  const ip = deviceId.slice(WIFI_LINK.length);
+  let link = wifiLinks.get(ip);
+  if (!link) {
+    link = new WifiSetupLink(ip);
+    wifiLinks.set(ip, link);
+  }
+  return link;
+}
+
+/**
+ * A puck that is already online can be set up again over Wi-Fi: no Bluetooth and no Wi-Fi step. Returns the link id
+ * to use in place of a Bluetooth id, or null when the puck does not answer here (older firmware, another network).
+ */
+export async function puckSetupOverWifi(deviceId: string): Promise<string | null> {
+  if (usesMockBle()) return null;
+  const ip = await readJson<string | null>(`tg.puckIp.${topicId(deviceId)}`, null);
+  if (!ip || !/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) return null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const data = (await fetchJson(`http://${ip}/setup`)) as { seq?: unknown };
+      if (typeof data.seq === 'number') return `${WIFI_LINK}${ip}`;
+    } catch {
+      // try once more, then use Bluetooth
+    }
+  }
+  return null;
+}
+
+/** Listens to the puck's setup answers on whichever link this id uses. */
+async function monitorLink(
+  deviceId: string,
+  listener: LinkListener,
+  signal?: AbortSignal,
+): Promise<{ remove: () => void; write: (payload: SetupMessage) => Promise<void>; writeDelay: number }> {
+  const wifi = wifiLink(deviceId);
+  if (wifi) {
+    const subscription = wifi.monitor(listener);
+    return { remove: subscription.remove, write: (payload) => wifi.write(payload), writeDelay: 0 };
+  }
+  const manager = await readyManager(signal);
+  const reconnected = await ensureConnected(manager, deviceId, signal);
+  // One Bluetooth subscription per puck, shared by every listener. Opening a second one and closing it again
+  // switches the puck's notifications off for the first, which left the screen deaf to the remote after any step.
+  let hub = bleHubs.get(deviceId);
+  if (hub && reconnected) {
+    hub.subscription?.remove();
+    hub.subscription = null;
+  }
+  if (!hub) {
+    hub = { listeners: new Set(), subscription: null };
+    bleHubs.set(deviceId, hub);
+  }
+  const shared = hub;
+  shared.listeners.add(listener);
+  if (!shared.subscription) {
+    shared.subscription = manager.monitorCharacteristicForDevice(
+      deviceId,
+      SETUP_SERVICE_UUID,
+      SETUP_NOTIFY_UUID,
+      (error, characteristic) => {
+        if (error) {
+          // the link dropped: the next step connects and subscribes again
+          shared.subscription = null;
+          const failure = new PuckSetupError(mapBleError(error));
+          for (const each of [...shared.listeners]) each.onError(failure);
+          return;
+        }
+        const message = parseMessage(characteristic?.value ?? undefined);
+        if (!message) return;
+        for (const each of [...shared.listeners]) each.onMessage(message);
+      },
+    );
+  }
+  const subscription = { remove: () => void shared.listeners.delete(listener) };
+  return {
+    remove: () => subscription.remove(),
+    write: async (payload) => {
+      try {
+        await manager.writeCharacteristicWithResponseForDevice(
+          deviceId,
+          SETUP_SERVICE_UUID,
+          SETUP_WRITE_UUID,
+          encodeBase64(JSON.stringify(payload)),
+        );
+      } catch (error) {
+        throw new PuckSetupError(mapBleError(error));
+      }
+    },
+    // Give Android BLE a brief moment to finish enabling CCCD notifications before writing.
+    writeDelay: 250,
+  };
+}
+
+/** Resolves true when it had to connect again (any earlier subscription is gone then). */
+async function ensureConnected(manager: BleManager, deviceId: string, signal?: AbortSignal): Promise<boolean> {
   const connected = await manager.isDeviceConnected(deviceId).catch(() => false);
-  if (connected) return;
+  if (connected) return false;
   const device = await manager.connectToDevice(deviceId, { autoConnect: false });
   if (Platform.OS === 'android') {
     await device.requestMTU(256).catch(() => undefined);
   }
   await device.discoverAllServicesAndCharacteristics();
   if (signal?.aborted) throw abortError();
+  return true;
 }
 
-/** Writes one command to the puck and reads its notifications until `handle` returns a result. */
+/** Sends one command to the puck and reads its answers until `handle` returns a result. */
 async function exchange<R>(
   deviceId: string,
   payload: Record<string, unknown>,
@@ -351,68 +606,66 @@ async function exchange<R>(
   timeoutMs: number,
   signal?: AbortSignal,
 ): Promise<R> {
-  const manager = await readyManager(signal);
-  await ensureConnected(manager, deviceId, signal);
+  let link: Awaited<ReturnType<typeof monitorLink>> | undefined;
+  let settle: { resolve: (value: R) => void; reject: (error: unknown) => void } | undefined;
+  let early: { ok: true; value: R } | { ok: false; error: unknown } | undefined;
+  const succeed = (value: R) => (settle ? settle.resolve(value) : (early ??= { ok: true, value }));
+  const fail = (error: unknown) => (settle ? settle.reject(error) : (early ??= { ok: false, error }));
 
-  return new Promise((resolve, reject) => {
-    let finished = false;
-    let subscription: Subscription | undefined;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let writeTimer: ReturnType<typeof setTimeout> | undefined;
-
-    const cleanup = () => {
-      subscription?.remove();
-      if (timer) clearTimeout(timer);
-      if (writeTimer) clearTimeout(writeTimer);
-      signal?.removeEventListener('abort', onAbort);
-    };
-    const succeed = (result: R) => {
-      if (finished) return;
-      finished = true;
-      cleanup();
-      resolve(result);
-    };
-    const fail = (error: unknown) => {
-      if (finished) return;
-      finished = true;
-      cleanup();
-      reject(error);
-    };
-    function onAbort() {
-      fail(abortError());
-    }
-
-    signal?.addEventListener('abort', onAbort, { once: true });
-    subscription = manager.monitorCharacteristicForDevice(
-      deviceId,
-      SETUP_SERVICE_UUID,
-      SETUP_NOTIFY_UUID,
-      (error, characteristic) => {
-        if (error) {
-          fail(new PuckSetupError(mapBleError(error)));
+  link = await monitorLink(
+    deviceId,
+    {
+      onMessage: (message) => {
+        let result: R | undefined;
+        try {
+          result = handle(message);
+        } catch (handleError) {
+          fail(handleError);
           return;
         }
-        const message = parseMessage(characteristic?.value ?? undefined);
-        if (!message) return;
-        const result = handle(message);
         if (result !== undefined) succeed(result);
       },
-    );
+      onError: fail,
+    },
+    signal,
+  );
+  const opened = link;
 
-    timer = setTimeout(() => fail(new PuckSetupError('timeout')), timeoutMs);
-
-    // Give Android BLE a brief moment to finish enabling CCCD notifications before writing.
-    writeTimer = setTimeout(() => {
+  return new Promise<R>((resolve, reject) => {
+    let finished = false;
+    const timer = setTimeout(() => settle?.reject(new PuckSetupError('timeout')), timeoutMs);
+    const writeTimer = setTimeout(() => {
       if (finished) return;
-      void manager
-        .writeCharacteristicWithResponseForDevice(
-          deviceId,
-          SETUP_SERVICE_UUID,
-          SETUP_WRITE_UUID,
-          encodeBase64(JSON.stringify(payload)),
-        )
-        .catch((error: unknown) => fail(new PuckSetupError(mapBleError(error))));
-    }, 250);
+      opened.write(payload).catch((error: unknown) => settle?.reject(error));
+    }, opened.writeDelay);
+    const cleanup = () => {
+      finished = true;
+      opened.remove();
+      clearTimeout(timer);
+      clearTimeout(writeTimer);
+      signal?.removeEventListener('abort', onAbort);
+    };
+    function onAbort() {
+      settle?.reject(abortError());
+    }
+    settle = {
+      resolve: (value) => {
+        if (finished) return;
+        cleanup();
+        resolve(value);
+      },
+      reject: (error) => {
+        if (finished) return;
+        cleanup();
+        reject(error);
+      },
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    if (signal?.aborted) onAbort();
+    else if (early) {
+      if (early.ok) settle.resolve(early.value);
+      else settle.reject(early.error);
+    }
   });
 }
 
@@ -492,30 +745,64 @@ export async function provisionWifi(
     deviceId,
     { type: 'wifi', ssid, password },
     'wifi',
-    20_000,
+    50_000,
     signal,
   );
   if (!ack.ok) {
     throw new PuckSetupError(
-      ack.reason === 'password' ? 'password' : ack.reason === 'notfound' ? 'ssid' : 'network',
+      ack.reason === 'password'
+        ? 'password'
+        : ack.reason === 'notfound'
+          ? 'ssid'
+          : ack.reason === 'join'
+            ? 'join'
+            : 'network',
     );
   }
 }
 
+/**
+ * What the puck already has, so setting up again does not repeat a step that is still fine.
+ * Returns null when the puck does not answer (older firmware): the normal steps are shown then.
+ */
+export async function puckWifiStatus(
+  deviceId: string,
+  signal?: AbortSignal,
+): Promise<{ connected: boolean; ssid: string } | null> {
+  if (usesMockBle()) return null;
+  try {
+    return await exchange(
+      deviceId,
+      { type: 'status' },
+      (message) =>
+        message.type === 'status'
+          ? { connected: message.wifi === true, ssid: typeof message.ssid === 'string' ? message.ssid : '' }
+          : undefined,
+      3_000,
+      signal,
+    );
+  } catch (statusError) {
+    if (isSetupCancelled(statusError)) throw statusError;
+    return null;
+  }
+}
+
+/** Every signal the puck's IR receiver hears during setup: its protocol, and whether the AC brand is supported. */
+export type RemoteSignal = { proto: string; known: boolean };
+
 export async function waitForRemote(
   deviceId: string,
   signal?: AbortSignal,
+  onSignal?: (heard: RemoteSignal) => void,
 ): Promise<string> {
   if (usesMockBle()) {
     await delay(2600, signal);
     return 'DEMO-REMOTE-CODE';
   }
 
-  const manager = await readyManager(signal);
-
   return new Promise((resolve, reject) => {
     let finished = false;
-    let subscription: Subscription | undefined;
+    let subscription: { remove: () => void } | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     const cleanup = () => {
@@ -540,29 +827,194 @@ export async function waitForRemote(
     }
 
     signal?.addEventListener('abort', onAbort, { once: true });
-    subscription = manager.monitorCharacteristicForDevice(
+    monitorLink(
       deviceId,
-      SETUP_SERVICE_UUID,
-      SETUP_NOTIFY_UUID,
-      (error, characteristic) => {
-        if (error) {
-          fail(new PuckSetupError(mapBleError(error)));
-          return;
-        }
-        if (!characteristic?.value) return;
-        const text = decodeBase64(characteristic.value);
-        try {
-          const parsed = JSON.parse(text) as { type?: unknown; code?: unknown };
-          if (parsed.type === 'remote' && typeof parsed.code === 'string' && parsed.code) {
+      {
+        onMessage: (parsed) => {
+          if (parsed.type === 'ir' && typeof parsed.proto === 'string') {
+            onSignal?.({ proto: parsed.proto, known: parsed.known === true });
+            // the family is pressing buttons: give them more time
+            if (timer) clearTimeout(timer);
+            timer = setTimeout(() => fail(new PuckSetupError('timeout')), REMOTE_WAIT_MS);
+          } else if (parsed.type === 'remote' && typeof parsed.code === 'string' && parsed.code) {
             succeed(parsed.code);
           }
-        } catch {
-          if (/^REMOTE:/i.test(text) && text.length > 7) succeed(text.slice(7));
+        },
+        onError: fail,
+      },
+      signal,
+    ).then(
+      (link) => {
+        if (finished) link.remove();
+        else subscription = link;
+      },
+      (error: unknown) => fail(error),
+    );
+    timer = setTimeout(() => fail(new PuckSetupError('timeout')), REMOTE_WAIT_MS);
+  });
+}
+const REMOTE_WAIT_MS = 45_000;
+
+/** One step of "Find my AC brand": the puck sends "AC on, 24 C" in one brand's signal. */
+export interface BrandTry {
+  index: number;
+  count: number;
+  name: string | null;
+  done: boolean;
+  /** true: the puck's own receiver saw the signal, so the IR LEDs lit. null: the puck did not check. */
+  echo: boolean | null;
+}
+
+const MOCK_BRANDS = ['VOLTAS', 'DAIKIN', 'LG', 'SAMSUNG_AC'];
+
+export async function tryAcBrand(deviceId: string, index: number, signal?: AbortSignal): Promise<BrandTry> {
+  if (usesMockBle()) {
+    await delay(700, signal);
+    return {
+      index,
+      count: MOCK_BRANDS.length,
+      name: MOCK_BRANDS[index] ?? null,
+      done: index >= MOCK_BRANDS.length,
+      echo: null,
+    };
+  }
+  return exchange(
+    deviceId,
+    { type: 'try', i: index },
+    (message) => {
+      if (message.type !== 'try') return undefined;
+      return {
+        index: typeof message.i === 'number' ? message.i : index,
+        count: typeof message.count === 'number' ? message.count : 0,
+        name: typeof message.name === 'string' ? message.name : null,
+        done: message.done === true,
+        echo: typeof message.echo === 'boolean' ? message.echo : null,
+      };
+    },
+    10_000,
+    signal,
+  );
+}
+
+function rememberOnPuck(deviceId: string, payload: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+  return exchange(
+    deviceId,
+    payload,
+    (message) => {
+      if (message.type === 'remote' && typeof message.code === 'string' && message.code) return message.code;
+      if (message.type === 'rawfail') throw new PuckSetupError('failed');
+      return undefined;
+    },
+    10_000,
+    signal,
+  );
+}
+
+/** The family heard their AC beep: the puck keeps this brand. */
+export async function chooseAcBrand(deviceId: string, index: number, signal?: AbortSignal): Promise<string> {
+  if (usesMockBle()) {
+    await delay(500, signal);
+    return MOCK_BRANDS[index] ?? 'DEMO-REMOTE-CODE';
+  }
+  return rememberOnPuck(deviceId, { type: 'pick', i: index }, signal);
+}
+
+/** The puck copies the remote's own signal (the presses it just heard) and plays it back for on and off. */
+export async function copyRemoteSignal(deviceId: string, signal?: AbortSignal): Promise<string> {
+  if (usesMockBle()) {
+    await delay(500, signal);
+    return 'COPIED';
+  }
+  return rememberOnPuck(deviceId, { type: 'useraw' }, signal);
+}
+
+/**
+ * Teach the puck a remote the library does not know: the puck stores the remote's own signal for power on (slot 1),
+ * power off (slot 0) and each temperature (slots 16 to 30), and plays them back.
+ */
+export type TeachResult = { ok: true } | { ok: false; why: 'none' | 'unclear' | 'same' | 'storage' | 'slot' };
+
+export async function teachStart(deviceId: string, signal?: AbortSignal): Promise<void> {
+  if (usesMockBle()) {
+    await delay(300, signal);
+    return;
+  }
+  const ack = await sendCommandAndWait(deviceId, { type: 'teachstart' }, 'teachstart', 10_000, signal);
+  if (!ack.ok) throw new PuckSetupError('failed');
+}
+
+/** Stores the last signal the puck heard as this slot. */
+export async function teachSlot(deviceId: string, slot: number, signal?: AbortSignal): Promise<TeachResult> {
+  if (usesMockBle()) {
+    await delay(300, signal);
+    return { ok: true };
+  }
+  return exchange(
+    deviceId,
+    { type: 'teach', slot },
+    (message): TeachResult | undefined => {
+      if (message.type !== 'teach' || message.slot !== slot) return undefined;
+      if (message.ok === true) return { ok: true };
+      const why = message.why;
+      return {
+        ok: false,
+        why: why === 'none' || why === 'unclear' || why === 'same' || why === 'storage' ? why : 'slot',
+      };
+    },
+    10_000,
+    signal,
+  );
+}
+
+export interface TeachDoneResult {
+  code?: string;
+  /** Temperatures whose signal differs in length from most of the others: probably not heard cleanly. */
+  check?: number[];
+}
+
+/** Ends teaching. Without `force` the puck first reports temperatures that look badly heard. */
+export async function teachDone(deviceId: string, force: boolean, signal?: AbortSignal): Promise<TeachDoneResult> {
+  if (usesMockBle()) {
+    await delay(300, signal);
+    return { code: 'TAUGHT' };
+  }
+  return exchange(
+    deviceId,
+    { type: 'teachdone', force },
+    (message): TeachDoneResult | undefined => {
+      if (message.type === 'remote' && message.code === 'TAUGHT') return { code: 'TAUGHT' };
+      if (message.type === 'teachcheck' && Array.isArray(message.temps)) {
+        return { check: message.temps.filter((value): value is number => typeof value === 'number') };
+      }
+      if (message.type === 'rawfail') throw new PuckSetupError('failed');
+      return undefined;
+    },
+    10_000,
+    signal,
+  );
+}
+
+/** Calls back for every remote signal the puck hears, until the signal is aborted. */
+export async function watchRemoteSignals(
+  deviceId: string,
+  onSignal: (heard: RemoteSignal) => void,
+  signal: AbortSignal,
+): Promise<void> {
+  if (usesMockBle()) return;
+  const link = await monitorLink(
+    deviceId,
+    {
+      onMessage: (parsed) => {
+        if (parsed.type === 'ir' && typeof parsed.proto === 'string') {
+          onSignal({ proto: parsed.proto, known: parsed.known === true });
         }
       },
-    );
-    timer = setTimeout(() => fail(new PuckSetupError('timeout')), 25_000);
-  });
+      onError: () => undefined,
+    },
+    signal,
+  );
+  if (signal.aborted) link.remove();
+  else signal.addEventListener('abort', () => link.remove(), { once: true });
 }
 
 export async function sendTestCommand(deviceId: string, signal?: AbortSignal): Promise<void> {
@@ -591,8 +1043,11 @@ export function deviceIdFromBleName(name: string | null | undefined): string | n
 }
 
 export async function disconnectPuck(deviceId?: string | null): Promise<void> {
-  if (!deviceId || usesMockBle() || !managerPromise) return;
+  if (!deviceId || deviceId.startsWith(WIFI_LINK) || usesMockBle() || !managerPromise) return;
   try {
+    const hub = bleHubs.get(deviceId);
+    hub?.subscription?.remove();
+    bleHubs.delete(deviceId);
     const manager = await managerPromise;
     await manager.cancelDeviceConnection(deviceId);
   } catch {

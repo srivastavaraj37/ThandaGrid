@@ -25,7 +25,9 @@ export function TemperatureStepper({ value, unit, min = 18, max = 30, onChange }
   return (
     <View style={styles.row}>
       <View style={styles.title}>
-        <T variant="section">{t('home.temperature')}</T>
+        <T variant="section" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+          {t('home.temperature')}
+        </T>
         <T variant="caption" tone="muted">
           {t('home.whatAcAimsFor')}
         </T>
