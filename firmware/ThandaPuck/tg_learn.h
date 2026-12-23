@@ -1,0 +1,110 @@
+// Personal comfort learning. Pure C++, no Arduino calls, so it is tested on a laptop (firmware/test_learn.cpp).
+//
+// Every time the family chooses a temperature (their remote, the app, "I feel hot") or taps "Too cold" /
+// "Too warm", the puck notes how far their choice was from the plan, together with the room temperature,
+// the humidity and the time of day. A small model learns from those examples how this family likes the room:
+//
+//   preference (C against the plan) = w0 + w1 * room + w2 * humidity + w3 * evening
+//
+// It is fitted by ridge regression with fading memory (linear regression where older examples count less), one
+// example at a time, so it runs on the puck itself with no cloud and no stored history: only a 4 x 4 summary of
+// the examples is kept. The model starts at "no preference" and moves only as far as the examples show: one
+// choice moves it a little, the same choice again moves it further. An example from about 10 choices ago counts
+// half, so it follows a family whose taste changes with the season.
+// The comfort rules (tg_logic.h) decide how much of the learned preference each mode may use.
+#pragma once
+#include <math.h>
+#include <stdint.h>
+#include <string.h>
+
+namespace tg {
+
+class ComfortLearner {
+ public:
+  static const int N = 4;
+
+  ComfortLearner() { reset(); }
+
+  void reset() {
+    memset(A, 0, sizeof A);
+    memset(b, 0, sizeof b);
+    memset(w, 0, sizeof w);
+    count = 0;
+  }
+
+  /** The features of a moment: always 1, room and humidity around the usual, and evening (5 PM to 2 AM). */
+  static void features(float roomC, uint8_t rh, uint16_t minute, float x[N]) {
+    x[0] = 1.0f;
+    x[1] = clampf((roomC - 27.0f) / 3.0f, -2.0f, 2.0f);
+    x[2] = clampf(((float)rh - 60.0f) / 20.0f, -2.0f, 2.0f);
+    x[3] = (minute >= 17 * 60 || minute < 2 * 60) ? 1.0f : 0.0f;
+  }
+
+  /** The learned preference for this moment, in C against the plan (minus = cooler). 0 before any example. */
+  float predict(float roomC, uint8_t rh, uint16_t minute) const {
+    if (!count) return 0.0f;
+    float x[N];
+    features(roomC, rh, minute, x);
+    float y = 0;
+    for (int i = 0; i < N; i++) y += w[i] * x[i];
+    return clampf(y, -MAX_PREF, MAX_PREF);
+  }
+
+  /** The preference rounded to whole degrees, as the AC takes it. */
+  int8_t offset(float roomC, uint8_t rh, uint16_t minute) const {
+    return (int8_t)lroundf(predict(roomC, rh, minute));
+  }
+
+  /** One example: at this moment the family wanted `wanted` C against the plan. */
+  void learn(float roomC, uint8_t rh, uint16_t minute, float wanted) {
+    if (isnan(roomC)) return;
+    float x[N];
+    features(roomC, rh, minute, x);
+    wanted = clampf(wanted, -4.0f, 4.0f);
+    for (int i = 0; i < N; i++) {                 // older examples fade, the new one is added
+      b[i] = b[i] * FORGET + x[i] * wanted;
+      for (int j = 0; j < N; j++) A[i][j] = A[i][j] * FORGET + x[i] * x[j];
+    }
+    if (count < 65535) count++;
+    solve();
+  }
+
+  uint16_t examples() const { return count; }
+
+  // stored as it is in the puck's flash; w is worked out again from A and b
+  float A[N][N];
+  float b[N];
+  float w[N];
+  uint16_t count;
+
+ private:
+  // Pulls toward "no preference". Light on the overall preference, so one tap counts about 80% and the family
+  // feels it learn at once; heavier on room, humidity and evening, which need a few examples to tell apart.
+  static float ridge(int i) { return i == 0 ? 0.25f : 2.0f; }
+  static constexpr float FORGET = 0.93f;   // an example from about 10 choices ago counts half
+  static constexpr float MAX_PREF = 4.0f;
+  static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+  // w = (A + RIDGE * I)^-1 b, by Gaussian elimination on a 4 x 4 system
+  void solve() {
+    float m[N][N + 1];
+    for (int i = 0; i < N; i++) {
+      for (int j = 0; j < N; j++) m[i][j] = A[i][j] + (i == j ? ridge(i) : 0.0f);
+      m[i][N] = b[i];
+    }
+    for (int c = 0; c < N; c++) {
+      int piv = c;
+      for (int r = c + 1; r < N; r++) if (fabsf(m[r][c]) > fabsf(m[piv][c])) piv = r;
+      if (fabsf(m[piv][c]) < 1e-6f) { memset(w, 0, sizeof w); return; }
+      if (piv != c) for (int j = 0; j <= N; j++) { const float t = m[c][j]; m[c][j] = m[piv][j]; m[piv][j] = t; }
+      for (int r = 0; r < N; r++) {
+        if (r == c) continue;
+        const float f = m[r][c] / m[c][c];
+        for (int j = c; j <= N; j++) m[r][j] -= f * m[c][j];
+      }
+    }
+    for (int i = 0; i < N; i++) w[i] = m[i][N] / m[i][i];
+  }
+};
+
+}  // namespace tg

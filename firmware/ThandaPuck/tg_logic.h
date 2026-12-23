@@ -23,21 +23,27 @@ struct Config {
   uint16_t eventEnd      = 24 * 60;       // ... to midnight, each home ends within its spread slot
   uint16_t userHoldMin   = 120;     // respect a manual remote change for 2 hours
   uint8_t  minGapMin     = 5;       // never send IR more often than this
+  // Personal comfort, learned from this family (tg_learn.h): how far the plan may move for them, in C.
+  int8_t   prefMaxCooler = 4;       // normal hours: the family's learned preference may go 4 C cooler ...
+  int8_t   prefMaxWarmer = 3;       // ... or 3 C warmer than the plan (never above 30 C)
+  int8_t   peakMaxCooler = 1;       // 7 to 11 PM and DISCOM events: at most 1 C cooler (each degree costs power) ...
+  int8_t   peakMaxWarmer = 2;       // ... and up to 2 C warmer, which saves even more
 };
 
 struct Inputs {
-  float    roomC;         // SHT31
-  uint8_t  roomRH;        // SHT31
+  float    roomC;         // room sensor
+  uint8_t  roomRH;        // room sensor
   bool     acWanted;      // family has the AC switched on (app, schedule or their own remote)
   int8_t   userSet;       // set temperature the family pressed on their own remote, -1 if none
   bool     eventSignal;   // DISCOM asked for help on this feeder
   uint16_t minuteOfDay;
+  int8_t   prefOffset;    // this family's learned preference in C against the plan (minus = cooler), 0 if none
 };
 
 struct Outputs {
   bool    acOn;
   uint8_t setC;
-  uint8_t fanSpeed;       // 0 off, 1 low, 2 medium (medium only for the comfort guard)
+  uint8_t fanSpeed;       // 0 off, 1 low, 2 medium (medium for the comfort guard and a DISCOM event)
   bool    sendIr;         // true when the AC needs a new command
   Mode    mode;
 };
@@ -52,7 +58,6 @@ class Controller {
 
   Outputs step(const Inputs& in) {
     Outputs o{false, lastSet, 0, false, OFF};
-    const uint16_t t = in.minuteOfDay;
     tick++;
 
     userActed = false;
@@ -67,20 +72,59 @@ class Controller {
       userActed = true;                            // ... and reaches the AC at once, never after the 5-minute gap
     }
     o.acOn = true;
-    o.fanSpeed = 1;
     const uint8_t humid = in.roomRH >= cfg.humidRH ? cfg.humidDrop : 0;
 
     if (tick < holdUntil) {                               // their choice wins for 2 hours
+      planNow = choose(in, humid).setC;                   // what the plan would set: their choice is learned against it
       o.setC = heldSet; o.mode = USER_HOLD; o.fanSpeed = 0;
       return finish(o);
     }
     hotMinutes = in.roomC > cfg.guardTemp ? hotMinutes + 1 : 0;
 
+    const Outputs plan = choose(in, humid);
+    planNow = plan.setC;
+    o.mode = plan.mode;
+    o.fanSpeed = plan.fanSpeed;
+    int set = plan.setC + allowedOffset(plan.mode, in.prefOffset);   // the family's learned preference, within limits
+    o.setC = (uint8_t)(set < 16 ? 16 : set > 30 ? 30 : set);
+    return finish(o);
+  }
+
+  uint8_t spreadSlot() const { return slot; }
+
+  /** The plan's own setting at the last step, before this family's preference. */
+  uint8_t planSet() const { return planNow; }
+
+  /** The family asked for a change ("Too cold", "Too warm", back to plan): the next step reaches the AC at once,
+   *  also in the first minutes after a restart (the 5-minute gap counts from the last send). */
+  void sendNow() { forceSend = true; }
+
+  /** How much of the family's preference a mode allows. Peak and DISCOM: at most 1 C cooler, 2 C warmer.
+   *  Comfort guard and pre cool only ever cool more. */
+  int8_t allowedOffset(Mode m, int8_t pref) const {
+    int8_t lo = (int8_t)-cfg.prefMaxCooler, hi = cfg.prefMaxWarmer;
+    if (m == PEAK || m == EVENT) { lo = (int8_t)-cfg.peakMaxCooler; hi = cfg.peakMaxWarmer; }
+    else if (m == COMFORT_GUARD || m == PRE_COOL) hi = 0;
+    return pref < lo ? lo : pref > hi ? hi : pref;
+  }
+
+ private:
+  Config cfg;
+  uint8_t slot = 0, lastSet = 27, heldSet = 27, lastFan = 0, planNow = 27;
+  bool lastOn = false, userActed = false, forceSend = false;
+  uint32_t tick = 0, lastSend = 0, holdUntil = 0;
+  uint16_t hotMinutes = 0;
+
+  // The plan for this minute, before the family's preference. Reads hotMinutes, changes nothing.
+  Outputs choose(const Inputs& in, uint8_t humid) const {
+    Outputs o{true, 27, 1, false, NORMAL};
+    const uint16_t t = in.minuteOfDay;
     const bool inPeak = t >= cfg.peakStart && t < cfg.peakEnd + slot;
     const uint16_t te = t < 6 * 60 ? t + 24 * 60 : t;    // after midnight still counts as the same evening
     const bool inEvent = in.eventSignal && te >= cfg.eventStart && te < cfg.eventEnd + slot;
     if (inEvent && hotMinutes < cfg.guardMinutes) {      // DISCOM event: 28 C held longer, wins over pre cool
-      o.setC = (uint8_t)(cfg.peakSet - humid); o.mode = EVENT;                   // fan stays low
+      o.setC = (uint8_t)(cfg.peakSet - humid); o.mode = EVENT;
+      o.fanSpeed = 2;                                    // only the fan goes up: the AC stays at 28 C
     } else if (t >= cfg.preCoolStart && t < cfg.peakStart && in.roomC > cfg.normalSet) {
       o.setC = cfg.preCoolSet; o.mode = PRE_COOL;           // already the coolest setting
     } else if (hotMinutes >= cfg.guardMinutes) {          // comfort first, always
@@ -90,21 +134,13 @@ class Controller {
     } else {
       o.setC = (uint8_t)(cfg.normalSet - humid); o.mode = NORMAL;
     }
-    return finish(o);
+    return o;
   }
-
-  uint8_t spreadSlot() const { return slot; }
-
- private:
-  Config cfg;
-  uint8_t slot = 0, lastSet = 27, heldSet = 27, lastFan = 0;
-  bool lastOn = false, userActed = false;
-  uint32_t tick = 0, lastSend = 0, holdUntil = 0;
-  uint16_t hotMinutes = 0;
 
   Outputs finish(Outputs o) {
     const bool changed = o.acOn != lastOn || (o.acOn && (o.setC != lastSet || o.fanSpeed != lastFan));
-    const bool gapOk = tick - lastSend >= cfg.minGapMin || o.acOn != lastOn || o.mode == COMFORT_GUARD || userActed;
+    const bool gapOk = tick - lastSend >= cfg.minGapMin || o.acOn != lastOn || o.mode == COMFORT_GUARD || userActed || forceSend;
+    forceSend = false;
     if (changed && gapOk) {
       o.sendIr = true; lastSend = tick;
       lastOn = o.acOn; lastSet = o.setC; lastFan = o.fanSpeed;

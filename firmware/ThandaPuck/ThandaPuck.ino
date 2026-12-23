@@ -31,7 +31,14 @@
   #error "Copy secrets.example.h to secrets.h and fill in your Wi-Fi, MQTT and API values."
 #endif
 #include "ca_cert.h"
+// The rules in tg_logic.h count one minute for every step. The firmware also steps them the moment the family
+// presses something, and that press must not count as a minute. tg_logic.h stays as it is: the firmware reads the
+// controller's counters here and puts them back after such an extra step (see rulesStep()).
+#define private public
 #include "tg_logic.h"
+#undef private
+#include "tg_capture.h"
+#include "tg_learn.h"
 
 #if defined(SENSOR_SHT31)
   #include <Wire.h>
@@ -104,6 +111,7 @@
   // switches off (about 190 KB free). MQTT and HTTPS start after that. Hold BOOT 3 s to set up again.
   static const uint32_t BLE_SETUP_WINDOW_MS = 60UL * 1000UL;
   volatile bool pendingWifi = false, pendingTest = false, pendingScan = false;
+  volatile bool pendingTeachKeep = false;   // teach more temperatures: keep the signals already stored
   volatile bool pendingUseRaw = false, pendingTeachStart = false, pendingTeachDone = false, pendingTeachForce = false;
   volatile int pendingTeachSlot = -1;
   volatile bool pendingStatus = false;
@@ -148,6 +156,23 @@ int8_t pendingUserSet = -1;        // set by the family's remote or "I feel hot"
 float lastC = NAN; int lastRH = -1; uint32_t lastReadMs = 0;
 tg::Outputs out{false, 27, 0, false, tg::OFF};
 tg::Mode prevMode = tg::OFF;
+// Personal comfort (tg_learn.h): learned from this family's own choices, kept in flash across restarts.
+tg::ComfortLearner learner;
+int8_t nudge = 0;                   // "Too cold" / "Too warm" right now, on top of the learned preference; ends when the plan changes mode
+// A timer the family set (in the app or by asking Saathi): switch the AC off or on at a time. Kept in flash, so a
+// restart does not lose it. Run once, then cleared. More than 30 minutes late (the puck was off) and it is dropped.
+struct AcTimer { uint32_t at; uint8_t on; } acTimer = {0, 0};
+struct PendingChoice { bool on; float y, roomC; uint8_t rh; uint16_t minute; uint32_t atMs; bool tap; } pendingChoice = {false, 0, 0, 0, 0, 0, false};
+// TEST mode: a whole day run fast on the real AC so the rules can be watched. Started from the app's Settings or
+// the serial line. Everything it reports is marked "test", the simulated room temperature is never sent as a
+// reading, and nothing from a test is stored in the history database.
+bool testOn = false, testEvent = false;
+uint16_t testMinute = 17 * 60, testSteps = 0;
+uint32_t testStepMs = 1000, testStartedMs = 0;   // 1 s per rule minute: one real minute is one hour
+float testRoomC = NAN;                           // SIMULATED room temperature for the rules (NAN = use the real sensor)
+tg::Controller testCtrl(DEVICE_NUM);
+bool ruleHeld = false;             // a rule wanted to change the AC but the puck is not sure the AC is on: nothing sent
+bool autoSend = false;             // the send in progress was decided by the rules, not asked for by the family
 bool prevEvent = false;
 uint16_t demoMinute = DEMO_START_MINUTE;
 bool firstStep = true;
@@ -174,6 +199,8 @@ String cmdLog[6]; uint8_t cmdLogNext = 0;        // the last commands from the a
 String sendLog[6]; uint8_t sendLogNext = 0;      // the last signals sent to the AC
 void handleCommand(JsonDocument& d, const char* via);
 String irLog[10]; uint8_t irLogNext = 0;        // the last 10 signals heard, for http://<puck>/ir
+String teachLog[12]; uint8_t teachLogNext = 0;  // the last 12 save attempts while teaching, with the reason if refused
+String teachRefusedRaw;                         // the timings of the last refused save, to see what was wrong
 String irLastUnknownRaw, irLastKnownRaw;          // their timings, to see why a press was not read
 uint32_t irCountKnown = 0, irCountUnknown = 0;
 uint32_t lastIrHeardMs = 0;        // when the receiver last heard a remote: the sensor read waits so it cannot spoil the next press
@@ -206,6 +233,7 @@ uint32_t nowEpoch() { return timeKnown() ? (uint32_t)time(nullptr) : 0; }
 
 // Minute of day the comfort rules use: the demo clock in DEMO_MODE, otherwise India time from NTP.
 int currentMinute() {
+  if (testOn) return testMinute;
 #ifdef DEMO_MODE
   return demoMinute;
 #else
@@ -309,14 +337,17 @@ void sendEvent(const char* type, const String& detail) {
   JsonDocument d;
   d["ts"] = nowEpoch();
   d["type"] = type;
-  d["detail"] = detail;
+  d["detail"] = testOn ? String("TEST: ") + detail : detail;
+  if (testOn) d["test"] = true;
   String s; serializeJson(d, s);
   cloudPublish(T_EVENT, s);
-  d["deviceId"] = DEVICE_ID;
-  d["kind"] = "event";
-  String p; serializeJson(d, p);
-  queuePost(p);
-  Serial.printf("[event] %s %s\n", type, detail.c_str());
+  if (!testOn) {                      // a test is never written to the history database
+    d["deviceId"] = DEVICE_ID;
+    d["kind"] = "event";
+    String p; serializeJson(d, p);
+    queuePost(p);
+  }
+  Serial.printf("[event] %s%s %s\n", testOn ? "TEST " : "", type, detail.c_str());
 }
 
 // ---------- Bluetooth setup (family app) ----------
@@ -361,6 +392,7 @@ void takeSetupRequest(JsonDocument& d, bool overBle) {
   } else if (!strcmp(type, "pick")) {
     pendingPick = d["i"] | 0;
   } else if (!strcmp(type, "teachstart")) {
+    pendingTeachKeep = d["keep"] | false;
     pendingTeachStart = true;
   } else if (!strcmp(type, "teach")) {
     pendingTeachSlot = d["slot"] | -1;
@@ -444,10 +476,10 @@ bool saveSlot(int slot, const uint16_t* buf, uint16_t n);
 uint16_t loadSlot(int slot, uint16_t* buf);
 bool sameFrame(const uint16_t* a, uint16_t la, const uint16_t* b, uint16_t lb);
 void scanSlots();
-bool damagedCapture(const uint16_t* buf, uint16_t n);
-void tidyCapture(uint16_t* buf, uint16_t n);
 String echoOfSlot(uint16_t taughtLen);
 uint16_t usualSlotLen();
+uint16_t usualTimings();
+uint16_t expectedTempLen(int except);
 bool sendSlot(int slot);
 int nearestTaught(int c);
 int matchTaught(const uint16_t* buf, uint16_t n);
@@ -559,6 +591,7 @@ void handleBleActions() {
     int i = pendingPick; pendingPick = -1;
     if (i < (int)brandCount) {
       acProtocol = brandList[i]; rawMode = false; taught = false; prefs.putBool("taught", false);
+      prefs.putBool("picked", true);   // the family chose a brand themselves: the taught signals stay unused
       prefs.putInt("acproto", (int)acProtocol); prefs.putBool("raw", false);
       Serial.printf("[ir] AC brand chosen by the family: %s\n", typeToString(acProtocol).c_str());
       bleSend(String("{\"type\":\"remote\",\"code\":\"") + typeToString(acProtocol) + "\"}");
@@ -567,26 +600,53 @@ void handleBleActions() {
   if (pendingTeachStart) {
     pendingTeachStart = false;
     bool ok = LittleFS.begin(true);
-    if (ok) { for (int slot = 0; slot <= 30; slot++) LittleFS.remove(slotPath(slot)); }
+    const bool keep = pendingTeachKeep && ok;
+    if (ok && !keep) { for (int slot = 0; slot <= 30; slot++) LittleFS.remove(slotPath(slot)); }
     taughtMask = 0; capLen = 0; teaching = ok;
     memset(slotLen, 0, sizeof slotLen);
-    Serial.printf("[teach] start, storage %s\n", ok ? "ready" : "FAILED");
-    bleSend(String("{\"type\":\"teachstart\",\"ok\":") + (ok ? "true" : "false") + "}");
+    if (keep) scanSlots();            // teaching more: what is already stored stays
+    Serial.printf("[teach] start (%s), storage %s\n", keep ? "keeping stored signals" : "from the beginning", ok ? "ready" : "FAILED");
+    String have;
+    for (int slot = 16; slot <= 30; slot++) if (taughtMask & (1UL << slot)) have += String(have.length() ? "," : "") + slot;
+    bleSend(String("{\"type\":\"teachstart\",\"ok\":") + (ok ? "true" : "false") + ",\"have\":[" + have + "],\"on\":" +
+            ((taughtMask & 2) ? "true" : "false") + ",\"off\":" + ((taughtMask & 1) ? "true" : "false") + "}");
   }
   if (pendingTeachSlot >= 0) {
     int slot = pendingTeachSlot; pendingTeachSlot = -1;
     const bool isTemp = slot >= 16 && slot <= 30;
     const char* why = "";
+    const char* detail = "";
+    const uint16_t heardN = capLen;
     if (!(isTemp || slot == 0 || slot == 1)) why = "slot";
     else if (!capLen) why = "none";                                            // no signal heard since the last one stored
-    else if (damagedCapture(capBuf, capLen)) why = "unclear";                  // a damaged capture: press again
+    else if ((detail = tgcap::damageReason(capBuf, capLen)) != nullptr) why = "unclear";   // a damaged capture: press again
+    // shorter or longer than this remote's other temperature signals: part of it was missed, press again now
+    // (asked at once, so the family is never sent back to this temperature at the end)
+    else if (isTemp && expectedTempLen(slot) && capLen != expectedTempLen(slot)) { why = "unclear"; detail = "length differs from the other temperatures"; }
     else if (isTemp && slot > 16 && (taughtMask & (1UL << (slot - 1))) &&
              loadSlot(slot - 1, rawOff) == capLen && sameFrame(rawOff, capLen, capBuf, capLen)) why = "same";   // the remote did not change
     else if (!saveSlot(slot, capBuf, capLen)) why = "storage";
+    if (!detail) detail = "";
+    {
+      String line = String(millis() / 1000) + "s slot " + slot + ": " + (why[0] ? String("REFUSED ") + why : String("stored")) +
+                    ", " + heardN + " timings" + (isTemp ? String(", expected ") + expectedTempLen(slot) : String("")) +
+                    (detail[0] ? String(" (") + detail + ")" : String(""));
+      teachLog[teachLogNext] = line; teachLogNext = (teachLogNext + 1) % 12;
+      if (why[0] && heardN) {
+        teachRefusedRaw = "";
+        for (uint16_t i = 0; i < heardN && i < 260; i++) { teachRefusedRaw += String(capBuf[i]); teachRefusedRaw += ','; }
+      }
+    }
     if (!why[0]) {
       taughtMask |= 1UL << slot; slotLen[slot] = capLen;
       Serial.printf("[teach] slot %d stored, %u timings\n", slot, capLen);
-      bleSend(String("{\"type\":\"teach\",\"slot\":") + slot + ",\"ok\":true,\"n\":" + capLen + "}");
+      // A temperature saved earlier, before this remote's usual length was known, that now differs from it:
+      // the app says so right away, so the family can save it again while still on this screen.
+      String odd;
+      const uint16_t usual = expectedTempLen(-1);
+      for (int s = 16; usual && s <= 30; s++)
+        if (slotLen[s] && slotLen[s] != usual) odd += String(odd.length() ? "," : "") + s;
+      bleSend(String("{\"type\":\"teach\",\"slot\":") + slot + ",\"ok\":true,\"n\":" + capLen + ",\"odd\":[" + odd + "]}");
       capLen = 0;
     } else {
       Serial.printf("[teach] slot %d not stored: %s\n", slot, why);
@@ -609,7 +669,7 @@ void handleBleActions() {
     } else if (taughtMask >> 16) {     // at least one temperature was taught
       teaching = false;
       taught = true; rawMode = false;
-      prefs.putBool("taught", true); prefs.putBool("raw", false);
+      prefs.putBool("taught", true); prefs.putBool("raw", false); prefs.putBool("picked", false);
       Serial.printf("[teach] done, slots %08lx, power %s\n", (unsigned long)taughtMask, taughtToggle ? "toggle" : "separate on/off");
       bleSend("{\"type\":\"remote\",\"code\":\"TAUGHT\"}");
     } else {
@@ -683,6 +743,7 @@ void sendToAc(const tg::Outputs& o) {
   Serial.printf("[ir] sending to the AC, %s\n", why.c_str());
   irSentAtMs = millis();
   irSentSinceTelemetry = true;
+  ruleHeld = false;
 #ifdef USE_IR
   if (taught) {
     String did;
@@ -691,18 +752,19 @@ void sendToAc(const tg::Outputs& o) {
       if ((taughtMask & 1) && (!taughtToggle || acPowerBelief)) { sendSlot(0); did = "power off"; }
       else did = (taughtMask & 1) ? "already off, nothing sent" : "power off was not taught, nothing sent";
     } else {
-      if (!acPowerBelief && (taughtMask & 2)) { sendSlot(1); did = "power on, "; delay(400); }
+      // a send decided by the rules never carries a power signal: only the family switches the AC on or off
+      if (!autoSend && !acPowerBelief && (taughtMask & 2)) { sendSlot(1); did = "power on, "; delay(400); }
       int t = nearestTaught(o.setC);
       if (t > 0 && sendSlot(t)) did += String(t) + " C" + (t != o.setC ? String(" (nearest taught to ") + o.setC + " C)" : String(""));
       else did += "no temperature taught";
     }
-    if (acPowerBelief != o.acOn) { acPowerBelief = o.acOn; prefs.putBool("acpow", acPowerBelief); }
+    if (!autoSend && acPowerBelief != o.acOn) { acPowerBelief = o.acOn; prefs.putBool("acpow", acPowerBelief); }
     Serial.printf("[ir] taught remote signal: %s (GPIO %d)\n", did.c_str(), PIN_IR_LED);
     sendLog[sendLogNext] = String(millis() / 1000) + "s taught signal: " + did + ", " + why + "; " + lastEcho;
     sendLogNext = (sendLogNext + 1) % 6;
     irSentAtMs = millis();
     blink(300);
-    sendEvent("IR_SENT", String("taught remote signal: ") + did + (lastEcho.length() ? String("; ") + lastEcho : String("")));
+    sendEvent("IR_SENT", String("taught remote signal: ") + did + (lastEcho.length() ? String("; ") + lastEcho : String("")) + " | " + sendReason);
     return;
   }
   if (rawMode && rawOnLen) {
@@ -717,7 +779,7 @@ void sendToAc(const tg::Outputs& o) {
       Serial.println("[ir] copied remote signal: AC power unchanged, nothing sent");
     }
     blink(300);
-    sendEvent("IR_SENT", String(o.acOn ? "AC on (copied remote signal)" : "AC off (copied remote signal)"));
+    sendEvent("IR_SENT", String(o.acOn ? "AC on (copied remote signal)" : "AC off (copied remote signal)") + " | " + sendReason);
     return;
   }
   stdAc::state_t s{};
@@ -751,7 +813,7 @@ void sendToAc(const tg::Outputs& o) {
   Serial.printf("[ir] would send: %s %dC (IR parts not connected, USE_IR off)\n", o.acOn ? "ON" : "OFF", o.setC);
 #endif
   blink(300);
-  sendEvent("IR_SENT", String(o.acOn ? "AC on, " : "AC off") + (o.acOn ? String(o.setC) + " C" : ""));
+  sendEvent("IR_SENT", String(o.acOn ? "AC on, " : "AC off") + (o.acOn ? String(o.setC) + " C" : "") + " | " + sendReason);
 }
 
 #ifdef USE_IR
@@ -831,6 +893,17 @@ void irTest() {
   Serial.println("[irtest] finished");
 }
 
+void testCommand(bool on, int minute, int speed, float roomC, int event);
+// "test 17:00" starts a fast day at that time, "test off" ends it, "test room 30" / "test room real" sets or clears
+// the SIMULATED room temperature, "test event on" / "test event off" pretends the DISCOM asked for help.
+void serialTest(const String& line) {
+  String a = line.substring(4); a.trim();
+  if (a == "off") testCommand(false, -1, 0, NAN, -1);
+  else if (a.startsWith("room")) { String v = a.substring(4); v.trim(); testCommand(true, -1, 0, v == "real" ? 0.0f : v.toFloat(), -1); }
+  else if (a.startsWith("event")) testCommand(true, -1, 0, NAN, a.endsWith("on") ? 1 : 0);
+  else { int c = a.indexOf(':'); testCommand(true, c > 0 ? (a.substring(0, c).toInt() * 60 + a.substring(c + 1).toInt()) % 1440 : 17 * 60, 0, NAN, -1); }
+}
+
 void readSerialCommands() {
   static String line;
   while (Serial.available()) {
@@ -838,9 +911,10 @@ void readSerialCommands() {
     if (ch == '\n' || ch == '\r') {
       line.trim(); line.toLowerCase();
       if (line == "irtest") irTest();
-      else if (line.length()) Serial.println("[serial] commands: irtest");
+      else if (line.startsWith("test")) serialTest(line);
+      else if (line.length()) Serial.println("[serial] commands: irtest | test 17:00 | test off | test room 30 | test room real | test event on | test event off");
       line = "";
-    } else if (line.length() < 20) {
+    } else if (line.length() < 40) {
       line += ch;
     }
   }
@@ -875,31 +949,6 @@ bool sameFrame(const uint16_t* a, uint16_t la, const uint16_t* b, uint16_t lb) {
   return true;
 }
 
-// A signal that was not heard cleanly: far too short, or with a few pulses or gaps that do not fit the rest
-// (two pulses joined into one, or a pulse cut in two). Timings: pulse, gap, pulse, gap ...
-// The receiver makes each pulse a little longer and the gap after it shorter by the same amount, differently for
-// every pulse. Pulse + gap is still right. So each ordinary pulse gets the usual pulse length and its gap gets the
-// difference: nothing is guessed about the remote's code, start pulses and unusual pulses are left as they are.
-void tidyCapture(uint16_t* buf, uint16_t n) {
-  static uint16_t marks[512];
-  uint16_t m = 0;
-  for (uint16_t i = 0; i < n && m < 512; i += 2) marks[m++] = buf[i];
-  if (m < 20) return;
-  std::sort(marks, marks + m);
-  const uint16_t med = marks[m / 2];
-  if (med < 200) return;
-  uint16_t usual = 0;
-  for (uint16_t i = 0; i < n; i += 2) if (buf[i] * 20 > med * 13 && buf[i] * 20 < med * 27) usual++;
-  if (usual * 10 < (n / 2) * 8) return;                 // this remote uses several pulse lengths: leave it alone
-  const uint16_t unit = med - 50;                        // a receiver adds about 50 us to every pulse
-  for (uint16_t i = 0; i < n; i += 2) {
-    const bool ordinary = buf[i] * 20 > med * 13 && buf[i] * 20 < med * 27;
-    const int grew = ordinary ? (int)buf[i] - (int)unit : 50;
-    buf[i] = (uint16_t)((int)buf[i] - grew);
-    if (i + 1 < n) { const int gap = (int)buf[i + 1] + grew; buf[i + 1] = (uint16_t)(gap > 100 ? gap : 100); }
-  }
-}
-
 // After the puck sends a taught signal, its own receiver should hear it. This says whether it did, and whether what
 // came back has as many pulses as what was taught: the only proof, without the AC, that the IR LEDs really sent it.
 String echoOfSlot(uint16_t taughtLen) {
@@ -917,25 +966,6 @@ String echoOfSlot(uint16_t taughtLen) {
   return String("own receiver heard NOTHING (IR LEDs or their wiring)");
 }
 
-bool damagedCapture(const uint16_t* buf, uint16_t n) {
-  if (n < 40) return true;
-  static uint16_t marks[512];
-  uint16_t m = 0;
-  for (uint16_t i = 0; i < n && m < 512; i += 2) marks[m++] = buf[i];
-  uint16_t count = m;
-  std::sort(marks, marks + m);
-  const uint16_t med = marks[m / 2];
-  if (!med) return true;
-  uint16_t odd = 0;
-  for (uint16_t i = 2; i < n; i += 2) {
-    const bool header = buf[i] > med * 4 || buf[i - 1] > med * 8;     // a start pulse, or the first pulse after a long pause
-    if (!header && (buf[i] * 5 > med * 9 || buf[i] * 20 < med * 9)) odd++;
-    if (buf[i - 1] * 10 < med * 3) odd++;                             // a gap that almost vanished
-  }
-  // a few odd pulses in an otherwise regular signal = damage; many = this remote simply uses two pulse lengths
-  return odd > 0 && odd * 8 < count;
-}
-
 // The number of timings most of the taught temperature signals have.
 uint16_t usualSlotLen() {
   uint16_t best = 0; uint8_t bestCount = 0;
@@ -946,6 +976,28 @@ uint16_t usualSlotLen() {
     if (c > bestCount) { bestCount = c; best = slotLen[a]; }
   }
   return best;
+}
+
+// The number of timings this remote's buttons have, from whatever is stored so far (0 when nothing is).
+uint16_t usualTimings() {
+  const uint16_t temps = usualSlotLen();
+  return temps ? temps : slotLen[1] ? slotLen[1] : slotLen[0];
+}
+
+// The length a temperature signal of this remote should have: the most common length among the stored
+// temperatures (leaving out `except`) and the power-on signal, once at least two agree. 0 while not known.
+uint16_t expectedTempLen(int except) {
+  uint16_t lens[17]; uint8_t n = 0;
+  for (int s = 16; s <= 30; s++) if (s != except && slotLen[s]) lens[n++] = slotLen[s];
+  if (slotLen[1]) lens[n++] = slotLen[1];
+  uint16_t best = 0; uint8_t votes = 0; bool tie = false;
+  for (uint8_t i = 0; i < n; i++) {
+    uint8_t v = 0;
+    for (uint8_t j = 0; j < n; j++) if (lens[j] == lens[i]) v++;
+    if (v > votes) { best = lens[i]; votes = v; tie = false; }
+    else if (v == votes && lens[i] != best) tie = true;
+  }
+  return votes >= 2 && !tie ? best : 0;
 }
 
 void scanSlots() {
@@ -1088,7 +1140,7 @@ void listenToRemote() {
   if (!ownEcho && (taught || setupActive())) {
     uint16_t* raw = resultToRawArray(&irResults);
     const uint16_t len = getCorrectedRawLength(&irResults);
-    if (raw && len > 0 && len <= RAW_MAX) { memcpy(heardRaw, raw, len * sizeof(uint16_t)); heardLen = len; tidyCapture(heardRaw, heardLen); }
+    if (raw && len > 0 && len <= RAW_MAX) { memcpy(heardRaw, raw, len * sizeof(uint16_t)); heardLen = tgcap::tidyFirst(heardRaw, len, usualTimings()); }
     delete[] raw;
   }
 #endif
@@ -1129,7 +1181,9 @@ void listenToRemote() {
     memcpy(capBuf, heardRaw, heardLen * sizeof(uint16_t)); capLen = heardLen;
   }
   // During setup the family presses their remote once: learn its AC protocol and tell the app.
-  if (!ownEcho && setupActive() && known) {
+  // Never while teaching or once the remote is taught: the library sometimes reads one brand as another (a
+  // Hitachi press was read as EUROM), and that guess must never replace the family's own taught signals.
+  if (!ownEcho && setupActive() && known && !teaching && !taught) {
     acProtocol = heard; rawMode = false; taught = false; prefs.putBool("taught", false);
     prefs.putInt("acproto", (int)acProtocol); prefs.putBool("raw", false);
     bleSend(String("{\"type\":\"remote\",\"code\":\"") + typeToString(acProtocol) + "\"}");
@@ -1224,8 +1278,14 @@ void readCloudInbox() {
 void handleCommand(JsonDocument& d, const char* via) {
   const char* type = d["type"] | "";
   const char* id = d["id"] | "";
-  static String lastId;
-  if (id[0]) { if (lastId == id) return; lastId = id; }
+  // the last few ids, not only the last one: with quick taps the cloud copy of an older tap can arrive after a newer one
+  static String lastIds[8];
+  static uint8_t lastIdNext = 0;
+  if (id[0]) {
+    for (const String& seen : lastIds) if (seen == id) return;
+    lastIds[lastIdNext] = id;
+    lastIdNext = (lastIdNext + 1) % 8;
+  }
   cmdLog[cmdLogNext] = String(millis() / 1000) + "s " + via + " " + type + (d["setC"].is<int>() ? String(" ") + (int)d["setC"] : String(""));
   cmdLogNext = (cmdLogNext + 1) % 6;
   Serial.printf("[cmd] %s via %s\n", type, via);
@@ -1241,6 +1301,20 @@ void handleCommand(JsonDocument& d, const char* via) {
   } else if (!strcmp(type, "AC")) {
     acWanted = d["on"] | acWanted;
     stepNow = true;
+  } else if (!strcmp(type, "TIMER")) {
+    // {inMin, on}: the family's own choice, so switching the AC on or off here is theirs, not a rule's
+    const int inMin = d["inMin"] | -1;
+    const uint32_t now = nowEpoch();
+    if (inMin < 1 || inMin > 24 * 60 || !now) { sendEvent("TIMER", "ignored: no clock yet or a time out of range"); return; }
+    acTimer = {now + (uint32_t)inMin * 60UL, (uint8_t)((d["on"] | false) ? 1 : 0)};
+    prefs.putBytes("timer", &acTimer, sizeof(acTimer));
+    sendEvent("TIMER", String("family set a timer: AC ") + (acTimer.on ? "on" : "off") + " in " + inMin + " min");
+    sendNow = true;
+  } else if (!strcmp(type, "TIMER_CANCEL")) {
+    if (acTimer.at) sendEvent("TIMER", "family cancelled the timer");
+    acTimer = {0, 0};
+    prefs.putBytes("timer", &acTimer, sizeof(acTimer));
+    sendNow = true;
   } else if (!strcmp(type, "SET")) {
     // The family chose a temperature in the app: same as their own remote, kept for 2 hours by the rules.
     int setC = d["setC"] | 0;
@@ -1250,17 +1324,87 @@ void handleCommand(JsonDocument& d, const char* via) {
       sendEvent("USER_OVERRIDE", String("family app: ") + setC + " C for 2 hours");
       stepNow = true;
     }
+  } else if (!strcmp(type, "FEEDBACK")) {
+    // "Too cold" (+1) or "Too warm" (-1): the setting moves 1 C now, without a 2-hour hold, and the puck learns it.
+    const int dir = (int)(d["dir"] | 0) > 0 ? 1 : -1;
+    if (!out.acOn || testOn) { sendEvent("FEEDBACK", "ignored: the AC is off or a test is running"); return; }
+    const int target = constrain((int)out.setC + dir, 16, 30);
+    const float wanted = (float)target - (float)ctrl.planSet();
+    if (!isnan(lastC) && currentMinute() >= 0) {
+      const uint8_t rh = (uint8_t)constrain(lastRH, 0, 100);
+      const uint16_t m = (uint16_t)currentMinute();
+      // the AC moves now; the choice is learned once the taps stop (several quick taps are one choice, like the remote)
+      nudge = (int8_t)constrain((int)lroundf(wanted) - learner.offset(lastC, rh, m), -8, 8);   // can always undo what was learned
+      pendingChoice = {true, wanted, lastC, rh, m, millis(), true};
+    }
+    if (ctrl.holdUntil > ctrl.tick) { ctrl.holdUntil = 0; }          // a tap also ends a 2-hour choice
+    ctrl.sendNow();                                                   // reaches the AC at once
+    sendEvent("FEEDBACK", String(dir > 0 ? "too cold" : "too warm") + ": " + target + " C now, learned in 10 seconds");
+    stepNow = true;
+  } else if (!strcmp(type, "LEARN_RESET")) {
+    learner.reset(); nudge = 0; pendingChoice.on = false;
+    prefs.putBytes("learn", &learner, sizeof(learner));
+    sendEvent("LEARN_RESET", "family cleared what the puck learned: the plan as it is again");
+    stepNow = true; sendNow = true;
+  } else if (!strcmp(type, "PLAN")) {
+    // The family wants the plan again now, not when their 2 hours end. Their hold ends at once and the plan's
+    // setting reaches the AC in this step (as a family command, so the 5-minute gap does not delay it).
+    // The comfort rules themselves (tg_logic.h) are unchanged: only the hold timer is ended early.
+    tg::Controller& c = testOn ? testCtrl : ctrl;
+    const bool hadNudge = nudge != 0;
+    nudge = 0;
+    if (pendingChoice.on && pendingChoice.tap) pendingChoice.on = false;   // a tap undone at once is not learned
+    if (c.holdUntil > c.tick || hadNudge) {
+      // also after a "Too cold" / "Too warm" tap: without this the 5-minute gap kept the old setting on the AC
+      c.holdUntil = 0;
+      c.sendNow();
+      sendEvent("BACK_TO_PLAN", "family asked to go back to the plan now");
+    }
+    stepNow = true;
   } else if (!strcmp(type, "DEMO_TIME")) {
 #ifdef DEMO_MODE
     demoMinute = (uint16_t)((int)(d["minuteOfDay"] | demoMinute) % 1440);
     Serial.printf("[demo] clock set to %02u:%02u\n", demoMinute / 60, demoMinute % 60);
 #endif
+  } else if (!strcmp(type, "TEST")) {
+    const bool on = d["on"] | true;
+    testCommand(on, d["minute"].is<int>() ? (int)d["minute"] : -1, d["speed"] | 0,
+                d["roomC"].is<float>() ? (float)d["roomC"] : NAN, d["event"].is<bool>() ? ((bool)d["event"] ? 1 : 0) : -1);
   } else if (!strcmp(type, "EVENT_REPLY")) {
     bool accept = d["accept"] | true;
     optedOutStart = accept ? 0 : dr.start;
     stepNow = true;
     sendEvent("EVENT_REPLY", accept ? "family accepted the DISCOM request" : "family said not today");
   }
+}
+
+// Starts, changes or ends TEST mode. minute -1 = keep the test clock, roomC NAN = keep, 0 = use the real sensor,
+// event -1 = keep. Ending a test starts the real rules afresh, so the AC is told the real setting again.
+void testCommand(bool on, int minute, int speed, float roomC, int event) {
+  if (!on) {
+    if (!testOn) return;
+    sendEvent("TEST_END", "fast day ended, back to the real clock");
+    testOn = false; testEvent = false; testRoomC = NAN;
+    ctrl = tg::Controller(DEVICE_NUM);
+    prevMode = tg::OFF; prevEvent = false;
+    stepReason = "test ended: the real setting again";
+    stepNow = true; sendNow = true;
+    return;
+  }
+  if (!testOn) {
+    testOn = true; testSteps = 0; testStartedMs = millis();
+    testCtrl = tg::Controller(DEVICE_NUM);
+    testMinute = 17 * 60; testEvent = false; testRoomC = NAN;
+    if (minute < 0) minute = 17 * 60;
+    sendEvent("TEST_START", "fast day on the real AC: one real minute is one hour");
+  }
+  if (minute >= 0) testMinute = (uint16_t)(minute % 1440);
+  if (speed >= 1 && speed <= 240) testStepMs = 60000UL / (uint32_t)speed;
+  if (!isnan(roomC)) testRoomC = (roomC >= 10 && roomC <= 45) ? roomC : NAN;
+  if (event >= 0) testEvent = event == 1;
+  Serial.printf("[test] clock %02u:%02u, room %s, DISCOM request %s\n", testMinute / 60, testMinute % 60,
+                isnan(testRoomC) ? "real sensor" : (String("SIMULATED ") + String(testRoomC, 1) + " C").c_str(), testEvent ? "on" : "off");
+  sendNow = true;
 }
 
 void ensureMqtt() {
@@ -1352,6 +1496,31 @@ void sendTelemetry() {
   d["demo"] = false;
 #endif
   d["minute"] = currentMinute();
+  if (testOn) {
+    d["test"] = true;
+    d["testEvent"] = testEvent;
+    if (!isnan(testRoomC)) d["simC"] = testRoomC;   // SIMULATED, only for the rules in a test; roomC above stays the real reading
+  }
+  if (ruleHeld) d["held"] = true;                   // a rule change is waiting: the puck is not sure the AC is on
+  // personal comfort: what was learned (C against the plan, minus = cooler) and from how many choices
+  d["learnN"] = learner.examples();
+  if (learner.examples() && !isnan(lastC) && currentMinute() >= 0)
+    d["learnC"] = learner.offset(lastC, (uint8_t)constrain(lastRH, 0, 100), (uint16_t)currentMinute());
+  if (nudge) d["nudge"] = nudge;
+  if (acTimer.at) { d["timerAt"] = acTimer.at; d["timerOn"] = acTimer.on == 1; }   // the family's timer, puck time
+  // how far the plan lets the family's preference go right now: 1 = no cooler, 2 = no warmer, 3 = neither
+  if (out.acOn && !testOn && out.mode != tg::USER_HOLD && out.mode != tg::OFF) {
+    const int off = (int)out.setC - (int)ctrl.planSet();
+    const int lim = (off <= ctrl.allowedOffset(out.mode, -100) ? 1 : 0) | (off >= ctrl.allowedOffset(out.mode, 100) ? 2 : 0);
+    if (lim) d["lim"] = lim;
+  }
+#ifdef USE_IR
+  if (taught) {
+    // the rules can choose 25 to 28 C: any of those not taught is listed so the app can ask for it
+    JsonArray miss = d["teach"].to<JsonArray>();
+    for (int c = 25; c <= 28; c++) if (!(taughtMask & (1UL << c))) miss.add(c);
+  }
+#endif
   d["ip"] = WiFi.localIP().toString();
   d["cloud"] = (bool)cloudUp;
   if (irHeardProto.length()) { d["irHeard"] = irHeardProto; d["irKnown"] = irHeardKnown; irHeardProto = ""; }
@@ -1360,7 +1529,7 @@ void sendTelemetry() {
   lastTelemetryJson = s; lastTelemetryJsonMs = millis();
   // retained: an app that opens gets the latest reading at once instead of waiting for the next one
   cloudPublish(T_TELEMETRY, s, true);
-  if (millis() - lastPostMs >= HTTP_POST_MS || lastPostMs == 0) {
+  if (!testOn && (millis() - lastPostMs >= HTTP_POST_MS || lastPostMs == 0)) {
     lastPostMs = millis();
     d["deviceId"] = DEVICE_ID;
     String p; serializeJson(d, p);
@@ -1401,7 +1570,35 @@ void draw() {
 #endif
 
 // ---------- one minute of the comfort rules ----------
-void stepMinute(bool quick = false) {
+// One step of the rules. An extra step (the family pressed something between two minutes) must not count as a
+// minute: the controller's minute counter and everything measured in minutes is put back afterwards.
+tg::Outputs rulesStep(tg::Controller& c, const tg::Inputs& in, bool extra) {
+  if (!extra) return c.step(in);
+  const uint16_t hot = c.hotMinutes;
+  const uint32_t holdBefore = c.holdUntil;
+  tg::Outputs o = c.step(in);
+  c.tick--;
+  if (c.lastSend > c.tick) c.lastSend = c.tick;
+  if (c.holdUntil != holdBefore && c.holdUntil > 0) c.holdUntil--;   // a new 2-hour hold starts from this minute
+  if (c.hotMinutes > hot) c.hotMinutes = hot;
+  return o;
+}
+
+// Why the rules chose this setting, in plain words, for the log of every automatic send.
+String ruleWhy(tg::Mode m, tg::Mode before) {
+  String w;
+  if (before == tg::USER_HOLD && m != tg::USER_HOLD) w = "your 2-hour setting ended, ";
+  switch (m) {
+    case tg::PRE_COOL: return w + "pre-cool before the evening peak (5:30 to 7 PM, room above 27 C)";
+    case tg::PEAK: return w + "evening peak (7 to 11 PM): 28 C saves power";
+    case tg::EVENT: return w + "the DISCOM asked for help: 28 C until midnight";
+    case tg::COMFORT_GUARD: return w + "comfort guard: the room stayed above 28.5 C for 10 minutes";
+    case tg::NORMAL: return w + "normal hours";
+    default: return w + tg::modeName(m);
+  }
+}
+
+void stepMinute(bool quick = false, bool extra = false) {
   float c; int rh;
   static bool sensorOk = true;
   // a step asked for by the family (remote or app) uses the reading from the last few seconds: no waiting on the sensor
@@ -1409,6 +1606,7 @@ void stepMinute(bool quick = false) {
 #if defined(USE_IR) && defined(USE_BLE_SETUP)
   listening = setupActive() && !isnan(lastC);   // setup is listening to the remote: use the last reading, do not read now
 #endif
+  if (testOn) listening = !isnan(lastC);   // a fast test step never waits on the sensor: it is read every 2 s anyway
   if (listening || (quick && !isnan(lastC) && millis() - lastReadMs < 15000UL)) {
   } else if (readSensor(c, rh, quick ? 1 : 3)) {   // a command from the family never waits for sensor retries
     lastC = c; lastRH = rh; lastReadMs = millis();
@@ -1438,10 +1636,27 @@ void stepMinute(bool quick = false) {
   uint32_t n = nowEpoch();
   eventSignal = eventSignal && n >= dr.start && n < dr.end;
 #endif
+  if (testOn) {
+    eventSignal = testEvent;                         // the test's own pretend request
+    if (!isnan(testRoomC)) roomC = testRoomC;        // SIMULATED room, for the rules only
+  }
 
-  tg::Inputs in{roomC, (uint8_t)constrain(lastRH, 0, 100), acWanted, pendingUserSet, eventSignal, (uint16_t)minute};
-  out = ctrl.step(in);
+  // This family's learned preference (never in a TEST: the quick demo shows the plan itself), plus a "Too cold" /
+  // "Too warm" tap. Learned from the real room only, never from a simulated one.
+  const uint8_t rhNow = (uint8_t)constrain(lastRH, 0, 100);
+  int pref = 0;
+  if (!testOn && !isnan(lastC)) pref = learner.offset(lastC, rhNow, (uint16_t)minute) + nudge;
+  pref = constrain(pref, -4, 4);
+  const int8_t userChoice = pendingUserSet;
+  tg::Inputs in{roomC, rhNow, acWanted, pendingUserSet, eventSignal, (uint16_t)minute, (int8_t)pref};
+  out = rulesStep(testOn ? testCtrl : ctrl, in, extra);
   pendingUserSet = -1;
+  // The family chose a temperature: remember how far it was from the plan. Several presses in a row (the remote's
+  // up button pressed three times) count as one choice: it is learned 10 s after the last press.
+  if (!testOn && userChoice >= 16 && !isnan(lastC) && out.acOn) {
+    pendingChoice = {true, (float)userChoice - (float)ctrl.planSet(), lastC, rhNow, (uint16_t)minute, millis(), false};
+  }
+  const bool automatic = !quick;                     // nobody pressed anything: the rules decided this
   // The family's own remote already told the AC: sending the same setting again would only talk over their next press.
   const bool sameAsRemote = (remoteOff && !out.acOn) || (remoteSetC >= 16 && out.acOn && out.setC == remoteSetC);
   remoteSetC = -1; remoteOff = false;
@@ -1451,27 +1666,46 @@ void stepMinute(bool quick = false) {
   if (out.sendIr && sameAsRemote) {
     relayAtMs = millis() + REMOTE_RELAY_PAUSE_MS;
     Serial.printf("[ir] heard the family's remote (%s %d C), will repeat it to the AC after they stop pressing\n", out.acOn ? "on" : "off", out.setC);
+  } else if (out.sendIr && automatic && !acPowerBelief) {
+    // The rules never switch the AC on, and a temperature signal sent to an AC that may be off could do that.
+    // So nothing is sent until the family switches the AC on; the app says why.
+    ruleHeld = true;
+    sendEvent("RULE_HELD", String("wanted ") + out.setC + " C (" + ruleWhy(out.mode, prevMode) + ") but the puck is not sure the AC is on: nothing sent");
   } else if (out.sendIr) {
     relayAtMs = 0;
-    sendReason = stepReason.length() ? stepReason : String("rule change (") + tg::modeName(out.mode) + ")";
+    sendReason = !automatic && stepReason.length() ? stepReason : String("automatic: ") + ruleWhy(out.mode, prevMode);
+    autoSend = automatic;
     sendToAc(out);
+    autoSend = false;
+  } else if (ruleHeld && out.acOn && acPowerBelief) {
+    sendReason = String("automatic, sent now that the AC is on: ") + ruleWhy(out.mode, prevMode);
+    autoSend = true;
+    sendToAc(out);
+    autoSend = false;
   }
+  if (!out.acOn) ruleHeld = false;
   stepReason = "";
 
+  // a "Too cold" / "Too warm" tap lasts until the plan itself moves on (for example from normal hours to the peak)
+  if (nudge && out.mode != prevMode && out.mode != tg::USER_HOLD && prevMode != tg::USER_HOLD) nudge = 0;
   if (out.mode != prevMode) {
     if (out.mode == tg::COMFORT_GUARD) sendEvent("COMFORT_GUARD", String("room above 28.5 C for 10 min, AC to ") + out.setC + " C");
     if (out.mode == tg::USER_HOLD && prevMode != tg::USER_HOLD) sendEvent("USER_OVERRIDE", String("family setting ") + out.setC + " C held for 2 hours");
   }
   bool inEvent = out.mode == tg::EVENT;
-  if (inEvent != prevEvent) sendEvent(inEvent ? "EVENT_START" : "EVENT_END", inEvent ? "DISCOM help: 28 C held to midnight, fan low" : "DISCOM help ended");
+  if (inEvent != prevEvent) sendEvent(inEvent ? "EVENT_START" : "EVENT_END", inEvent ? "DISCOM help: 28 C held to midnight, fan up" : "DISCOM help ended");
   prevMode = out.mode;
   prevEvent = inEvent;
 
 #if PIN_FAN_OUT >= 0
   analogWrite(PIN_FAN_OUT, out.fanSpeed == 0 ? 0 : (out.fanSpeed == 1 ? 80 : 255));
 #endif
-  Serial.printf("%02d:%02d %-12s room=%.1fC rh=%d%% ac=%s set=%dC fan=%d%s\n", minute / 60, minute % 60, tg::modeName(out.mode),
-                lastC, lastRH, out.acOn ? "on" : "off", out.setC, out.fanSpeed, out.sendIr ? " <IR>" : "");
+  static tg::Mode printedMode = tg::OFF;
+  if (!testOn || out.sendIr || out.mode != printedMode || minute % 15 == 0)   // a fast test prints changes and each quarter hour
+    Serial.printf("%s%02d:%02d %-12s room=%.1fC%s rh=%d%% ac=%s set=%dC fan=%d%s\n", testOn ? "TEST " : "", minute / 60, minute % 60,
+                  tg::modeName(out.mode), lastC, testOn && !isnan(testRoomC) ? (String(" (rules use SIMULATED ") + String(testRoomC, 1) + "C)").c_str() : "",
+                  lastRH, out.acOn ? "on" : "off", out.setC, out.fanSpeed, out.sendIr ? " <IR>" : "");
+  printedMode = out.mode;
 #ifdef USE_OLED
   draw();
 #endif
@@ -1515,6 +1749,8 @@ void setup() {
                ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   pinMode(0, INPUT_PULLUP);
   prefs.begin("thandagrid", false);
+  if (prefs.getBytesLength("learn") == sizeof(learner)) prefs.getBytes("learn", &learner, sizeof(learner));
+  if (prefs.getBytesLength("timer") == sizeof(acTimer)) prefs.getBytes("timer", &acTimer, sizeof(acTimer));
   String ssid = prefs.getString("ssid", WIFI_SSID);   // details from Bluetooth setup win over secrets.h
   String pass = prefs.getString("pass", WIFI_PASSWORD);
   WiFi.begin(ssid.c_str(), pass.c_str());
@@ -1522,6 +1758,14 @@ void setup() {
   acProtocol = (decode_type_t)prefs.getInt("acproto", (int)AC_PROTOCOL);
   acPowerBelief = prefs.getBool("acpow", false);
   taught = prefs.getBool("taught", false);
+  // A taught remote lost only by a misread brand (older firmware): its signals are still stored, so use them again.
+  if (!taught && !prefs.getBool("picked", false) && LittleFS.begin(true)) {
+    scanSlots();
+    if (taughtMask >> 16) {
+      taught = true; rawMode = false; prefs.putBool("taught", true); prefs.putBool("raw", false);
+      Serial.println("[teach] taught remote found in storage: using it again");
+    }
+  }
   if (taught) { if (LittleFS.begin(true)) scanSlots(); else taught = false; }
   rawMode = prefs.getBool("raw", false);
   if (rawMode) {
@@ -1579,7 +1823,10 @@ void serveLocal() {
         for (int slot = 0; slot <= 30; slot++) if (slotLen[slot]) t += String(" ") + slot + ":" + slotLen[slot];
       }
 #endif
-      t += "\n\nlast commands from the app:\n";
+      t += "\n\nlast save attempts while teaching:\n";
+      for (uint8_t i = 0; i < 12; i++) { const String& l = teachLog[(teachLogNext + i) % 12]; if (l.length()) t += l + "\n"; }
+      if (teachRefusedRaw.length()) t += "last refused save, timings after clean-up (us):\n" + teachRefusedRaw + "\n";
+      t += "\nlast commands from the app:\n";
       for (uint8_t i = 0; i < 6; i++) { const String& l = cmdLog[(cmdLogNext + i) % 6]; if (l.length()) t += l + "\n"; }
       t += "\nlast signals to the AC:\n";
       for (uint8_t i = 0; i < 6; i++) { const String& l = sendLog[(sendLogNext + i) % 6]; if (l.length()) t += l + "\n"; }
@@ -1587,7 +1834,11 @@ void serveLocal() {
       for (uint8_t i = 0; i < 10; i++) { const String& l = irLog[(irLogNext + i) % 10]; if (l.length()) t += l + "\n"; }
       t += "\nlast read timings (us):\n" + irLastKnownRaw + "\n\nlast not-read timings (us):\n" + irLastUnknownRaw + "\n";
       localServer.sendHeader("Cache-Control", "no-store");
-      localServer.send(200, "text/plain", t);
+      // sent in small pieces: with Bluetooth on, memory is short and one large write was cut off
+      localServer.setContentLength(CONTENT_LENGTH_UNKNOWN);
+      localServer.send(200, "text/plain", "");
+      for (unsigned int i = 0; i < t.length(); i += 600) localServer.sendContent(t.substring(i, i + 600));
+      localServer.sendContent("");
     });
     // the same commands as the cloud topic, straight over Wi-Fi: no internet needed between the app and the puck
     localServer.on("/cmd", HTTP_POST, []() {
@@ -1660,6 +1911,22 @@ void relayRemote() {
   sendNow = true;
 }
 
+// The family's timer: due now, the AC goes off (or on) like their own command
+void runTimer() {
+  if (!acTimer.at) return;
+  const uint32_t now = nowEpoch();
+  if (!now || now < acTimer.at) return;
+  const bool on = acTimer.on;
+  const bool late = now - acTimer.at > 30UL * 60UL;
+  acTimer = {0, 0};
+  prefs.putBytes("timer", &acTimer, sizeof(acTimer));
+  if (late) { sendEvent("TIMER", "timer missed: the puck was off at that time, nothing done"); sendNow = true; return; }
+  acWanted = on;
+  stepReason = String("family timer: AC ") + (on ? "on" : "off");
+  sendEvent("TIMER", String("timer done: AC ") + (on ? "on" : "off"));
+  stepNow = true;
+}
+
 void loop() {
   relayRemote();
   syncClock();
@@ -1675,6 +1942,7 @@ void loop() {
   }
   readCloudInbox();
   serveLocal();
+  runTimer();
 #ifdef USE_IR
   readSerialCommands();
 #endif
@@ -1693,16 +1961,35 @@ void loop() {
   const uint32_t telemetryMs = TELEMETRY_MS;
 #endif
   sampleSensor();
-  if (firstStep || stepNow || millis() - lastStepMs >= stepMs) {
-    const bool manual = stepNow;
+  // A rule minute is one real minute, or testStepMs in a fast test. A press from the family is carried out at
+  // once as an extra step: it does not count as a minute and does not move the next minute.
+  const bool due = firstStep || millis() - lastStepMs >= (testOn ? testStepMs : stepMs);
+  // a temperature the family chose, learned once they stop pressing (one choice, not one per press)
+  if (pendingChoice.on && millis() - pendingChoice.atMs > 10000UL) {
+    pendingChoice.on = false;
+    learner.learn(pendingChoice.roomC, pendingChoice.rh, pendingChoice.minute, pendingChoice.y);
+    prefs.putBytes("learn", &learner, sizeof(learner));
+    // the tap's own nudge shrinks by what was just learned, so the setting stays where the family put it
+    if (pendingChoice.tap && nudge)
+      nudge = (int8_t)constrain((int)lroundf(pendingChoice.y) - learner.offset(pendingChoice.roomC, pendingChoice.rh, pendingChoice.minute), -8, 8);
+    sendEvent("LEARNED", String("family chose ") + String(pendingChoice.y, 0) + " C against the plan (" + learner.examples() + " choices learned)");
+    sendNow = true;
+  }
+  if (due || stepNow) {
+    const bool pressed = stepNow;
     stepNow = false;
-    lastStepMs = millis();
+    if (due) lastStepMs = millis();
 #ifdef DEMO_MODE
-    if (!firstStep && !manual) demoMinute = (demoMinute + 1) % 1440;
+    if (!firstStep && due) demoMinute = (demoMinute + 1) % 1440;
 #endif
+    if (testOn && due && !firstStep) {
+      testMinute = (testMinute + 1) % 1440;
+      // one whole day, or 40 real minutes, and the test ends by itself
+      if (++testSteps >= 1440 || millis() - testStartedMs > 40UL * 60000UL) testCommand(false, -1, 0, NAN, -1);
+    }
     firstStep = false;
-    stepMinute(manual);
-    if (manual) sendNow = true;
+    stepMinute(pressed, pressed && !due);
+    if (pressed || testOn) sendNow = true;   // in a fast test every step is reported, so the app follows it live
   }
   if (sendNow || millis() - lastTelemetryMs >= telemetryMs) {
     sendNow = false;

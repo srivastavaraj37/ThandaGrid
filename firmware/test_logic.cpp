@@ -25,7 +25,7 @@ int main() {
   { Controller k(1); auto o = runTo(k, 17 * 60 + 35, 17 * 60 + 45, 31.0f, 50);
     CHECK(o.mode == PRE_COOL && o.setC == 25, "5:40 PM hot room: pre cool to 25 C"); }
   { Controller k(1); auto o = runTo(k, 20 * 60, 20 * 60 + 10, 27.5f, 50, true);
-    CHECK(o.mode == EVENT && o.setC == 28 && o.fanSpeed == 1, "DISCOM event: 28 C, fan stays low, AC never above 28 C"); }
+    CHECK(o.mode == EVENT && o.setC == 28 && o.fanSpeed == 2, "DISCOM event: 28 C, only the fan goes up, AC never above 28 C"); }
   { Controller k(1); auto o = runTo(k, 18 * 60 + 30, 18 * 60 + 45, 28.0f, 50, true);
     CHECK(o.mode == EVENT && o.setC == 28, "DISCOM event 6:45 PM, room 28 C: 28 C wins over pre cool"); }
   { Controller k(1); auto o = runTo(k, 18 * 60 + 30, 18 * 60 + 45, 31.0f, 50, true);
