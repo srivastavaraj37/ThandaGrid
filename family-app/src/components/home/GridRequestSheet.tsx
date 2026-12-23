@@ -61,7 +61,7 @@ export function GridRequestSheet({ event, onAccept, onDecline }: Props) {
                 onAccept(event.id);
               }}
               accessibilityLabel="Help"
-              accessibilityHint="Keeps your AC at 28 degrees until about midnight, fan on low"
+              accessibilityHint="Keeps your AC at 28 degrees until about midnight and turns the fan up"
               style={styles.primaryTouch}>
               <View style={styles.primaryButton}>
                 <T variant="button" style={styles.primaryLabel}>

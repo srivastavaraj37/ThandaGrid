@@ -24,12 +24,16 @@ import { formatClock, toDisplayTemp } from '@/lib/format';
 import { savingsEstimate } from '@/lib/savingsModel';
 import { useNow } from '@/lib/useNow';
 import { T } from '@/components/ui/T';
+import { readAction, timerClock, timerMinutes, type SaathiAction } from '@/lib/saathiAction';
 
 interface Msg {
   role: 'user' | 'saathi';
   text: string;
   error?: boolean;
   unverified?: boolean;
+  /** an action Saathi suggests: nothing happens until the family taps Yes */
+  action?: SaathiAction;
+  actionState?: 'ask' | 'done' | 'no' | 'notSent';
 }
 
 /** Same comfort rules the puck runs, in words, for the facts list. */
@@ -38,7 +42,7 @@ const MODE_WORDS: Record<string, string> = {
   NORMAL: 'normal: 27 °C with the fan on',
   PRE_COOL: 'pre-cool before the evening peak',
   PEAK: 'peak save: 28 °C with the fan on (7 to 11 PM)',
-  EVENT: 'helping the grid: AC held at 28 °C until about midnight, fan on low',
+  EVENT: 'helping the grid: AC held at 28 °C until about midnight, fan turned up',
   COMFORT_GUARD: 'comfort guard: the room was too warm, so the AC went down',
   USER_HOLD: "following the family's own choice for 2 hours",
 };
@@ -94,7 +98,23 @@ export default function SaathiScreen() {
   // with the keyboard open the tab bar is hidden under it, so the message box can sit right on the keyboard
   const keyboardOpen = useKeyboardOpen();
   const { t, language } = useTranslation();
-  const { telemetry, device, settings, plan, activeGridHelp, totalCredits, connection, onlineSince, puckStartingUntil } = useApp();
+  const {
+    telemetry,
+    device,
+    settings,
+    plan,
+    activeGridHelp,
+    totalCredits,
+    connection,
+    onlineSince,
+    puckStartingUntil,
+    setSetTemp,
+    feelFeedback,
+    setPower,
+    backToPlan,
+    setTimer,
+    cancelTimer,
+  } = useApp();
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
@@ -126,6 +146,9 @@ export default function SaathiScreen() {
       telemetry.overrideUntil && telemetry.overrideUntil > now
         ? `Family's own choice kept until ${clockOf(telemetry.overrideUntil)}`
         : '',
+      telemetry.timerAt && telemetry.timerAt > now
+        ? `Timer set by the family: AC ${telemetry.timerOn ? 'on' : 'off'} at ${clockOf(telemetry.timerAt)}`
+        : 'No timer is set.',
     ];
     if (!noReading) lines.push(...readings);
     lines.push(
@@ -163,7 +186,12 @@ export default function SaathiScreen() {
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question: q, lang: LANG_CODE[language], facts: facts + chatSoFar(msgs, FACTS_MAX - facts.length) }),
+        body: JSON.stringify({
+          question: q,
+          lang: LANG_CODE[language],
+          facts: facts + chatSoFar(msgs, FACTS_MAX - facts.length),
+          actions: true,
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.status === 503 && data.error === 'not-configured') {
@@ -172,7 +200,17 @@ export default function SaathiScreen() {
       } else if (!res.ok || !data.answer) {
         setMsgs((m) => [...m, { role: 'saathi', text: t('saathi.error'), error: true }]);
       } else {
-        setMsgs((m) => [...m, { role: 'saathi', text: String(data.answer), unverified: (data.unverified?.length ?? 0) > 0 }]);
+        const action = readAction(data.action) ?? undefined;
+        setMsgs((m) => [
+          ...m,
+          {
+            role: 'saathi',
+            text: String(data.answer),
+            unverified: (data.unverified?.length ?? 0) > 0,
+            action,
+            actionState: action ? 'ask' : undefined,
+          },
+        ]);
       }
     } catch {
       setMsgs((m) => [...m, { role: 'saathi', text: t('saathi.error'), error: true }]);
@@ -197,6 +235,46 @@ export default function SaathiScreen() {
     recRef.current = rec;
     setListening(true);
     rec.start();
+  };
+
+  // The family said Yes: the same commands as the Home screen buttons, nothing else
+  const answerAction = (index: number, yes: boolean) => {
+    const m = msgs[index];
+    if (!m?.action || m.actionState !== 'ask') return;
+    let state: Msg['actionState'] = 'no';
+    if (yes) {
+      if (!settings.mockMode && connection !== 'online') {
+        state = 'notSent';
+      } else {
+        const a = m.action;
+        if (a.kind === 'set_temp') setSetTemp(a.setC);
+        else if (a.kind === 'feel') feelFeedback(a.dir);
+        else if (a.kind === 'ac') setPower(a.on);
+        else if (a.kind === 'plan') backToPlan();
+        else if (a.kind === 'timer') setTimer(timerMinutes(a), a.on);
+        else cancelTimer();
+        state = 'done';
+      }
+    }
+    setMsgs((all) => all.map((x, i) => (i === index ? { ...x, actionState: state } : x)));
+  };
+
+  const actionText = (a: SaathiAction) => {
+    const unit = settings.unit === 'fahrenheit' ? '°F' : '°C';
+    switch (a.kind) {
+      case 'set_temp':
+        return t('saathi.actSetTemp', { temp: `${toDisplayTemp(a.setC, settings.unit)} ${unit}` });
+      case 'feel':
+        return a.dir === 1 ? t('saathi.actFeelCold') : t('saathi.actFeelWarm');
+      case 'ac':
+        return a.on ? t('saathi.actAcOn') : t('saathi.actAcOff');
+      case 'plan':
+        return t('saathi.actPlan');
+      case 'timer':
+        return a.on ? t('saathi.actTimerOn', { time: timerClock(a) }) : t('saathi.actTimerOff', { time: timerClock(a) });
+      default:
+        return t('saathi.actCancelTimer');
+    }
   };
 
   const speak = (text: string) => {
@@ -249,6 +327,39 @@ export default function SaathiScreen() {
                     {m.text}
                   </T>
                 </View>
+                {m.action ? (
+                  <View style={styles.actionCard}>
+                    <T variant="body">{actionText(m.action)}</T>
+                    {m.actionState === 'ask' ? (
+                      <View style={styles.actionRow}>
+                        <Pressable
+                          onPress={() => answerAction(i, true)}
+                          accessibilityRole="button"
+                          style={({ pressed }) => [styles.actionYes, pressed && styles.pressed]}>
+                          <T variant="body" style={styles.userText}>
+                            {t('saathi.actYes')}
+                          </T>
+                        </Pressable>
+                        <Pressable
+                          onPress={() => answerAction(i, false)}
+                          accessibilityRole="button"
+                          style={({ pressed }) => [styles.actionNo, pressed && styles.pressed]}>
+                          <T variant="body" tone="blue">
+                            {t('saathi.actNo')}
+                          </T>
+                        </Pressable>
+                      </View>
+                    ) : (
+                      <T variant="caption" tone={m.actionState === 'done' ? 'blue' : 'muted'}>
+                        {m.actionState === 'done'
+                          ? t('saathi.actDone')
+                          : m.actionState === 'notSent'
+                            ? t('saathi.actNotSent')
+                            : t('saathi.actSkipped')}
+                      </T>
+                    )}
+                  </View>
+                ) : null}
                 {m.unverified ? (
                   <View style={styles.warnRow}>
                     <AlertTriangle size={14} strokeWidth={1.75} color={colors.peachDeep} />
@@ -416,6 +527,31 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     backgroundColor: colors.blueSoft,
   },
   thinking: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  actionCard: {
+    gap: spacing.sm,
+    padding: spacing.md,
+    borderRadius: radii.control,
+    backgroundColor: colors.blueSoft,
+  },
+  actionRow: { flexDirection: 'row', gap: spacing.sm },
+  actionYes: {
+    minHeight: 44,
+    minWidth: 88,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.pill,
+    backgroundColor: colors.blue,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionNo: {
+    minHeight: 44,
+    minWidth: 88,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.pill,
+    backgroundColor: colors.creamLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   suggestions: { marginTop: 'auto', gap: spacing.sm, paddingTop: spacing.lg },
   suggestionList: { gap: spacing.xs },
   suggestion: {

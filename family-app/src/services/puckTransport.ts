@@ -5,6 +5,7 @@ import type { ConnectionState, Telemetry } from '@/lib/types';
 import { INITIAL_TELEMETRY } from '@/data/mock';
 import { asDemoReading, CONNECTION_BLIP_MS, HOLD_MS, REQUEST_GRACE_MS } from '@/lib/liveState';
 import { Controller, Mode } from '@/lib/tg-logic';
+import { ComfortLearner } from '@/lib/tg-learn';
 import {
   type DrMessage,
   FAN_FROM_PUCK,
@@ -63,6 +64,10 @@ export class MockPuckTransport implements PuckTransport {
   private online = true;
   private acWanted = true;
   private pendingUserSet = -1;
+  // personal comfort, the same learning as the puck (tg-learn.ts), from the demo family's own choices
+  private learner = new ComfortLearner();
+  private nudge = 0;
+  private acTimer: { at: number; on: boolean } | null = null;   // the family's timer, like the puck's
   private eventUntil = 0;
   private lastStep = 0;
   private rh = 60;
@@ -82,14 +87,22 @@ export class MockPuckTransport implements PuckTransport {
   private step() {
     const now = Date.now();
     this.lastStep = now;
+    const minute = minuteOfDay(now);
+    const rh = Math.round(this.rh);
+    const userChoice = this.pendingUserSet;
+    const before = this.state.puckMode;
     const out = this.ctrl.step({
       roomC: this.state.temp,
-      roomRH: Math.round(this.rh),
+      roomRH: rh,
       acWanted: this.acWanted,
       userSet: this.pendingUserSet,
       eventSignal: now < this.eventUntil,
-      minuteOfDay: minuteOfDay(now),
+      minuteOfDay: minute,
+      prefOffset: Math.max(-4, Math.min(4, this.learner.offset(this.state.temp, rh, minute) + this.nudge)),
     });
+    // a temperature the family chose: learned against what the plan would have set
+    if (userChoice >= 16 && out.acOn) this.learner.learn(this.state.temp, rh, minute, userChoice - this.ctrl.planSet());
+    if (this.nudge && before && MODE_NAMES[out.mode] !== before && out.mode !== Mode.USER_HOLD && before !== 'USER_HOLD') this.nudge = 0;
     // the family's choice is held for 2 hours (the comfort rules count it down in minutes)
     const overrideUntil =
       out.mode !== Mode.USER_HOLD
@@ -106,9 +119,21 @@ export class MockPuckTransport implements PuckTransport {
       puckMode: MODE_NAMES[out.mode],
       slot: this.ctrl.spreadSlot(),
       overrideUntil,
+      learnN: this.learner.examples(),
+      learnC: this.learner.examples() ? this.learner.offset(this.state.temp, rh, minute) : undefined,
+      nudge: this.nudge || undefined,
+      lim: this.limitNow(out.acOn, out.mode, out.setC),
       sensor: 'Simulated',
       ts: now,
     };
+  }
+
+  /** Same as the puck: 1 = the plan allows no cooler now, 2 = no warmer, 3 = neither. */
+  private limitNow(acOn: boolean, mode: Mode, setC: number): number | undefined {
+    if (!acOn || mode === Mode.USER_HOLD || mode === Mode.OFF) return undefined;
+    const off = setC - this.ctrl.planSet();
+    const lim = (off <= this.ctrl.allowedOffset(mode, -100) ? 1 : 0) | (off >= this.ctrl.allowedOffset(mode, 100) ? 2 : 0);
+    return lim || undefined;
   }
 
   private tick() {
@@ -118,7 +143,13 @@ export class MockPuckTransport implements PuckTransport {
     const temp = this.state.temp + (target - this.state.temp) * (this.state.acOn ? 0.08 : 0.04) + Math.sin(now / 18_000) * 0.04;
     this.rh = Math.min(72, Math.max(45, this.rh + Math.sin(now / 24_000) * 0.2));
     this.state = { ...this.state, temp: Number(Math.min(34, Math.max(22, temp)).toFixed(1)), humidity: Math.round(this.rh), ts: now };
+    if (this.acTimer && now >= this.acTimer.at) {
+      this.acWanted = this.acTimer.on;
+      this.acTimer = null;
+      this.step();
+    }
     if (now - this.lastStep >= 60_000) this.step();
+    this.state = { ...this.state, timerAt: this.acTimer?.at, timerOn: this.acTimer?.on };
     if (this.online) this.handlers?.onTelemetry({ ...this.state });
   }
 
@@ -132,6 +163,26 @@ export class MockPuckTransport implements PuckTransport {
     } else if (cmd.type === 'SET') {
       this.acWanted = true;
       this.pendingUserSet = Math.min(30, Math.max(16, Math.round(cmd.setC)));
+    } else if (cmd.type === 'PLAN') {
+      this.nudge = 0;
+      this.ctrl.endHold();
+    } else if (cmd.type === 'FEEDBACK') {
+      if (!this.state.acOn) return true;
+      const m = minuteOfDay(Date.now());
+      const rh = Math.round(this.rh);
+      const target = Math.max(16, Math.min(30, this.state.setTemp + cmd.dir));
+      const wanted = target - this.ctrl.planSet();
+      this.learner.learn(this.state.temp, rh, m, wanted);
+      this.nudge = Math.max(-8, Math.min(8, Math.round(wanted) - this.learner.offset(this.state.temp, rh, m)));
+      this.ctrl.endHold();
+      this.ctrl.sendNow();
+    } else if (cmd.type === 'LEARN_RESET') {
+      this.learner.reset();
+      this.nudge = 0;
+    } else if (cmd.type === 'TIMER') {
+      if (cmd.inMin >= 1 && cmd.inMin <= 24 * 60) this.acTimer = { at: Date.now() + cmd.inMin * 60_000, on: cmd.on };
+    } else if (cmd.type === 'TIMER_CANCEL') {
+      this.acTimer = null;
     } else if (cmd.type === 'EVENT_REPLY') {
       // like a real DISCOM request: on until 12:45 AM, the comfort rules decide when 28 °C applies (6:30 PM to midnight)
       const m = minuteOfDay(Date.now());
@@ -185,6 +236,7 @@ export class MqttPuckTransport implements PuckTransport {
   private localTimer: ReturnType<typeof setTimeout> | null = null;
   private localFails = 0;
   private lastLocalAt = 0;
+  private newestTs = 0;   // the puck's time of the newest reading shown
   private deviceKey = '';
 
   private localFresh() {
@@ -194,6 +246,12 @@ export class MqttPuckTransport implements PuckTransport {
   /** One reading from the puck, from the cloud or the direct link: the same handling for both. */
   private takeReading(data: unknown, retained: boolean) {
     if (!this.handlers || !isPuckTelemetry(data)) return;
+    // The same reading comes over Wi-Fi and through the cloud: a late cloud copy must never replace a newer
+    // reading (the app showed an old temperature for a while). The puck's own clock orders them.
+    if (typeof data.ts === 'number' && data.ts > 0) {
+      if (data.ts < this.newestTs) return;
+      this.newestTs = data.ts;
+    }
     // a reading sent before the puck's next minute step does not cancel the choice just made
     if (data.mode !== 'USER_HOLD' && Date.now() - this.holdAskedAt >= REQUEST_GRACE_MS) this.overrideUntil = null;
     this.puckOnline = true;
@@ -285,6 +343,7 @@ export class MqttPuckTransport implements PuckTransport {
     const id = topicId(deviceId);
     // the direct link starts at once from the address the puck reported last time
     this.deviceKey = `tg.puckIp.${id}`;
+    this.newestTs = 0;
     void readJson<string | null>(this.deviceKey, null).then((ip) => {
       if (ip && !this.localIp && this.handlers) {
         this.localIp = ip;
@@ -392,6 +451,9 @@ export class MqttPuckTransport implements PuckTransport {
     if (cmd.type === 'FEEL_HOT' || cmd.type === 'SET') {
       this.holdAskedAt = Date.now();
       this.overrideUntil = this.holdAskedAt + HOLD_MS;
+    } else if (cmd.type === 'PLAN') {
+      this.holdAskedAt = 0;
+      this.overrideUntil = null;
     }
     const body = JSON.stringify({ ...cmd, id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}` });
     const overWifi = wifiUp ? this.commandOverWifi(body) : Promise.resolve(false);

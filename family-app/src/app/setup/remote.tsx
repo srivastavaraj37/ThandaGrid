@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { BackHandler, StyleSheet, View } from 'react-native';
 import { remoteErrorKey } from '@/components/setup/errorKeys';
 import { SetupScreen } from '@/components/setup/SetupScreen';
@@ -29,7 +29,10 @@ export default function SetupRemoteScreen() {
   const { deviceId, bleDeviceId, setRemote } = useSetup();
   const puckId = bleDeviceId ?? deviceId ?? '';
   const [attempt, setAttempt] = useState(0);
-  const [mode, setMode] = useState<Mode>('listen');
+  // teach=keep: opened from "teach more temperatures": go straight to teaching and keep what is stored
+  const { teach } = useLocalSearchParams<{ teach?: string }>();
+  const [keepTaught, setKeepTaught] = useState(teach === 'keep');
+  const [mode, setMode] = useState<Mode>(teach === 'keep' ? 'teach' : 'listen');
   const [learned, setLearned] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // what the puck's receiver hears, live, so the family can see it works even before the brand is learned
@@ -127,6 +130,7 @@ export default function SetupRemoteScreen() {
     actionRef.current?.abort();
     setTrying(null);
     setBusy(false);
+    setKeepTaught(false);
     setMode('listen');
     setAttempt((value) => value + 1);
   };
@@ -157,7 +161,7 @@ export default function SetupRemoteScreen() {
   );
 
   if (mode === 'teach') {
-    return <TeachRemote puckId={puckId} onDone={finish} onBack={backToListening} skip={skip} />;
+    return <TeachRemote puckId={puckId} onDone={finish} onBack={backToListening} skip={skip} keep={keepTaught} />;
   }
 
   if (mode === 'search') {

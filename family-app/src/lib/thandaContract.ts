@@ -47,6 +47,27 @@ export interface PuckTelemetry {
   /** what the IR receiver just heard (sent once): the protocol name, and whether the AC brand is supported */
   irHeard?: string;
   irKnown?: boolean;
+  /** TEST mode (firmware 0.7.0+): a fast day on the real AC. `minute` is then the test clock. */
+  test?: boolean;
+  /** TEST mode: a pretend DISCOM request is on */
+  testEvent?: boolean;
+  /** TEST mode: SIMULATED room temperature the rules use. `roomC` is still the real reading. */
+  simC?: number;
+  /** a rule change is waiting: the puck is not sure the AC is on, so it sent nothing */
+  held?: boolean;
+  /** taught remote: temperatures the rules use (25 to 28) that were not taught */
+  teach?: number[];
+  /** personal comfort (firmware 0.8.0+): how many of the family's choices the puck has learned from */
+  learnN?: number;
+  /** personal comfort: what it learned for the room right now, C against the plan (minus = cooler) */
+  learnC?: number;
+  /** a "Too cold" / "Too warm" tap in force right now, C, until the plan changes mode */
+  nudge?: number;
+  /** firmware 0.8.1+: the plan's limit is reached right now, 1 = no cooler, 2 = no warmer, 3 = neither */
+  lim?: number;
+  /** firmware 0.9.0+: the family's timer, unix seconds (puck clock), and whether the AC goes on or off then */
+  timerAt?: number;
+  timerOn?: boolean;
 }
 
 /** App -> puck. SET is the family choosing a temperature: held for 2 hours, like their own remote. */
@@ -54,8 +75,19 @@ export type PuckCmd =
   | { type: 'FEEL_HOT' }
   | { type: 'AC'; on: boolean }
   | { type: 'SET'; setC: number }
+  /** End the family's 2-hour choice now: the puck follows the plan again at once */
+  | { type: 'PLAN' }
+  /** "Too cold" (dir 1: warmer) or "Too warm" (dir -1: cooler): 1 C now, no 2-hour hold, and the puck learns it */
+  | { type: 'FEEDBACK'; dir: 1 | -1 }
+  /** forget what the puck learned about this family */
+  | { type: 'LEARN_RESET' }
+  /** firmware 0.9.0+: the family's timer (from the app or Saathi): AC off or on in inMin minutes */
+  | { type: 'TIMER'; inMin: number; on: boolean }
+  | { type: 'TIMER_CANCEL' }
   | { type: 'EVENT_REPLY'; accept: boolean }
-  | { type: 'DEMO_TIME'; minuteOfDay: number };
+  | { type: 'DEMO_TIME'; minuteOfDay: number }
+  /** TEST mode: start, change or end a fast day. roomC 0 = use the real sensor again. */
+  | { type: 'TEST'; on: boolean; minute?: number; speed?: number; roomC?: number; event?: boolean };
 
 /** DISCOM help request, retained on the feeder topic. Times are unix seconds. */
 export interface DrMessage {
@@ -95,6 +127,17 @@ export function fromPuckTelemetry(raw: PuckTelemetry, previousOverrideUntil: num
     minute: raw.minute,
     ip: typeof raw.ip === 'string' && /^\d{1,3}(\.\d{1,3}){3}$/.test(raw.ip) && raw.ip !== '0.0.0.0' ? raw.ip : undefined,
     irHeard: typeof raw.irHeard === 'string' && raw.irHeard ? { proto: raw.irHeard, known: !!raw.irKnown } : undefined,
+    test: raw.test === true,
+    testEvent: raw.testEvent === true,
+    simC: typeof raw.simC === 'number' ? raw.simC : undefined,
+    held: raw.held === true,
+    teach: Array.isArray(raw.teach) ? raw.teach.filter((c): c is number => typeof c === 'number') : undefined,
+    learnN: typeof raw.learnN === 'number' ? raw.learnN : undefined,
+    learnC: typeof raw.learnC === 'number' ? raw.learnC : undefined,
+    nudge: typeof raw.nudge === 'number' ? raw.nudge : undefined,
+    lim: typeof raw.lim === 'number' ? raw.lim : undefined,
+    timerAt: typeof raw.timerAt === 'number' && raw.timerAt > 0 ? raw.timerAt * 1000 : undefined,
+    timerOn: typeof raw.timerOn === 'boolean' ? raw.timerOn : undefined,
     live: true,
   };
 }

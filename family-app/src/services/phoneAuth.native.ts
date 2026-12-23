@@ -7,6 +7,7 @@
 import {
   createUserWithEmailAndPassword,
   getAuth,
+  getIdToken,
   onAuthStateChanged,
   PhoneAuthProvider,
   PhoneAuthState,
@@ -154,4 +155,10 @@ export async function sendPasswordReset(email: string): Promise<void> {
 
 export async function signOutPhone(): Promise<void> {
   if (getAuth().currentUser) await signOut(getAuth());
+}
+
+/** The signed-in family's token for our server (refreshed by Firebase when it is old). */
+export async function currentIdToken(): Promise<string | null> {
+  const user = getAuth().currentUser;
+  return user ? getIdToken(user) : null;
 }

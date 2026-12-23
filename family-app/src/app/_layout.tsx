@@ -87,6 +87,7 @@ function AppGate({ fontsLoaded }: { fontsLoaded: boolean }) {
           <Stack.Screen name="plan" />
           <Stack.Screen name="grid-requests" />
           <Stack.Screen name="rooms" />
+          <Stack.Screen name="demo" />
         </Stack.Protected>
       </Stack>
     </>

@@ -1,3 +1,4 @@
+import { PuckNowCard } from '@/components/home/PuckNowCard';
 import { useEffect } from 'react';
 import { Link, router } from 'expo-router';
 import { Wifi, WifiOff } from 'lucide-react-native';
@@ -31,6 +32,8 @@ import { TemperatureHero } from '@/components/home/TemperatureHero';
 import { PowerToggle } from '@/components/home/PowerToggle';
 import { TemperatureStepper } from '@/components/home/TemperatureStepper';
 import { FanSelector } from '@/components/home/FanSelector';
+import { FeelRow } from '@/components/home/FeelRow';
+import { TimerRow } from '@/components/home/TimerRow';
 import { ComfortButton } from '@/components/home/ComfortButton';
 import { GridRequestSheet } from '@/components/home/GridRequestSheet';
 
@@ -53,6 +56,8 @@ export default function HomeScreen() {
     setPower,
     setSetTemp,
     boostComfort,
+    feelFeedback,
+    cancelTimer,
     respondToGrid,
     updateSettings,
   } = useApp();
@@ -60,7 +65,10 @@ export default function HomeScreen() {
   const now = useNow(5_000);
   const reduced = useReducedMotion();
   const view = puckView(settings.mockMode, telemetry, connection, now, onlineSince, puckStartingUntil);
-  const showReading = view === 'live' || view === 'demo';
+  // The last real reading never disappears: when the puck is away it stays, clearly marked as the last one.
+  const hasLast = !settings.mockMode && device.id !== 'none' && !!telemetry.live && !!telemetry.receivedAt;
+  const stale = hasLast && view !== 'live';
+  const showReading = view === 'live' || view === 'demo' || hasLast;
   const targetBlend = showReading ? warmth(telemetry.temp) : 0;
   const blend = useSharedValue(targetBlend);
 
@@ -110,7 +118,7 @@ export default function HomeScreen() {
                 ? t('home.demoBadge')
                 : view === 'live'
                   ? `${t('home.liveBadge')} · ${t('home.puckOnline')}`
-                  : t(view === 'connecting' ? 'home.connectingBadge' : view === 'waiting' ? 'home.waitingBadge' : 'home.puckOffline')}
+                  : t(view === 'connecting' ? (stale ? 'home.reconnectingBadge' : 'home.connectingBadge') : view === 'waiting' ? 'home.waitingBadge' : 'home.puckOffline')}
             </T>
           </View>
         </View>
@@ -147,8 +155,14 @@ export default function HomeScreen() {
               displayTemp={toDisplayTemp(telemetry.temp, settings.unit)}
               unit={settings.unit}
               humidity={telemetry.humidity}
-              status={statusLine(telemetry, now, language, settings.unit)}
-              updatedLabel={view === 'live' && telemetry.receivedAt ? formatAgo(telemetry.receivedAt, now, language) : undefined}
+              status={
+                stale && seen
+                  ? t(view === 'connecting' ? 'home.staleConnecting' : 'home.staleOffline', {
+                      time: formatClock(seen.getHours() * 60 + seen.getMinutes()),
+                    })
+                  : statusLine(telemetry, now, language, settings.unit)
+              }
+              updatedLabel={(view === 'live' || stale) && telemetry.receivedAt ? formatAgo(telemetry.receivedAt, now, language) : undefined}
             />
           ) : (
             <View style={styles.noReading} accessibilityLiveRegion="polite">
@@ -177,6 +191,14 @@ export default function HomeScreen() {
               {irHeard.known ? t('home.remoteHeard', { brand: irHeard.proto }) : t('home.remoteHeardUnknown')}
             </T>
           ) : null}
+          {stale && view !== 'connecting' ? (
+            <Pressable onPress={retryConnection} accessibilityRole="button" accessibilityLabel={t('setup.retry')} hitSlop={8} style={styles.linkButton}>
+              <T variant="button" tone="blue">
+                {t('setup.retry')}
+              </T>
+            </Pressable>
+          ) : null}
+          {view === 'live' ? <PuckNowCard now={now} /> : null}
           <Link href="/plan" asChild>
             <Pressable accessibilityLabel={t('home.seeTodaysPlan')} hitSlop={12}>
               <T variant="caption" tone="blue" style={styles.planLink}>
@@ -194,7 +216,8 @@ export default function HomeScreen() {
               {t('home.demoTime', { time: formatClock(telemetry.minute) })}
             </T>
           ) : null}
-          {activeGridHelp ? (
+          {/* the puck's own status line already says it is helping and until when: never two different times */}
+          {activeGridHelp && telemetry.puckMode !== 'EVENT' ? (
             <T variant="caption" tone="muted" style={styles.gridHelpNote}>
               Helping the grid until {activeGridHelp.untilLabel}
             </T>
@@ -204,6 +227,12 @@ export default function HomeScreen() {
         <View style={[styles.surface, { paddingBottom: tabBarSpace }]}>
           {showReading ? (
             <>
+          {stale ? (
+            <T variant="caption" tone="muted" style={styles.staleNote}>
+              {t('home.staleControls')}
+            </T>
+          ) : null}
+          <View pointerEvents={stale ? 'none' : 'auto'} style={stale ? styles.controlsOff : styles.controls} accessibilityElementsHidden={stale}>
           <PowerToggle on={telemetry.acOn} onChange={setPower} />
           <TemperatureStepper
             value={displaySetTemp}
@@ -212,7 +241,9 @@ export default function HomeScreen() {
             max={maxDisplay}
             onChange={(value) => setSetTemp(fromDisplayTemp(value, settings.unit))}
           />
+          <FeelRow telemetry={telemetry} unit={settings.unit} onFeedback={feelFeedback} />
           <FanSelector value={telemetry.fan} />
+          <TimerRow telemetry={telemetry} onCancel={cancelTimer} />
           <ComfortButton
             active={boosting}
             remainingLabel={
@@ -224,6 +255,7 @@ export default function HomeScreen() {
             }
             onPress={boostComfort}
           />
+          </View>
             </>
           ) : (
             <View style={styles.actions}>
@@ -293,6 +325,9 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
   },
   demoBannerText: { textAlign: 'center' },
   actions: { gap: spacing.sm, paddingTop: spacing.xs },
+  controls: { gap: spacing.xs },
+  controlsOff: { gap: spacing.xs, opacity: 0.4 },
+  staleNote: { textAlign: 'center', paddingBottom: spacing.xs },
   heroScroll: { flex: 1, minHeight: 0 },
   page: { flexGrow: 1 },
   hero: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', paddingVertical: spacing.xs },

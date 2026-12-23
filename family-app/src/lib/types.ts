@@ -30,6 +30,24 @@ export interface Telemetry {
   ip?: string;
   /** the puck's IR receiver heard a remote just before this reading */
   irHeard?: { proto: string; known: boolean };
+  /** TEST mode: the puck runs a fast day on the real AC; `minute` is the test clock. */
+  test?: boolean;
+  testEvent?: boolean;
+  /** TEST mode: SIMULATED room temperature used by the rules only. `temp` stays the real reading. */
+  simC?: number;
+  /** a rule change is waiting because the puck is not sure the AC is on */
+  held?: boolean;
+  /** temperatures the rules use that the taught remote does not have yet */
+  teach?: number[];
+  /** personal comfort: choices learned from, what was learned for now (C against the plan), a tap in force */
+  learnN?: number;
+  learnC?: number;
+  nudge?: number;
+  /** the plan's limit is reached right now: 1 = no cooler, 2 = no warmer, 3 = neither */
+  lim?: number;
+  /** the family's timer: when (ms) and whether the AC goes on or off then */
+  timerAt?: number;
+  timerOn?: boolean;
   /** True only for readings that really came from the puck (never for sample or demo values). */
   live?: boolean;
   /** when this phone received the reading (its own clock, so a wrong puck clock cannot fake freshness) */

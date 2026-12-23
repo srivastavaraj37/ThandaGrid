@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { AppState } from 'react-native';
-import { apiUrl, config, firebaseConfigured } from '@/lib/config';
+import { apiUrl, config } from '@/lib/config';
 import { HOLD_MS, PUCK_START_GRACE_MS, type FamilyRequest, usesLocalSession, withFamilyRequest } from '@/lib/liveState';
 import { FEEDER_ID } from '@/lib/thandaContract';
 import type {
@@ -28,16 +28,7 @@ import {
 } from '@/data/mock';
 import { createPuckTransport, type PuckTransport } from '@/services/puckTransport';
 import { STORAGE_KEYS, readJson, writeJson } from '@/services/storage';
-import {
-  deleteDevice,
-  fetchDailyStats,
-  fetchDevices,
-  fetchGridEvents,
-  fetchUserDoc,
-  saveDevice,
-  saveGridEvent,
-  saveUserDoc,
-} from '@/services/firebase';
+import { fetchAccount, saveAccount, type AccountData } from '@/services/account';
 import { nativePhoneAuth, signOutPhone, watchPhoneUser } from '@/services/phoneAuth';
 import {
   cancelScheduledNotification,
@@ -81,6 +72,10 @@ interface AppContextValue {
   notePuckStarting: () => void;
   /** connect to the puck again (does not open setup) */
   retryConnection: () => void;
+  /** the signed-in family's saved data: being fetched, in use, or not reachable just now */
+  accountState: 'idle' | 'loading' | 'ready' | 'failed';
+  /** goes up when signing in brought a set-up home back (so setup is skipped) */
+  accountRestored: number;
   settings: AppSettings;
   plan: DayPlan;
   flags: Flags;
@@ -100,6 +95,17 @@ interface AppContextValue {
   setPower: (on: boolean) => void;
   setSetTemp: (celsius: number) => void;
   boostComfort: () => void;
+  /** TEST mode: start, change or end a fast day on the real AC (see Settings) */
+  runTest: (patch: { on: boolean; minute?: number; speed?: number; roomC?: number; event?: boolean }) => void;
+  /** ends the family's 2-hour choice now: the puck follows the plan again at once */
+  backToPlan: () => void;
+  /** "Too cold" (1) or "Too warm" (-1): 1 C now, no 2-hour hold, and the puck learns this family's taste */
+  feelFeedback: (dir: 1 | -1) => void;
+  /** the family's timer, kept by the puck: AC off (or on) in inMin minutes */
+  setTimer: (inMin: number, on: boolean) => void;
+  cancelTimer: () => void;
+  /** forget what the puck learned about this family */
+  resetLearning: () => void;
   triggerGridRequest: () => void;
   respondToGrid: (id: string, accept: boolean) => void;
   completeActiveGridHelp: () => void;
@@ -134,6 +140,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const irHeardKeyRef = useRef('');
   const [puckStartingUntil, setPuckStartingUntil] = useState<number | null>(null);
   const [retryKey, setRetryKey] = useState(0);
+  // whose saved data was fetched last, and how that went (set only when the server has answered)
+  const [accountLoad, setAccountLoad] = useState<{ uid: string; state: 'ready' | 'failed' } | null>(null);
+  const [accountRestored, setAccountRestored] = useState(0);
   const notePuckStarting = useCallback(() => setPuckStartingUntil(Date.now() + PUCK_START_GRACE_MS), []);
   const retryConnection = useCallback(() => setRetryKey((k) => k + 1), []);
 
@@ -154,7 +163,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // is remembered after they sign in; live sessions come from Firebase Auth.
   const [session, setSession] = useState(false);
   const [userId, setUserId] = useState<string | null>(null);
-  const [dailyStats, setDailyStats] = useState<DailyStat[]>(config.useMock ? MOCK_DAILY_STATS : []);
+  const [dailyStats] = useState<DailyStat[]>(config.useMock ? MOCK_DAILY_STATS : []);
   const [allGridEvents, setGridEvents] = useState<GridEvent[]>(MOCK_GRID_EVENTS);
   const [pendingGridEvent, setPendingGridEvent] = useState<GridEvent | null>(null);
   const [anyGridHelp, setActiveGridHelp] = useState<ActiveGridHelp | null>(null);
@@ -208,6 +217,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         cachedGridEvents,
         cachedActiveGridHelp,
         cachedSession,
+        cachedAnswered,
       ] = await Promise.all([
         readJson<Telemetry>(STORAGE_KEYS.telemetry, INITIAL_TELEMETRY),
         readJson<AppSettings>(STORAGE_KEYS.settings, DEFAULT_SETTINGS),
@@ -218,6 +228,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         readJson<GridEvent[]>(STORAGE_KEYS.gridEvents, MOCK_GRID_EVENTS),
         readJson<ActiveGridHelp | null>(STORAGE_KEYS.activeGridHelp, null),
         readJson<boolean>(STORAGE_KEYS.session, false),
+        readJson<string[]>(STORAGE_KEYS.gridAnswered, []),
       ]);
       if (!alive) return;
       const validDevices = cachedDevices.length > 0 ? cachedDevices : MOCK_DEVICES;
@@ -247,6 +258,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
       setGridEvents(cachedGridEvents);
       setActiveGridHelp(cachedActiveGridHelp);
+      // before the cloud link starts: a request the family already answered is never asked again
+      if (Array.isArray(cachedAnswered)) for (const answered of cachedAnswered) answeredRef.current.add(answered);
+      if (cachedActiveGridHelp?.eventId) answeredRef.current.add(cachedActiveGridHelp.eventId);   // already helping
       // Demo (and the web copy) remember a local sign-in; the live app signs in with the phone number.
       if (usesLocalSession(config.useMock, nativePhoneAuth, cachedSettings.mockMode)) setSession(cachedSession === true);
       setReady(true);
@@ -263,54 +277,114 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // The family's own data lives under their sign-in. Signing in brings it back; every later change is saved.
+  const accountSavedRef = useRef('');
   useEffect(() => {
-    if (!isReady || !userId || !firebaseConfigured || settings.mockMode) return;
+    if (!isReady || !userId || !nativePhoneAuth || settings.mockMode) return;
     let alive = true;
+    let retry: ReturnType<typeof setTimeout> | null = null;
     (async () => {
-      try {
-        const [remoteUser, remoteDevices, remoteStats, remoteEvents] = await Promise.all([
-          fetchUserDoc(userId),
-          fetchDevices(userId),
-          fetchDailyStats(userId),
-          fetchGridEvents(userId),
-        ]);
-        if (!alive) return;
-        if (remoteUser?.settings) {
-          setSettings((prev) => {
-            const next = { ...prev, ...remoteUser.settings, mockMode: prev.mockMode };
-            void writeJson(STORAGE_KEYS.settings, next);
-            return next;
-          });
-        }
-        if (remoteUser?.plan) {
-          setPlan((prev) => {
-            const next = { ...prev, ...remoteUser.plan };
-            void writeJson(STORAGE_KEYS.plan, next);
-            return next;
-          });
-        }
-        if (remoteDevices.length > 0) {
-          setDevices(remoteDevices);
-          void writeJson(STORAGE_KEYS.devices, remoteDevices);
-          setActiveDeviceId((prev) =>
-            remoteDevices.some((d) => d.id === prev) ? prev : remoteDevices[0].id,
-          );
-        }
-        if (remoteStats.length > 0) {
-          setDailyStats(remoteStats);
-        }
-        if (remoteEvents.length > 0) {
-          setGridEvents(remoteEvents);
-          void writeJson(STORAGE_KEYS.gridEvents, remoteEvents);
-        }
-      } catch {
-        // Offline or Firestore rules restricted; cached AsyncStorage data stays active.
+      const lastUid = await readJson<string | null>(STORAGE_KEYS.accountUid, null);
+      if (!alive) return;
+      if (lastUid !== null && lastUid !== userId) {
+        // another family signed in on this phone: nothing of the last account stays
+        setDevices(MOCK_DEVICES);
+        void writeJson(STORAGE_KEYS.devices, MOCK_DEVICES);
+        setTelemetryByDevice(MOCK_TELEMETRY_BY_DEVICE);
+        void writeJson(STORAGE_KEYS.telemetry, INITIAL_TELEMETRY);
+        setGridEvents(MOCK_GRID_EVENTS);
+        void writeJson(STORAGE_KEYS.gridEvents, MOCK_GRID_EVENTS);
+        setPlan(MOCK_DAY_PLAN);
+        void writeJson(STORAGE_KEYS.plan, MOCK_DAY_PLAN);
+        setFlags((f) => {
+          const next = { ...f, setupDone: false };
+          void writeJson(STORAGE_KEYS.flags, next);
+          return next;
+        });
       }
+      void writeJson(STORAGE_KEYS.accountUid, userId);
+      const load = async () => {
+        const res = await fetchAccount();
+        if (!alive) return;
+        if (!res.ok) {
+          // no internet just now: the phone's own copy stays in use, and nothing is saved over the account
+          setAccountLoad({ uid: userId, state: 'failed' });
+          retry = setTimeout(() => void load(), 20_000);
+          return;
+        }
+        const remote = res.data;
+        if (remote) {
+          accountSavedRef.current = JSON.stringify({ ...remote, savedAt: 0 });
+          const pucks = remote.devices.filter((d) => !SAMPLE_IDS.has(d.id));
+          if (pucks.length > 0) {
+            setDevices(pucks);
+            void writeJson(STORAGE_KEYS.devices, pucks);
+            const active = pucks.some((d) => d.id === remote.activeDeviceId) ? remote.activeDeviceId : pucks[0].id;
+            setActiveDeviceId(active);
+            void writeJson(STORAGE_KEYS.activeDeviceId, active);
+          }
+          if (remote.settings) {
+            setSettings((prev) => {
+              const next = { ...prev, ...remote.settings, mockMode: prev.mockMode };
+              void writeJson(STORAGE_KEYS.settings, next);
+              return next;
+            });
+          }
+          if (remote.plan) {
+            const nextPlan = { ...MOCK_DAY_PLAN, ...remote.plan };
+            setPlan(nextPlan);
+            void writeJson(STORAGE_KEYS.plan, nextPlan);
+          }
+          if (Array.isArray(remote.gridEvents) && remote.gridEvents.length > 0) {
+            setGridEvents(remote.gridEvents);
+            void writeJson(STORAGE_KEYS.gridEvents, remote.gridEvents);
+          }
+          if (remote.setupDone && pucks.length > 0) {
+            setFlags((f) => {
+              if (f.setupDone) return f;
+              const next = { ...f, setupDone: true };
+              void writeJson(STORAGE_KEYS.flags, next);
+              setAccountRestored((n) => n + 1);
+              return next;
+            });
+          }
+        }
+        setAccountLoad({ uid: userId, state: 'ready' });
+      };
+      await load();
     })();
     return () => {
       alive = false;
+      if (retry) clearTimeout(retry);
     };
   }, [isReady, userId, settings.mockMode]);
+
+  const accountState: 'idle' | 'loading' | 'ready' | 'failed' =
+    !isReady || !userId || !nativePhoneAuth || settings.mockMode ? 'idle' : accountLoad?.uid === userId ? accountLoad.state : 'loading';
+
+  // Saved a moment after any change, and only once the account's own copy has been read (so an empty phone
+  // never overwrites it). Sample rooms and sample grid help are never saved.
+  useEffect(() => {
+    if (accountState !== 'ready' || !userId || settings.mockMode) return;
+    const data: AccountData = {
+      v: 1,
+      devices: allDevices.filter((d) => !SAMPLE_IDS.has(d.id)),
+      activeDeviceId,
+      settings: { ...settings, mockMode: false },
+      plan,
+      gridEvents: allGridEvents.filter((e) => !isSampleEvent(e.id)).slice(0, 100),
+      setupDone: flags.setupDone,
+      savedAt: 0,
+    };
+    const key = JSON.stringify(data);
+    if (key === accountSavedRef.current) return;
+    const timer = setTimeout(() => {
+      void saveAccount({ ...data, savedAt: Date.now() }).then((ok) => {
+        if (ok) accountSavedRef.current = key;
+      });
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [accountState, userId, allDevices, activeDeviceId, settings, plan, allGridEvents, flags.setupDone]);
 
   useEffect(() => {
     if (!isReady) return;
@@ -430,16 +504,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
           ];
       setDevices(next);
       void writeJson(STORAGE_KEYS.devices, next);
-      const saved = next.find((d) => d.id === id);
-      if (saved && userId && firebaseConfigured && !settings.mockMode) {
-        void saveDevice(userId, saved).catch(() => undefined);
-      }
       if (!exists) {
         setActiveDeviceId(id);
         void writeJson(STORAGE_KEYS.activeDeviceId, id);
       }
     },
-    [allDevices, userId, settings.mockMode],
+    [allDevices],
   );
 
   const removeDevice = useCallback(
@@ -448,9 +518,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (prev.length <= 1) return prev;
         const next = prev.filter((d) => d.id !== id);
         void writeJson(STORAGE_KEYS.devices, next);
-        if (userId && firebaseConfigured && !settings.mockMode) {
-          void deleteDevice(userId, id).catch(() => undefined);
-        }
         if (activeDeviceId === id && next[0]) {
           setActiveDeviceId(next[0].id);
           void writeJson(STORAGE_KEYS.activeDeviceId, next[0].id);
@@ -458,7 +525,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return next;
       });
     },
-    [activeDeviceId, userId, settings.mockMode],
+    [activeDeviceId],
   );
 
   const completeActiveGridHelp = useCallback(() => {
@@ -482,13 +549,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         void writeJson(STORAGE_KEYS.gridEvents, next);
         return next;
       });
-      if (userId && firebaseConfigured && !settings.mockMode) {
-        void saveGridEvent(userId, completed).catch(() => undefined);
-      }
       void writeJson(STORAGE_KEYS.activeGridHelp, null);
       return null;
     });
-  }, [userId, settings.mockMode]);
+  }, []);
 
   useEffect(() => {
     if (!activeGridHelp) return;
@@ -544,6 +608,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       puckStartingUntil,
       notePuckStarting,
       retryConnection,
+      accountState,
+      accountRestored,
       settings,
       plan,
       flags,
@@ -588,6 +654,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
       renameDevice,
       removeDevice,
       setPower: (on) => command({ type: 'AC', on }, { acOn: on, pendingSet: undefined }, { acOn: on }),
+      runTest: (patch) => command({ type: 'TEST', ...patch }),
+      feelFeedback: (dir) => {
+        // the puck decides the new setting within its limits: the next reading shows it, nothing is guessed here
+        requestedRef.current = null;
+        command({ type: 'FEEDBACK', dir }, { overrideUntil: null });
+      },
+      resetLearning: () => command({ type: 'LEARN_RESET' }),
+      setTimer: (inMin, on) => command({ type: 'TIMER', inMin: Math.round(inMin), on }),
+      cancelTimer: () => command({ type: 'TIMER_CANCEL' }),
+      backToPlan: () => {
+        // what the plan sets is decided by the puck: the next reading shows it, nothing is guessed here
+        requestedRef.current = null;   // a temperature chosen just before must not hide the plan's reading
+        command({ type: 'PLAN' }, { overrideUntil: null });
+        void cancelScheduledNotification(overrideNotifIdRef.current);
+        overrideNotifIdRef.current = null;
+      },
       // Choosing a temperature is the family's own choice: the puck keeps it for 2 hours, like their remote.
       setSetTemp: (celsius) => {
         const setC = Math.min(30, Math.max(18, Math.round(celsius)));
@@ -619,7 +701,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const event = pendingGridEvent;
         setPendingGridEvent(null);
         answeredRef.current.add(id);
-        // The puck does the rest: it holds 28 °C from 6:30 PM to midnight (its own slot), fan on low.
+        void writeJson(STORAGE_KEYS.gridAnswered, [...answeredRef.current].slice(-20));
+        // The puck does the rest: it holds 28 °C from 6:30 PM to midnight (its own slot), with the fan turned up.
         command({ type: 'EVENT_REPLY', accept }, accept ? { puckMode: 'EVENT' } : {});
         if (accept) {
           const dr = drRef.current;
@@ -661,9 +744,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setSettings((s) => {
           const next = { ...s, ...patch };
           void writeJson(STORAGE_KEYS.settings, next);
-          if (userId && firebaseConfigured && !next.mockMode) {
-            void saveUserDoc(userId, { settings: next }).catch(() => undefined);
-          }
           return next;
         });
       },
@@ -671,9 +751,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setPlan((p) => {
           const next = { ...p, ...patch };
           void writeJson(STORAGE_KEYS.plan, next);
-          if (userId && firebaseConfigured && !settings.mockMode) {
-            void saveUserDoc(userId, { plan: next }).catch(() => undefined);
-          }
           return next;
         });
       },
@@ -684,7 +761,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       leaveDemo,
       session,
       phoneUid,
-      userId,
       device,
       devices,
       telemetry,
@@ -696,6 +772,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       puckStartingUntil,
       notePuckStarting,
       retryConnection,
+      accountState,
+      accountRestored,
       settings,
       plan,
       flags,

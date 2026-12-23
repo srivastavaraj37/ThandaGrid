@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 import { SetupScreen } from '@/components/setup/SetupScreen';
 import { WaitingPulse } from '@/components/setup/WaitingPulse';
@@ -17,6 +17,8 @@ export default function SetupAgainScreen() {
   const { device, connection, flags } = useApp();
   const { setDevice, setConnection } = useSetup();
   const [online, setOnline] = useState(false);
+  // teach=keep: add temperatures to a taught remote without losing the ones already stored
+  const { teach } = useLocalSearchParams<{ teach?: string }>();
 
   useEffect(() => {
     let cancelled = false;
@@ -32,7 +34,7 @@ export default function SetupAgainScreen() {
       setConnection(link);
       setOnline(true);
       await new Promise<void>((resolve) => setTimeout(resolve, 700));
-      if (!cancelled) router.replace('/setup/remote');
+      if (!cancelled) router.replace(teach === 'keep' ? '/setup/remote?teach=keep' : '/setup/remote');
     })();
     return () => {
       cancelled = true;

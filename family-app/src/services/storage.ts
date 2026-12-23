@@ -11,6 +11,10 @@ export const STORAGE_KEYS = {
   session: 'tg.session.v1',
   gridEvents: 'tg.gridEvents.v1',
   activeGridHelp: 'tg.activeGridHelp.v1',
+  /** DISCOM requests already answered (Help or Not tonight), so a request kept in the cloud is not asked again */
+  gridAnswered: 'tg.gridAnswered.v1',
+  /** whose data is on this phone: another account never starts from it */
+  accountUid: 'tg.accountUid.v1',
 } as const;
 
 export async function readJson<T>(key: string, fallback: T): Promise<T> {

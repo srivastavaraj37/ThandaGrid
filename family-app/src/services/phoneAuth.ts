@@ -63,3 +63,8 @@ export async function sendPasswordReset(_email: string): Promise<void> {
 }
 
 export async function signOutPhone(): Promise<void> {}
+
+/** The signed-in family's token for our server; null where there is no phone sign-in. */
+export async function currentIdToken(): Promise<string | null> {
+  return null;
+}

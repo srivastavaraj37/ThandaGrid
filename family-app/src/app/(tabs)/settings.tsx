@@ -1,11 +1,11 @@
 import Constants from 'expo-constants';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { router } from 'expo-router';
 import { ChevronRight } from 'lucide-react-native';
 import { Linking, Platform, Pressable, StyleSheet, Switch, View } from 'react-native';
 import { radii, spacing, type Palette, useThemedStyles, useColors } from '@/theme';
 import { haptic } from '@/lib/haptics';
-import { SETUP_AGAIN_HREF, SETUP_HREF } from '@/lib/routes';
+import { DEMO_HREF, SETUP_AGAIN_HREF, SETUP_HREF } from '@/lib/routes';
 import { useApp } from '@/state/AppProvider';
 import { useTranslation } from '@/i18n';
 import { Screen } from '@/components/layout/Screen';
@@ -47,7 +47,15 @@ export default function SettingsScreen() {
     triggerGridRequest,
     completeActiveGridHelp,
     signOut,
+    resetLearning,
   } = useApp();
+  // forgetting what the puck learned needs a second tap within 5 s: it cannot be undone
+  const [forgetArmed, setForgetArmed] = useState(false);
+  useEffect(() => {
+    if (!forgetArmed) return;
+    const timer = setTimeout(() => setForgetArmed(false), 5000);
+    return () => clearTimeout(timer);
+  }, [forgetArmed]);
   const { t } = useTranslation();
   const [qrOpen, setQrOpen] = useState(false);
   const [qrDeviceId, setQrDeviceId] = useState(device.id);
@@ -235,6 +243,55 @@ export default function SettingsScreen() {
         <T variant="caption" tone="faint" style={styles.sectionLabel}>
           {t('settings.puckBluetoothHint')}
         </T>
+      </View>
+
+      {/* one tap: the puck shows its rules on the real AC in about a minute (marked TEST there) */}
+      <View style={styles.section}>
+        <T variant="caption" tone="muted" style={styles.sectionLabel}>
+          {t('settings.checkPuck')}
+        </T>
+        <View style={styles.card}>
+          <Pressable
+            onPress={() => {
+              haptic.tap();
+              router.push(DEMO_HREF);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={t('settings.quickDemo')}
+            style={styles.row}>
+            <View style={styles.rowText}>
+              <T variant="body">{t('settings.quickDemo')}</T>
+              <T variant="caption" tone="muted">
+                {t('settings.quickDemoNote')}
+              </T>
+            </View>
+            <ChevronRight size={18} strokeWidth={1.75} color={colors.ink40} />
+          </Pressable>
+          {typeof telemetry.learnN === 'number' ? (
+            <Pressable
+              disabled={!telemetry.learnN}
+              onPress={() => {
+                haptic.tap();
+                if (forgetArmed) resetLearning();
+                setForgetArmed(!forgetArmed);
+              }}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: !telemetry.learnN }}
+              accessibilityLabel={t('settings.learnTitle')}
+              style={[styles.row, styles.rowDivider]}>
+              <View style={styles.rowText}>
+                <T variant="body">{t('settings.learnTitle')}</T>
+                <T variant="caption" tone={forgetArmed ? 'peach' : 'muted'}>
+                  {telemetry.learnN === 0
+                    ? t('settings.learnNone')
+                    : forgetArmed
+                      ? t('settings.learnConfirm')
+                      : t('settings.learnForget', { count: telemetry.learnN })}
+                </T>
+              </View>
+            </Pressable>
+          ) : null}
+        </View>
       </View>
 
       <View style={styles.section}>

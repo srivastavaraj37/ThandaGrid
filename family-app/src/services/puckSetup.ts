@@ -932,29 +932,56 @@ export async function copyRemoteSignal(deviceId: string, signal?: AbortSignal): 
  * Teach the puck a remote the library does not know: the puck stores the remote's own signal for power on (slot 1),
  * power off (slot 0) and each temperature (slots 16 to 30), and plays them back.
  */
-export type TeachResult = { ok: true } | { ok: false; why: 'none' | 'unclear' | 'same' | 'storage' | 'slot' };
+export type TeachResult =
+  /** `odd`: temperatures saved earlier whose signal now differs in length from the others */
+  | { ok: true; odd: number[] }
+  | { ok: false; why: 'none' | 'unclear' | 'same' | 'storage' | 'slot' };
 
-export async function teachStart(deviceId: string, signal?: AbortSignal): Promise<void> {
+/** What the puck already has stored when teaching starts (empty unless `keep` was asked). */
+export interface TeachStart {
+  have: number[];
+  on: boolean;
+  off: boolean;
+}
+
+/** Starts teaching. With `keep` the signals already stored stay, so more temperatures can be added. */
+export async function teachStart(deviceId: string, signal?: AbortSignal, keep = false): Promise<TeachStart> {
   if (usesMockBle()) {
     await delay(300, signal);
-    return;
+    return { have: [], on: false, off: false };
   }
-  const ack = await sendCommandAndWait(deviceId, { type: 'teachstart' }, 'teachstart', 10_000, signal);
-  if (!ack.ok) throw new PuckSetupError('failed');
+  return exchange(
+    deviceId,
+    { type: 'teachstart', keep },
+    (message): TeachStart | undefined => {
+      if (message.type !== 'teachstart') return undefined;
+      if (message.ok !== true) throw new PuckSetupError('failed');
+      return {
+        have: Array.isArray(message.have) ? message.have.filter((c): c is number => typeof c === 'number') : [],
+        on: message.on === true,
+        off: message.off === true,
+      };
+    },
+    10_000,
+    signal,
+  );
 }
 
 /** Stores the last signal the puck heard as this slot. */
 export async function teachSlot(deviceId: string, slot: number, signal?: AbortSignal): Promise<TeachResult> {
   if (usesMockBle()) {
     await delay(300, signal);
-    return { ok: true };
+    return { ok: true, odd: [] };
   }
   return exchange(
     deviceId,
     { type: 'teach', slot },
     (message): TeachResult | undefined => {
       if (message.type !== 'teach' || message.slot !== slot) return undefined;
-      if (message.ok === true) return { ok: true };
+      if (message.ok === true) {
+        const odd = Array.isArray(message.odd) ? message.odd.filter((c): c is number => typeof c === 'number') : [];
+        return { ok: true, odd };
+      }
       const why = message.why;
       return {
         ok: false,

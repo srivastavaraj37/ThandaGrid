@@ -31,9 +31,14 @@ interface Props {
   onDone: (code: string) => Promise<void>;
   onBack: () => void;
   skip: ReactNode;
+  /** teach more temperatures: keep what the puck already has */
+  keep?: boolean;
 }
 
-export function TeachRemote({ puckId, onDone, onBack, skip }: Props) {
+// the puck's own rules choose between these, so they matter most
+const RULE_TEMPS = [25, 26, 27, 28];
+
+export function TeachRemote({ puckId, onDone, onBack, skip, keep = false }: Props) {
   const { t } = useTranslation();
   const styles = useThemedStyles(makeStyles);
   const [step, setStep] = useState<Step>('on');
@@ -43,7 +48,7 @@ export function TeachRemote({ puckId, onDone, onBack, skip }: Props) {
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  const [checked, setChecked] = useState(false); // the puck has already listed the doubtful temperatures once
+  const [odd, setOdd] = useState<number[]>([]); // saved, but their signal differs from the other temperatures
   const [warnedFew, setWarnedFew] = useState(false);
   const actionRef = useRef<AbortController | null>(null);
 
@@ -51,8 +56,13 @@ export function TeachRemote({ puckId, onDone, onBack, skip }: Props) {
     const controller = new AbortController();
     void (async () => {
       try {
-        await teachStart(puckId, controller.signal);
+        const start = await teachStart(puckId, controller.signal, keep);
         if (controller.signal.aborted) return;
+        if (start.have.length > 0) {
+          setLearned(start.have);
+          setTemp(RULE_TEMPS.find((c) => !start.have.includes(c)) ?? MIN_C);
+          if (start.on) setStep('temp');   // power is already taught: straight to the temperatures
+        }
         setReady(true);
         await watchRemoteSignals(
           puckId,
@@ -72,10 +82,10 @@ export function TeachRemote({ puckId, onDone, onBack, skip }: Props) {
       controller.abort();
       actionRef.current?.abort();
     };
-  }, [puckId, t]);
+  }, [keep, puckId, t]);
 
   const store = useCallback(
-    async (slot: number, after: () => void | Promise<void>) => {
+    async (slot: number, after: (odd: number[]) => void | Promise<void>) => {
       actionRef.current?.abort();
       const controller = new AbortController();
       actionRef.current = controller;
@@ -87,7 +97,7 @@ export function TeachRemote({ puckId, onDone, onBack, skip }: Props) {
         setFresh(false);
         if (result.ok) {
           haptic.confirm();
-          await after();
+          await after(result.odd);
         } else if (result.why === 'none') {
           setNote(t('setup.teachPressFirst'));
         } else if (result.why === 'same') {
@@ -114,27 +124,21 @@ export function TeachRemote({ puckId, onDone, onBack, skip }: Props) {
     setBusy(true);
     setNote(null);
     try {
-      const result = await teachDone(puckId, checked, controller.signal);
+      // Every temperature was already checked when it was saved, so finishing never sends the family back.
+      const result = await teachDone(puckId, true, controller.signal);
       if (controller.signal.aborted) return;
       if (result.code) {
         await onDone(result.code);
         return;
       }
-      // some temperatures look badly heard: offer to teach them again; finishing a second time keeps them
-      const doubtful = result.check ?? [];
-      setChecked(true);
+      setNote(t('setup.remoteFailed'));
       setBusy(false);
-      if (doubtful.length > 0) {
-        setTemp(doubtful[0]);
-        setStep('temp');
-        setNote(t('setup.teachCheck', { temps: doubtful.join(', ') }));
-      }
     } catch (setupError) {
       if (isSetupCancelled(setupError) || controller.signal.aborted) return;
       setNote(t(remoteErrorKey(setupError)));
       setBusy(false);
     }
-  }, [checked, onDone, puckId, t]);
+  }, [onDone, puckId, t]);
 
   // Back (the arrow, the button and the phone's own back key) goes one step back inside teaching and keeps what
   // is saved. Only from the first step does it leave teaching.
@@ -188,11 +192,23 @@ export function TeachRemote({ puckId, onDone, onBack, skip }: Props) {
                 fullWidth
                 disabled={busy}
                 onPress={() =>
-                  void store(temp, () => {
-                    setLearned((list) => (list.includes(temp) ? list : [...list, temp]));
+                  void store(temp, (oddNow) => {
+                    const saved = learned.includes(temp) ? learned : [...learned, temp];
+                    setLearned(saved);
+                    setOdd(oddNow);
                     setWarnedFew(false);
-                    setNote(t('setup.teachSaved', { temp }));
-                    if (temp < MAX_C) setTemp(temp + 1);
+                    // straight on to the next temperature not saved yet; after the last one, on to power off
+                    const next = TEMPS.find((c) => c > temp && !saved.includes(c));
+                    if (oddNow.length > 0) {
+                      setNote(t('setup.teachCheck', { temps: oddNow.join(', ') }));
+                      if (next !== undefined) setTemp(next);
+                    } else if (next !== undefined) {
+                      setNote(t('setup.teachSaved', { temp }));
+                      setTemp(next);
+                    } else {
+                      setNote(null);
+                      setStep('off');
+                    }
                   })
                 }
               />
@@ -262,6 +278,7 @@ export function TeachRemote({ puckId, onDone, onBack, skip }: Props) {
           <View style={styles.grid}>
             {TEMPS.map((value) => {
               const saved = learned.includes(value);
+              const doubtful = odd.includes(value);
               return (
                 <Pressable
                   key={value}
@@ -274,14 +291,25 @@ export function TeachRemote({ puckId, onDone, onBack, skip }: Props) {
                   accessibilityRole="button"
                   accessibilityState={{ selected: value === temp }}
                   accessibilityLabel={`${value} °C${saved ? ', ' + t('setup.teachSavedShort') : ''}`}
-                  style={[styles.chip, saved && styles.chipSaved, value === temp && styles.chipSelected]}>
-                  <T variant="body" style={saved ? styles.chipSavedText : undefined}>
-                    {saved ? `${value} ✓` : String(value)}
+                  style={[
+                    styles.chip,
+                    !saved && RULE_TEMPS.includes(value) && styles.chipNeeded,
+                    saved && styles.chipSaved,
+                    doubtful && styles.chipOdd,
+                    value === temp && styles.chipSelected,
+                  ]}>
+                  <T variant="body" style={saved && !doubtful ? styles.chipSavedText : undefined}>
+                    {doubtful ? `${value} !` : saved ? `${value} ✓` : String(value)}
                   </T>
                 </Pressable>
               );
             })}
           </View>
+        ) : null}
+        {step === 'temp' ? (
+          <T variant="caption" tone="muted" style={styles.status}>
+            {t('setup.teachRuleTemps')}
+          </T>
         ) : null}
         {learned.length > 0 ? (
           <T variant="caption" tone="muted" style={styles.status}>
@@ -314,7 +342,9 @@ const makeStyles = (colors: Palette) =>
       borderColor: colors.ink20,
       backgroundColor: colors.creamLight,
     },
+    chipNeeded: { backgroundColor: colors.peachSoft, borderColor: colors.peach },
     chipSaved: { backgroundColor: colors.blue, borderColor: colors.blue },
     chipSavedText: { color: colors.onBlue },
+    chipOdd: { backgroundColor: colors.peachSoft, borderColor: colors.peachDeep },
     chipSelected: { borderColor: colors.peachDeep, borderWidth: 3 },
   });
