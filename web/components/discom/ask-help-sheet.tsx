@@ -1,6 +1,6 @@
 "use client";
 
-import { Clock, ShieldCheck, Thermometer, Users, X, Zap } from "lucide-react";
+import { Clock, Info, ShieldCheck, Thermometer, Users, X, Zap } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { clockLabel, fmtInt } from "@/lib/format";
 
@@ -10,6 +10,7 @@ export function AskHelpSheet({
   homes,
   fromIdx,
   toIdx,
+  liveDevice,
   onConfirm,
   onClose,
 }: {
@@ -18,6 +19,8 @@ export function AskHelpSheet({
   homes: number;
   fromIdx: number;
   toIdx: number;
+  /** the real ThandaPuck (and its family app) is on this feeder */
+  liveDevice: boolean;
   onConfirm: () => void;
   onClose: () => void;
 }) {
@@ -65,6 +68,23 @@ export function AskHelpSheet({
           Ask {feederName} homes for help?
         </h2>
 
+        <div
+          className={`flex items-start gap-2.5 rounded-2xl px-4 py-3 ${liveDevice ? "bg-brand-soft text-brand-ink" : "bg-surface-2 text-ink"}`}
+        >
+          <Info size={20} className="mt-0.5 shrink-0" aria-hidden />
+          <span className="text-sm leading-relaxed">
+            {liveDevice ? (
+              <>
+                <b>Includes the real ThandaPuck.</b> Its family app gets this request and can accept or say no.
+              </>
+            ) : (
+              <>
+                <b>Simulated homes only.</b> The real ThandaPuck is on Feeder 1, so no family app gets this request.
+              </>
+            )}
+          </span>
+        </div>
+
         <ul className="m-0 flex list-none flex-col overflow-hidden rounded-[20px] border border-line p-0">
           <li className="flex items-center gap-3 border-b border-line px-4 py-3">
             <Users size={20} className="shrink-0 text-ink-soft" aria-hidden />
@@ -81,7 +101,7 @@ export function AskHelpSheet({
           <li className="flex items-center gap-3 px-4 py-3">
             <Thermometer size={20} className="shrink-0 text-ink-soft" aria-hidden />
             <span className="text-[15px]">
-              Never warmer than <b>28 °C</b>, fan stays on low
+              Never warmer than <b>28 °C</b>, only the fan goes up
             </span>
           </li>
         </ul>
@@ -90,7 +110,7 @@ export function AskHelpSheet({
           <span className="text-sm font-bold">Effect on feeder load (simulated)</span>
           <span className="text-sm leading-relaxed text-ink-soft">
             Lower load before 7 PM (no 25 °C pre cool) and after 11 PM (28 °C held to midnight). From 7 to 11 PM the
-            setting is already 28 °C, so the load there does not change. The kW are shown once the request is sent.
+            setting is already 28 °C, so only the faster fan adds a little load there. The kW are shown once the request is sent.
           </span>
         </div>
 

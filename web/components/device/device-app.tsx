@@ -127,6 +127,13 @@ export function DeviceApp() {
                     : "Device offline, no reading received yet"}
             </span>
           </div>
+          {tel?.test && (
+            <div className="rounded-2xl bg-amber/15 px-4 py-2.5 text-[0.9375rem] font-semibold text-amber-ink">
+              TEST{typeof tel.minute === "number" ? `, test clock ${String(Math.floor(tel.minute / 60)).padStart(2, "0")}:${String(tel.minute % 60).padStart(2, "0")}` : ""}: the family is
+              running a fast day on this device (one real minute is one hour). Mode and set temperature follow the test clock.
+              {typeof tel.simC === "number" ? ` The rules use a SIMULATED room of ${tel.simC} °C; the room reading shown is real.` : " Sensor readings are real."} Nothing from a test is stored.
+            </div>
+          )}
           {tel?.demo && (
             <div className="rounded-2xl bg-amber/15 px-4 py-2.5 text-[0.9375rem] font-semibold text-amber-ink">
               Demo time{typeof tel.minute === "number" ? ` ${String(Math.floor(tel.minute / 60)).padStart(2, "0")}:${String(tel.minute % 60).padStart(2, "0")}` : ""}: the device is running

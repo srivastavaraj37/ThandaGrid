@@ -3,6 +3,7 @@
 import { COMFORT_RULES } from "@/lib/rules-text";
 import { generate, geminiConfigured, unknownNumbers } from "@/lib/server/gemini";
 import { json, preflight, rateLimited } from "@/lib/server/http";
+import { parseSaathiReply, SAATHI_ACTIONS_TEXT, SAATHI_SCHEMA } from "@/lib/server/saathi-action";
 import { replyStyle, SAATHI_PERSONA } from "@/lib/server/saathi-style";
 
 export const runtime = "nodejs";
@@ -13,7 +14,7 @@ export async function POST(req: Request) {
   if (!geminiConfigured()) return json(req, { error: "not-configured" }, 503);
   if (rateLimited(req, "saathi", 20, 60_000)) return json(req, { error: "Too many questions, please wait a minute." }, 429);
 
-  let body: { question?: string; lang?: string; facts?: string };
+  let body: { question?: string; lang?: string; facts?: string; actions?: boolean };
   try {
     body = await req.json();
   } catch {
@@ -24,6 +25,8 @@ export async function POST(req: Request) {
   const lang = ["en", "hi", "ta"].includes(body.lang || "") ? body.lang! : "en";
   if (!question) return json(req, { error: "empty question" }, 400);
 
+  // The newer family app can show an action card (Yes / No); older apps only get an answer.
+  const agent = body.actions === true;
   const system = `${SAATHI_PERSONA}
 ${replyStyle(question, lang)}
 Use at most 4 short sentences and everyday words, like talking to an elderly parent. No markdown, no lists.
@@ -32,13 +35,22 @@ Readings marked LIVE come from the real device. Savings marked SIMULATED are mod
 Never give medical, financial or electrical repair advice.
 
 ${COMFORT_RULES}
-
+${agent ? `
+${SAATHI_ACTIONS_TEXT}
+` : ""}
 FACTS ABOUT THIS HOME RIGHT NOW:
 ${facts}`;
 
   try {
-    const answer = await generate(system, question, { maxTokens: 1200, temperature: 0.6 });
-    return json(req, { answer, unverified: unknownNumbers(answer, facts + COMFORT_RULES) });
+    if (!agent) {
+      const answer = await generate(system, question, { maxTokens: 1200, temperature: 0.6 });
+      return json(req, { answer, unverified: unknownNumbers(answer, facts + COMFORT_RULES) });
+    }
+    const raw = await generate(system, question, { maxTokens: 1200, temperature: 0.4, schema: SAATHI_SCHEMA });
+    const { answer, action } = parseSaathiReply(raw, question);
+    // numbers in the action's own wording (a temperature or time the family asked for) are not unverified
+    const known = facts + COMFORT_RULES + " " + question;
+    return json(req, { answer, action, unverified: unknownNumbers(answer, known) });
   } catch (err) {
     return json(req, { error: (err as Error).message.slice(0, 200) }, 502);
   }

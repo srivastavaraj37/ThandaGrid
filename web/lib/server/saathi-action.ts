@@ -1,0 +1,152 @@
+// Saathi can suggest one action on the AC. The model only suggests it: this file checks it against a fixed list,
+// and the family app asks "Yes / No" before anything is sent to the puck. Anything else is dropped.
+
+export type SaathiAction =
+  | { kind: "set_temp"; setC: number }
+  | { kind: "feel"; dir: 1 | -1 } // 1 = too cold (warmer), -1 = too warm (cooler)
+  | { kind: "ac"; on: boolean }
+  | { kind: "plan" }
+  | { kind: "timer"; on: boolean; at?: string; inMinutes?: number }
+  | { kind: "cancel_timer" };
+
+/** What Gemini is asked to return (Gemini structured output). */
+export const SAATHI_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    answer: { type: "STRING" },
+    action: {
+      type: "OBJECT",
+      properties: {
+        kind: { type: "STRING", enum: ["none", "set_temp", "feel", "ac", "plan", "timer", "cancel_timer"] },
+        setC: { type: "INTEGER", description: "only for set_temp: the temperature, 18 to 30" },
+        dir: { type: "INTEGER", description: "only for feel: 1 = they feel cold (warmer), -1 = they feel hot (cooler)" },
+        on: { type: "BOOLEAN", description: "for ac and timer: true = switch the AC on, false = switch it off" },
+        at: { type: "STRING", description: "for timer at a clock time: 24-hour HH:MM, for example 7:50 PM is 19:50" },
+        inMinutes: { type: "INTEGER", description: "for timer after some time: minutes from now, 1 to 1440" },
+      },
+      required: ["kind"],
+    },
+  },
+  required: ["answer", "action"],
+};
+
+export const SAATHI_ACTIONS_TEXT = `YOU CAN ALSO SUGGEST ONE ACTION ON THE AC. The family sees a card and must tap Yes before anything happens.
+Suggest an action ONLY when the family clearly asks you to change the AC, now or at a time. For questions, use kind "none".
+Actions (put them in "action"):
+- {"kind":"set_temp","setC":24}  set the AC to a temperature (18 to 30 C), kept for 2 hours like their remote
+- {"kind":"feel","dir":1}  they feel cold: 1 C warmer now, and the puck learns it. {"kind":"feel","dir":-1}  they feel hot or warm: 1 C cooler now
+- {"kind":"ac","on":false}  switch the AC off now; {"kind":"ac","on":true}  switch it on now
+- {"kind":"plan"}  go back to the ThandaGrid plan
+- {"kind":"timer","on":false,"at":"19:50"}  switch the AC off at a clock time (24-hour HH:MM, today or tomorrow, whichever comes first)
+- {"kind":"timer","on":false,"inMinutes":30}  switch the AC off after some minutes (1 to 1440). Use "on":true to switch it on.
+- {"kind":"cancel_timer"}  cancel the timer
+A timer MUST have "at" or "inMinutes": work out the 24-hour time from the family's words (night 11 = 23:00, morning 6 = 06:00).
+- {"kind":"none"}  no action
+When you suggest an action, say in the answer what will happen and that they need to tap Yes. Never say it is already done.
+If the request is unclear (for example "change the AC" with no direction), ask a short question and use kind "none".
+Return JSON only: {"answer": "...", "action": {...}}.`;
+
+const HHMM = /^([01]?\d|2[0-3]):([0-5]\d)$/;
+
+/** The model's action, checked. Returns null for "none" or anything not on the list. */
+export function parseAction(raw: unknown): SaathiAction | null {
+  if (!raw || typeof raw !== "object") return null;
+  const a = raw as Record<string, unknown>;
+  switch (a.kind) {
+    case "set_temp": {
+      const setC = Math.round(Number(a.setC));
+      return Number.isFinite(setC) && setC >= 18 && setC <= 30 ? { kind: "set_temp", setC } : null;
+    }
+    case "feel":
+      return a.dir === 1 || a.dir === -1 ? { kind: "feel", dir: a.dir } : null;
+    case "ac":
+      return typeof a.on === "boolean" ? { kind: "ac", on: a.on } : null;
+    case "plan":
+      return { kind: "plan" };
+    case "timer": {
+      if (typeof a.on !== "boolean") return null;
+      if (typeof a.at === "string" && HHMM.test(a.at.trim())) {
+        const [h, m] = a.at.trim().split(":");
+        return { kind: "timer", on: a.on, at: `${h.padStart(2, "0")}:${m}` };
+      }
+      const inMinutes = Math.round(Number(a.inMinutes));
+      if (Number.isFinite(inMinutes) && inMinutes >= 1 && inMinutes <= 1440) return { kind: "timer", on: a.on, inMinutes };
+      return null;
+    }
+    case "cancel_timer":
+      return { kind: "cancel_timer" };
+    default:
+      return null;
+  }
+}
+
+/**
+ * A time in the family's own words, for a timer the model left without one: "7:50 pm", "at 9 am", "in 30 minutes",
+ * "after 2 hours", "30 मिनट". A clock time needs am or pm (else it is unclear); null when nothing clear is found.
+ */
+export function timeFromWords(question: string): { at: string } | { inMinutes: number } | null {
+  const q = question.toLowerCase();
+  const span = q.match(/(\d{1,4})\s*(minutes?|mins?|मिनट|நிமிட\S*|hours?|hrs?|घंटे|घंटा|மணி\s*நேர\S*)/);
+  if (span) {
+    const n = Number(span[1]);
+    const minutes = /^(h|घ|ம)/.test(span[2]) ? n * 60 : n;
+    if (minutes >= 1 && minutes <= 1440) return { inMinutes: minutes };
+  }
+  const hhmm = (h: number, m: number) => ({ at: `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}` });
+  const clock = q.match(/(\d{1,2})(?:[:.](\d{2}))?\s*(a\.?m\.?|p\.?m\.?)/);
+  if (clock) {
+    let h = Number(clock[1]);
+    const m = Number(clock[2] ?? 0);
+    if (h < 1 || h > 12 || m > 59) return null;
+    const pm = clock[3].startsWith("p");
+    if (h === 12) h = 0;
+    if (pm) h += 12;
+    return hhmm(h, m);
+  }
+  // no am / pm: a word for the time of day decides ("रात 11 बजे", "11 at night", "சாயங்காலம் 7 மணி")
+  const plain = q.match(/(\d{1,2})(?:[:.](\d{2}))?\s*(?:बजे|baje|o'?clock|மணி)?/);
+  const night = /(रात|raat|night|tonight|இரவு)/.test(q);
+  const evening = /(शाम|दोपहर|shaam|evening|afternoon|மாலை|சாயங்காலம்|மதியம்)/.test(q);
+  const morning = /(सुबह|subah|morning|காலை)/.test(q);
+  if (plain && (night || evening || morning)) {
+    let h = Number(plain[1]);
+    const m = Number(plain[2] ?? 0);
+    if (h < 1 || h > 12 || m > 59) return null;
+    if (morning) h = h === 12 ? 0 : h;
+    else if (evening) h = h === 12 ? 12 : h + 12;
+    else h = h === 12 ? 0 : h <= 4 ? h : h + 12; // night: 11 is 23:00, 2 is 2 AM
+    return hhmm(h, m);
+  }
+  return null;
+}
+
+const UNCLEAR_TIME = "Sorry, I did not get the time. Please say it again, for example: switch off the AC at 7:50 PM, or in 30 minutes.";
+
+/**
+ * The model's whole reply: {answer, action}. A plain-text reply (older or confused model) is kept as the answer.
+ * A timer without a time takes it from the family's words; if there is none, Saathi asks again instead of
+ * promising a card that is not there.
+ */
+export function parseSaathiReply(text: string, question = ""): { answer: string; action: SaathiAction | null } {
+  const body = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/```$/, "").trim();
+  try {
+    const data = JSON.parse(body) as { answer?: unknown; action?: Record<string, unknown> | null };
+    const answer = typeof data.answer === "string" ? data.answer.trim() : "";
+    if (answer) {
+      const raw = data.action && typeof data.action === "object" ? data.action : null;
+      let action = parseAction(raw);
+      if (!action && raw?.kind === "timer" && typeof raw.on === "boolean") {
+        const when = timeFromWords(question);
+        action = when ? parseAction({ kind: "timer", on: raw.on, ...when }) : null;
+        if (!action) return { answer: UNCLEAR_TIME, action: null };
+      }
+      // the model meant an action but it did not pass the checks: never leave "tap Yes" with no card
+      if (!action && raw && raw.kind !== "none" && raw.kind !== undefined)
+        return { answer: "Sorry, I could not do that. Please say it again in simple words.", action: null };
+      return { answer, action };
+    }
+  } catch {
+    // not JSON
+  }
+  return { answer: text.trim(), action: null };
+}

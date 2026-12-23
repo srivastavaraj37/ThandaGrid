@@ -38,6 +38,7 @@ export function DiscomApp() {
   const [selectedId, setSelectedId] = useState("f2");
   const [stagger, setStagger] = useState(true);
   const [askOpen, setAskOpen] = useState(false);
+  const [liveSend, setLiveSend] = useState<"sent" | "failed" | null>(null);
   const [showChartOnPhone, setShowChartOnPhone] = useState(false);
 
   // a push notification opens /discom?feeder=f2
@@ -76,12 +77,17 @@ export function DiscomApp() {
     setAskOpen(false);
     // real devices on this feeder get the retained DR message (only Feeder 1 has the real puck)
     const now = Math.floor(Date.now() / 1000);
-    void device.publishDr(selectedId, {
+    const sent = device.publishDr(selectedId, {
       active: true,
       start: now,
       end: now + (EVENT_TO - idx) * 60,
       reason: `${selDef.name}: DISCOM asks for help in the evening peak`,
     });
+    // say plainly when the request for the real puck never reached the cloud (it is never shown as sent)
+    if (selDef.hasLiveDevice) {
+      setLiveSend(null);
+      void sent.then((ok) => setLiveSend(ok ? "sent" : "failed"), () => setLiveSend("failed"));
+    }
     void fetch(apiUrl("/api/notify"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -316,12 +322,19 @@ export function DiscomApp() {
                     <Zap size={19} className="mt-0.5 shrink-0" aria-hidden />
                     <span className="text-[15px]">
                       Grid help on, {clockLabel(selEvent.startIdx)} to {clockLabel(selEvent.endIdx)}. Homes hold 28 °C to
-                      midnight, fan on low.{" "}
+                      midnight, fan turned up.{" "}
                       {selEvent.delta ? eventEffect(selEvent.delta, selEvent.startIdx) : "Simulating homes…"}
+                      {!selDef.hasLiveDevice && (
+                        <span className="mt-1 block">
+                          Simulated homes only: the real ThandaPuck is on Feeder 1, so no family app got this request.
+                        </span>
+                      )}
                       {selDef.hasLiveDevice && (
                         <span className="mt-1 block">
                           Real ThandaPuck:{" "}
-                          {device.online && device.telemetry
+                          {liveSend === "failed"
+                            ? "the request did not reach the cloud. Check the internet and send it again."
+                            : device.online && device.telemetry
                             ? `mode ${device.telemetry.mode.replace("_", " ").toLowerCase()}, fan ${["off", "low", "medium"][device.telemetry.fan]}, AC ${device.telemetry.setC} °C.`
                             : device.configured
                               ? "request sent; the device is offline right now."
@@ -397,6 +410,7 @@ export function DiscomApp() {
         homes={selDef.homes}
         fromIdx={idx}
         toIdx={EVENT_TO}
+        liveDevice={selDef.hasLiveDevice}
         onConfirm={confirmAsk}
         onClose={() => setAskOpen(false)}
       />

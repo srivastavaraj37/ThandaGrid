@@ -28,14 +28,23 @@ async function call(model: string, body: object) {
   });
 }
 
-export async function generate(system: string, user: string, opts: { maxTokens?: number; temperature?: number } = {}) {
+export async function generate(
+  system: string,
+  user: string,
+  opts: { maxTokens?: number; temperature?: number; schema?: object } = {},
+) {
   if (!geminiConfigured()) throw new GeminiError("GEMINI_API_KEY is not set", 503);
   const model = geminiModel();
   const base = {
     systemInstruction: { parts: [{ text: system }] },
     contents: [{ role: "user", parts: [{ text: user }] }],
   };
-  const generationConfig = { temperature: opts.temperature ?? 0.2, maxOutputTokens: opts.maxTokens ?? 400 };
+  const generationConfig = {
+    temperature: opts.temperature ?? 0.2,
+    maxOutputTokens: opts.maxTokens ?? 400,
+    // a reply the server checks field by field (Saathi's suggested action)
+    ...(opts.schema ? { responseMimeType: "application/json", responseSchema: opts.schema } : {}),
+  };
   const thinking = thinkingFor(model);
 
   let res = await call(model, { ...base, generationConfig: thinking ? { ...generationConfig, thinkingConfig: thinking } : generationConfig });

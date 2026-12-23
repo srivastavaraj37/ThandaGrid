@@ -25,6 +25,16 @@ export interface Telemetry {
   sensor: string; // "DHT11" | "SHT31"
   demo?: boolean; // device runs DEMO_MODE (simulated clock)
   minute?: number; // device clock, minute of day
+  test?: boolean; // TEST mode (firmware 0.7.0+): a fast day on the real AC; minute is the test clock, nothing is stored
+  simC?: number; // TEST mode: SIMULATED room temperature used by the rules only; roomC is still the real reading
+  held?: boolean; // a rule change is waiting: the device is not sure the AC is on
+  learnN?: number; // personal comfort: choices the device learned from
+  learnC?: number; // personal comfort: learned preference for now, C against the plan (minus = cooler)
+  nudge?: number; // a "Too cold" / "Too warm" tap in force, C
+  timerAt?: number; // firmware 0.9.0+: the family's timer, unix seconds, with timerOn (AC on or off then)
+  timerOn?: boolean;
+  lim?: number; // firmware 0.8.1+: the plan's limit is reached now, 1 = no cooler, 2 = no warmer, 3 = neither
+  teach?: number[]; // taught remote: rule temperatures (25 to 28) not taught yet
 }
 
 export type DeviceEventType = "IR_SENT" | "USER_OVERRIDE" | "COMFORT_GUARD" | "EVENT_START" | "EVENT_END" | "BOOT" | "FEEL_HOT" | "EVENT_REPLY" | "SENSOR_ERROR" | "SENSOR_OK";
@@ -40,6 +50,14 @@ export type Command =
   | { type: "AC"; on: boolean }
   | { type: "DEMO_TIME"; minuteOfDay: number }
   | { type: "EVENT_REPLY"; accept: boolean }
+  /** the family ends their 2-hour choice now: the device follows the plan again at once */
+  | { type: "PLAN" }
+  /** "Too cold" (dir 1) or "Too warm" (dir -1): 1 C now and the device learns this family's preference */
+  | { type: "FEEDBACK"; dir: 1 | -1 }
+  /** forget the learned preference */
+  | { type: "LEARN_RESET" }
+  | { type: "TIMER"; inMin: number; on: boolean } // firmware 0.9.0+: the family's timer, AC off or on in inMin minutes
+  | { type: "TIMER_CANCEL" }
   | { type: "SET"; setC: number };
 
 /** DISCOM -> all devices on a feeder, retained. */
