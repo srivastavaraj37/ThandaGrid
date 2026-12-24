@@ -81,6 +81,19 @@ int main() {
     o = k.step(in(27.0f, 50, 20 * 60 + 10, false, false)); o = k.step(in(27.0f, 50, 20 * 60 + 11, false, false));
     CHECK(!o.acOn && !o.sendIr, "AC off stays off, no repeated commands"); }
 
+  { // one puck, many rooms: room A at 20 C (family choice), room B at the plan, then back to A
+    Controller k(1);
+    Outputs a = k.step(in(27.0f, 50, 22 * 60, false, true, 20));
+    for (int m = 1; m < 10; m++) a = k.step(in(27.0f, 50, 22 * 60 + m));
+    Controller::Saved roomA = k.save();
+    k.restore(Controller::Saved{});                       // room B, never used: AC off, nothing held
+    Outputs b{};
+    for (int m = 10; m < 20; m++) b = k.step(in(27.0f, 50, 22 * 60 + m, false, false));
+    k.restore(roomA);
+    Outputs back = k.step(in(27.0f, 50, 22 * 60 + 20));
+    CHECK(a.setC == 20 && !b.acOn && back.setC == 20 && back.mode == USER_HOLD && !back.sendIr,
+          "rooms: room A keeps its 20 C, room B its own state, back to A shows 20 C again with nothing sent");
+  }
   std::printf("\n%d of %d tests passed\n", total - fails, total);
   return fails ? 1 : 0;
 }

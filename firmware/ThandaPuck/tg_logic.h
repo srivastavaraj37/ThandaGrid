@@ -99,6 +99,26 @@ class Controller {
    *  also in the first minutes after a restart (the 5-minute gap counts from the last send). */
   void sendNow() { forceSend = true; }
 
+  /** One puck, many rooms: what this room's AC was doing, kept while another room is in use. */
+  struct Saved {
+    uint8_t lastSet = 27, heldSet = 27, lastFan = 0;
+    bool lastOn = false;
+    uint16_t holdLeftMin = 0;   // minutes left of the family's 2-hour choice
+  };
+  Saved save() const {
+    Saved s;
+    s.lastSet = lastSet; s.heldSet = heldSet; s.lastFan = lastFan; s.lastOn = lastOn;
+    const uint32_t left = holdUntil > tick ? holdUntil - tick : 0;
+    s.holdLeftMin = (uint16_t)(left > 65535u ? 65535u : left);
+    return s;
+  }
+  /** Back to a room: its AC is assumed to be as it was left, so nothing is sent for the switch itself. */
+  void restore(const Saved& s) {
+    lastSet = s.lastSet; heldSet = s.heldSet; lastFan = s.lastFan; lastOn = s.lastOn;
+    holdUntil = s.holdLeftMin ? tick + s.holdLeftMin : 0;
+    hotMinutes = 0; forceSend = false;
+  }
+
   /** How much of the family's preference a mode allows. Peak and DISCOM: at most 1 C cooler, 2 C warmer.
    *  Comfort guard and pre cool only ever cool more. */
   int8_t allowedOffset(Mode m, int8_t pref) const {

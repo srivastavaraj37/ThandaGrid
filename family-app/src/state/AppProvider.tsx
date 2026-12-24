@@ -175,6 +175,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const drRef = useRef<DrMessage | null>(null);
   const answeredRef = useRef(new Set<string>());
   const requestedRef = useRef<FamilyRequest | null>(null);
+  const [puckRoomNow, setPuckRoomNow] = useState<number | undefined>(undefined);   // the room the puck is using
   const connectionRef = useRef<ConnectionState>(connection);
 
   useEffect(() => {
@@ -412,6 +413,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
               setIrHeard({ ...incoming.irHeard, at: Date.now() });
             }
           }
+          // One puck, many rooms: a reading from the room the puck is still on belongs to that room, not this one.
+          // It is not shown here; the puck is asked to switch (below) and its next reading is this room's own.
+          if (incoming.room !== undefined) setPuckRoomNow(incoming.room);
+          if (incoming.room !== undefined && incoming.room !== roomOf(device)) return;
           const { next, done } = withFamilyRequest(incoming, requestedRef.current, Date.now());
           if (done) requestedRef.current = null;
           telemetryRef.current = next;
@@ -512,7 +517,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   // One puck, many rooms: when the family picks a room, the puck switches to that room's remote and learning.
   const roomAskRef = useRef(0);
-  const liveRoom = telemetryByDevice[device.id]?.room;
+  const liveRoom = puckRoomNow;
   useEffect(() => {
     if (settings.mockMode || connection !== 'online' || liveRoom === undefined) return;
     const want = roomOf(device);

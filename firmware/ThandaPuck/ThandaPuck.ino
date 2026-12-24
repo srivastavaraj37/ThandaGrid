@@ -224,6 +224,7 @@ uint8_t roomNo = 0;
 String rk(const char* k) { return roomNo ? String(k) + "_r" + roomNo : String(k); }
 #define RK(k) rk(k).c_str()
 void loadRoom();
+void switchRoom(uint8_t r);
 volatile int cloudState = -1;
 TaskHandle_t cloudTaskHandle = nullptr;
 uint8_t mqttFails = 0;
@@ -630,9 +631,7 @@ void handleBleActions() {
     const int r = pendingRoom; pendingRoom = -1;
     const bool ok = r <= 7;
     if (ok && r != roomNo) {
-      roomNo = (uint8_t)r;
-      prefs.putUChar("room", roomNo);
-      loadRoom();
+      switchRoom((uint8_t)r);
       sendEvent("ROOM", String("new room ") + r + " set up: its own remote and comfort learning");
       Serial.printf("[room] room %d in use\n", r);
     }
@@ -1428,10 +1427,8 @@ void handleCommand(JsonDocument& d, const char* via) {
     const int r = d["room"] | -1;
     if (r < 0 || r > 7) { sendEvent("ROOM", "ignored: no such room"); return; }
     if (r != roomNo) {
-      roomNo = (uint8_t)r;
-      prefs.putUChar("room", roomNo);
-      loadRoom();
-      sendEvent("ROOM", String("room ") + r + " in use: its own remote and comfort learning");
+      switchRoom((uint8_t)r);
+      sendEvent("ROOM", String("room ") + r + " in use: its own remote, AC setting and comfort learning");
     }
     stepNow = true; sendNow = true;
   } else if (!strcmp(type, "PROFILE_CLEAR")) {
@@ -1813,6 +1810,37 @@ void stepMinute(bool quick = false, bool extra = false) {
 }
 
 // Loads the settings of the room in use (roomNo): comfort learning, the cloud profile and the AC remote.
+// One puck, many rooms: each room keeps what its own AC was doing (on or off, the setting, the family's 2-hour
+// choice), so switching rooms and back shows that room's own setting again. Nothing is sent to the AC for a switch.
+struct RoomState {
+  tg::Controller::Saved c;
+  bool acWanted = false;
+  uint32_t at = 0;   // when it was left (unix seconds, 0 if the clock was not set): the 2-hour choice keeps counting
+};
+
+void switchRoom(uint8_t r) {
+  RoomState leaving;
+  leaving.c = ctrl.save(); leaving.acWanted = acWanted; leaving.at = nowEpoch();
+  prefs.putBytes(RK("acst"), &leaving, sizeof(leaving));
+  roomNo = r;
+  prefs.putUChar("room", roomNo);
+  loadRoom();
+  RoomState back;   // a room never used before: its AC is taken as off until the family switches it on
+  if (prefs.getBytesLength(RK("acst")) == sizeof(back)) prefs.getBytes(RK("acst"), &back, sizeof(back));
+  else back.acWanted = acPowerBelief;
+  const uint32_t now = nowEpoch();
+  if (back.at && now > back.at) {
+    const uint32_t away = (now - back.at) / 60;
+    back.c.holdLeftMin = away >= back.c.holdLeftMin ? 0 : (uint16_t)(back.c.holdLeftMin - away);
+  }
+  ctrl.restore(back.c);
+  acWanted = back.acWanted;
+  pendingUserSet = -1; remoteSetC = -1; remoteOff = false; relayAtMs = 0;   // a press heard for the old room stays there
+  out.acOn = back.c.lastOn; out.setC = back.c.lastSet; out.fanSpeed = back.c.lastFan; out.sendIr = false;
+  out.mode = !back.c.lastOn ? tg::OFF : back.c.holdLeftMin ? tg::USER_HOLD : tg::NORMAL;
+  Serial.printf("[room] room %d in use: AC %s, %d C\n", r, out.acOn ? "on" : "off", (int)out.setC);
+}
+
 void loadRoom() {
   learner.reset(); nudge = 0; pendingChoice.on = false;
   cloudProf.clear();
