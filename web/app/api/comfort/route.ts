@@ -17,6 +17,10 @@ export async function GET(req: Request) {
   if (!uid) return json(req, { error: "comfort/not-signed-in" }, 401);
   const deviceId = new URL(req.url).searchParams.get("deviceId") ?? "";
   if (!/^[A-Za-z0-9_-]{1,40}$/.test(deviceId)) return json(req, { error: "deviceId missing" }, 400);
+  // one puck, many rooms: each room has its own profile (0 = the puck's first room, also for older apps)
+  const roomParam = new URL(req.url).searchParams.get("room") ?? "0";
+  if (!/^[0-7]$/.test(roomParam)) return json(req, { error: "room must be 0 to 7" }, 400);
+  const room = Number(roomParam);
   try {
     const account = (await loadAccount(uid)) as { devices?: { id?: string }[] } | null;
     if (!account?.devices?.some((d) => d.id?.toLowerCase() === deviceId.toLowerCase())) return json(req, { error: "comfort/not-your-puck" }, 403);
@@ -26,7 +30,7 @@ export async function GET(req: Request) {
     const events = await serverSelect<{ ts: string; type: string; detail: string | null }>(
       `events?select=ts,type,detail&device_id=in.(${ids})&type=in.(LEARNED,LEARN_RESET)&ts=gte.${since}&order=ts.asc&limit=5000`,
     );
-    const choices = choicesSinceReset(events);
+    const choices = choicesSinceReset(events, room);
     // made "at" the family's latest choice: the same history gives the same profile, so the puck stores it once
     const profile = choices.length ? fitProfile(choices, choices[choices.length - 1].ts) : null;
     return json(req, { profile, choices: choices.length });

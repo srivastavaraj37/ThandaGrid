@@ -53,6 +53,8 @@ export interface Telemetry {
   profN?: number;
   /** firmware 0.9.4+: which of the family's rooms the puck is using now */
   room?: number;
+  /** false when the puck has no clock yet (it sends time 0): the app then gives it the time */
+  puckClock?: boolean;
   /** True only for readings that really came from the puck (never for sample or demo values). */
   live?: boolean;
   /** when this phone received the reading (its own clock, so a wrong puck clock cannot fake freshness) */

@@ -28,9 +28,15 @@ const MIN_CHOICES = 3; // fewer than this: no profile, the puck's own learning i
 // day need a couple of choices each before they move.
 const RIDGE = [0.25, 2.0, 2.0, ...new Array<number>(PROFILE_BANDS).fill(1.5)];
 
-/** One LEARNED event detail from the puck (firmware 0.9.1+): "... [y=-1.0 room=27.5 rh=60 min=1290]". */
+/** One LEARNED event detail from the puck (firmware 0.9.1+): "... [y=-1.0 room=27.5 rh=60 min=1290]".
+ *  Firmware 0.9.7+ adds " r=<n>", the room of a puck used in several rooms; without it, the puck's first room. */
+export function learnedRoom(detail: string | null | undefined): number {
+  const m = / r=(\d)\]/.exec(detail ?? "");
+  return m ? Number(m[1]) : 0;
+}
+
 export function parseLearned(detail: string | null | undefined, ts: number): Choice | null {
-  const m = /\[y=(-?\d+(?:\.\d+)?) room=(-?\d+(?:\.\d+)?) rh=(\d+) min=(\d+)\]/.exec(detail ?? "");
+  const m = /\[y=(-?\d+(?:\.\d+)?) room=(-?\d+(?:\.\d+)?) rh=(\d+) min=(\d+)(?: r=\d)?\]/.exec(detail ?? "");
   if (!m) return null;
   const c = { ts, y: Number(m[1]), roomC: Number(m[2]), rh: Number(m[3]), minute: Number(m[4]) };
   const ok = Math.abs(c.y) <= 8 && c.roomC > -10 && c.roomC < 60 && c.rh <= 100 && c.minute < 1440 && Number.isFinite(c.ts);
@@ -85,13 +91,16 @@ export function fitProfile(choices: Choice[], now: number): CloudProfile | null 
   };
 }
 
-/** The family's choices since their last "start learning again", oldest first. */
-export function choicesSinceReset(events: { ts: string; type: string; detail: string | null }[]): Choice[] {
+/** One room's choices since its last "start learning again", oldest first. A reset from firmware before rooms
+ *  (no "[r=n]") clears every room; a newer one only its own room. */
+export function choicesSinceReset(events: { ts: string; type: string; detail: string | null }[], room = 0): Choice[] {
   const sorted = [...events].sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts));
   let out: Choice[] = [];
   for (const e of sorted) {
-    if (e.type === "LEARN_RESET") out = [];
-    else if (e.type === "LEARNED") {
+    if (e.type === "LEARN_RESET") {
+      const m = /\[r=(\d)\]/.exec(e.detail ?? "");
+      if (!m || Number(m[1]) === room) out = [];
+    } else if (e.type === "LEARNED" && learnedRoom(e.detail) === room) {
       const c = parseLearned(e.detail, Math.floor(Date.parse(e.ts) / 1000));
       if (c) out.push(c);
     }

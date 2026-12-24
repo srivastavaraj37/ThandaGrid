@@ -228,6 +228,7 @@ void switchRoom(uint8_t r);
 volatile int cloudState = -1;
 TaskHandle_t cloudTaskHandle = nullptr;
 uint8_t mqttFails = 0;
+char mqttLastError[160] = "";       // why the last cloud connection failed, for http://<puck>/ir
 String cmdLog[6]; uint8_t cmdLogNext = 0;        // the last commands from the app, and how they arrived
 String sendLog[6]; uint8_t sendLogNext = 0;      // the last signals sent to the AC
 void handleCommand(JsonDocument& d, const char* via);
@@ -1435,11 +1436,13 @@ void handleCommand(JsonDocument& d, const char* via) {
     cloudProf.clear(); prefs.remove(RK("prof"));
     sendEvent("PROFILE", "family switched off the cloud comfort profile");
     stepNow = true; sendNow = true;
+  } else if (!strcmp(type, "TIME")) {
+    // nothing to do: the paired phone's signed request has already set the clock if it was missing (checkSigned)
   } else if (!strcmp(type, "LEARN_RESET")) {
     learner.reset(); nudge = 0; pendingChoice.on = false;
     prefs.putBytes(RK("learn"), &learner, sizeof(learner));
     cloudProf.clear(); prefs.remove(RK("prof"));          // the cloud starts again from this reset too
-    sendEvent("LEARN_RESET", "family cleared what the puck learned: the plan as it is again");
+    sendEvent("LEARN_RESET", String("family cleared what the puck learned: the plan as it is again [r=") + roomNo + "]");
     stepNow = true; sendNow = true;
   } else if (!strcmp(type, "PLAN")) {
     // The family wants the plan again now, not when their 2 hours end. Their hold ends at once and the plan's
@@ -1527,6 +1530,8 @@ void ensureMqtt() {
     if (mqttFails < 250) mqttFails++;
     char tlsError[100] = "";
     mqttNet.lastError(tlsError, sizeof tlsError);
+    snprintf(mqttLastError, sizeof mqttLastError, "state %d%s%s, largest block %u", mqtt.state(),
+             tlsError[0] ? ", TLS: " : "", tlsError, (unsigned)ESP.getMaxAllocHeap());
     Serial.printf("[mqtt] connect failed, state %d, free heap %u, largest block %u%s%s\n", mqtt.state(),
                   ESP.getFreeHeap(), ESP.getMaxAllocHeap(), tlsError[0] ? ", TLS: " : "", tlsError);
     static bool probed = false;
@@ -2011,7 +2016,8 @@ void serveLocal() {
       t += taught ? String("taught remote, slots ") + String((unsigned long)taughtMask, HEX) + (taughtToggle ? " (one power button)" : "")
                   : rawMode ? String("copied remote signal") : typeToString(acProtocol);
 #endif
-      t += String("\ncloud (MQTT): ") + (cloudUp ? "connected" : "NOT connected") + " (state " + (int)cloudState + "), uptime " + millis() / 1000 + "s";
+      t += String("\ncloud (MQTT): ") + (cloudUp ? "connected" : "NOT connected") + " (state " + (int)cloudState + "), uptime " + millis() / 1000 + "s" +
+           (mqttLastError[0] ? String("\nlast cloud failure: ") + mqttLastError : String(""));
       t += String("\nmemory free ") + ESP.getFreeHeap() + ", largest block " + ESP.getMaxAllocHeap() + ", clock " + (timeKnown() ? "set" : "NOT set") + ", Wi-Fi signal " + WiFi.RSSI() + " dBm";
       t += String("\ncloud task: ") + (cloudTaskHandle ? String("running, least stack left ") + (unsigned)uxTaskGetStackHighWaterMark(cloudTaskHandle) + " bytes" : String("not started (Bluetooth setup is on)"));
       t += String("\nlast restart reason: ") + (int)esp_reset_reason() + " (1 power-on, 3 software, 4 crash, 5/6/7 watchdog, 9 brown-out)";
@@ -2208,7 +2214,7 @@ void loop() {
     // the part in [ ] is read by the cloud to learn the family's longer habits; keep its format
     sendEvent("LEARNED", String("family chose ") + String(pendingChoice.y, 0) + " C against the plan (" + learner.examples() +
                              " choices learned) [y=" + String(pendingChoice.y, 1) + " room=" + String(pendingChoice.roomC, 1) +
-                             " rh=" + pendingChoice.rh + " min=" + pendingChoice.minute + "]");
+                             " rh=" + pendingChoice.rh + " min=" + pendingChoice.minute + " r=" + roomNo + "]");
     sendNow = true;
   }
   if (due || stepNow) {

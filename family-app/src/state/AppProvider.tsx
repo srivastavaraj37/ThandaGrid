@@ -502,12 +502,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (telemetryRef.current.profAt) command({ type: 'PROFILE_CLEAR' }, { profAt: undefined, profN: undefined });
       return;
     }
-    if (roomOf(device) !== 0) return; // the cloud history is per puck: only its first room uses the cloud profile
+    // each room has its own cloud profile; it is handed over only while the puck uses this room, so it is kept there
+    if (puckRoomNow !== roomOf(device)) return;
     const last = profileSyncRef.current;
     if (last && last.device === device.id && Date.now() - last.at < 6 * 3600_000) return;
     profileSyncRef.current = { device: device.id, at: Date.now() };
     const forDevice = device.id;
-    void fetchComfortProfile(puckOf(device)).then((r) => {
+    void fetchComfortProfile(puckOf(device), roomOf(device)).then((r) => {
       if (!r) {
         profileSyncRef.current = null; // server not reached: try again next time the puck comes online
         return;
@@ -516,7 +517,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
       command({ type: 'PROFILE', ...r.profile });
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connection, device.id, settings.mockMode, settings.cloudComfort, userId, command]);
+  }, [connection, device.id, settings.mockMode, settings.cloudComfort, userId, command, puckRoomNow]);
+
+  // A puck that cannot reach the internet time (some hotspots) gets it from this phone, in a signed request.
+  const puckNoClock = telemetryByDevice[device.id]?.puckClock === false;
+  useEffect(() => {
+    if (settings.mockMode || connection !== 'online' || !puckNoClock) return;
+    const ask = () => command({ type: 'TIME' });
+    const first = setTimeout(ask, 300);
+    const again = setInterval(ask, 5000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(again);
+    };
+  }, [connection, puckNoClock, settings.mockMode, command]);
 
   // One puck, many rooms: when the family picks a room, the puck switches to that room's remote and learning.
   // Asked again every 3 s until the puck reports this room: right after a room switch the new link is not up yet,

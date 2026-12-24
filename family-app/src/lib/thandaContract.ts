@@ -94,6 +94,8 @@ export type PuckCmd =
   | { type: 'PROFILE_CLEAR' }
   /** firmware 0.9.4+: use this room's remote signals and comfort learning */
   | { type: 'ROOM'; room: number }
+  /** firmware 0.9.7+: nothing but the signed time, for a puck that has no clock */
+  | { type: 'TIME' }
   | { type: 'EVENT_REPLY'; accept: boolean }
   | { type: 'DEMO_TIME'; minuteOfDay: number }
   /** TEST mode: start, change or end a fast day. roomC 0 = use the real sensor again. */
@@ -151,6 +153,7 @@ export function fromPuckTelemetry(raw: PuckTelemetry, previousOverrideUntil: num
     profAt: typeof raw.profAt === 'number' && raw.profAt > 0 ? raw.profAt : undefined,
     profN: typeof raw.profN === 'number' ? raw.profN : undefined,
     room: typeof raw.room === 'number' ? raw.room : undefined,
+    puckClock: raw.ts > 0,
     live: true,
   };
 }

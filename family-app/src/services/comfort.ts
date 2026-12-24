@@ -9,8 +9,8 @@ import { currentIdToken } from './phoneAuth';
 const TIMEOUT_MS = 10_000;
 
 /** null when the server could not be reached; profile null when there are too few choices yet. */
-export async function fetchComfortProfile(deviceId: string): Promise<{ profile: CloudProfile | null; choices: number } | null> {
-  const url = apiUrl(`/api/comfort?deviceId=${encodeURIComponent(deviceId)}`);
+export async function fetchComfortProfile(deviceId: string, room = 0): Promise<{ profile: CloudProfile | null; choices: number } | null> {
+  const url = apiUrl(`/api/comfort?deviceId=${encodeURIComponent(deviceId)}&room=${room}`);
   const token = await currentIdToken().catch(() => null);
   if (!url || !token) return null;
   const ctrl = new AbortController();

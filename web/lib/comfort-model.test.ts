@@ -7,6 +7,23 @@ const day = 86400;
 const ch = (y: number, minute: number, daysAgo = 1, roomC = 27, rh = 60): Choice => ({ ts: NOW - daysAgo * day, y, roomC, rh, minute });
 
 describe("cloud comfort model", () => {
+  it("keeps each room of one puck apart", () => {
+    const L = (y: number, r?: number) =>
+      `family chose ${y} C [y=${y}.0 room=27.0 rh=60 min=600${r === undefined ? "" : ` r=${r}`}]`;
+    const list = [
+      { ts: "2026-12-01T10:00:00Z", type: "LEARNED", detail: L(-1) },          // before rooms: the first room
+      { ts: "2026-12-02T10:00:00Z", type: "LEARNED", detail: L(2, 1) },
+      { ts: "2026-12-03T10:00:00Z", type: "LEARNED", detail: L(-2, 0) },
+      { ts: "2026-12-04T10:00:00Z", type: "LEARN_RESET", detail: "cleared [r=1]" }, // only room 1
+      { ts: "2026-12-05T10:00:00Z", type: "LEARNED", detail: L(3, 1) },
+    ];
+    expect(choicesSinceReset(list, 0).map((c) => c.y)).toEqual([-1, -2]);
+    expect(choicesSinceReset(list, 1).map((c) => c.y)).toEqual([3]);
+    const all = [...list, { ts: "2026-12-06T10:00:00Z", type: "LEARN_RESET", detail: "cleared" }]; // old firmware: all rooms
+    expect(choicesSinceReset(all, 0)).toEqual([]);
+    expect(choicesSinceReset(all, 1)).toEqual([]);
+  });
+
   it("reads the puck's LEARNED event", () => {
     expect(parseLearned("family chose -1 C against the plan (5 choices learned) [y=-1.0 room=27.5 rh=60 min=1290]", NOW)).toEqual({
       ts: NOW, y: -1, roomC: 27.5, rh: 60, minute: 1290,
