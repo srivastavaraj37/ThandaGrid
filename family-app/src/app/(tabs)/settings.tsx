@@ -291,6 +291,30 @@ export default function SettingsScreen() {
               </View>
             </Pressable>
           ) : null}
+          {typeof telemetry.learnN === 'number' ? (
+            <View style={[styles.row, styles.rowDivider]}>
+              <View style={styles.rowText}>
+                <T variant="body">{t('settings.cloudTitle')}</T>
+                <T variant="caption" tone="muted">
+                  {settings.cloudComfort === false
+                    ? t('settings.cloudOff')
+                    : telemetry.profN
+                      ? t('settings.cloudInUse', { count: telemetry.profN })
+                      : t('settings.cloudWaiting')}
+                </T>
+              </View>
+              <Switch
+                value={settings.cloudComfort !== false}
+                onValueChange={(value) => {
+                  haptic.tap();
+                  updateSettings({ cloudComfort: value });
+                }}
+                trackColor={{ false: colors.ink20, true: colors.blue }}
+                thumbColor={colors.creamLight}
+                accessibilityLabel={t('settings.cloudTitle')}
+              />
+            </View>
+          ) : null}
         </View>
       </View>
 

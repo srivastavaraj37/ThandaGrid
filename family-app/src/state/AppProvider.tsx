@@ -30,6 +30,7 @@ import { createPuckTransport, type PuckTransport } from '@/services/puckTranspor
 import { STORAGE_KEYS, readJson, writeJson } from '@/services/storage';
 import { fetchAccount, saveAccount, type AccountData } from '@/services/account';
 import { nativePhoneAuth, signOutPhone, watchPhoneUser } from '@/services/phoneAuth';
+import { fetchComfortProfile } from '@/services/comfort';
 import {
   cancelScheduledNotification,
   listenForGridRequests,
@@ -478,6 +479,30 @@ export function AppProvider({ children }: { children: ReactNode }) {
     },
     [device.id, settings.mockMode],
   );
+
+  // Cloud comfort profile: once the puck is online, fetch what the cloud learned from this family's history and
+  // hand it to the puck (at most every 6 hours; the puck ignores a profile it already has). Switched off in
+  // Settings, the puck is told to stop using it and goes back to its own learning alone.
+  const profileSyncRef = useRef<{ device: string; at: number } | null>(null);
+  useEffect(() => {
+    if (settings.mockMode || connection !== 'online' || !userId || !nativePhoneAuth) return;
+    if (settings.cloudComfort === false) {
+      if (telemetryRef.current.profAt) command({ type: 'PROFILE_CLEAR' }, { profAt: undefined, profN: undefined });
+      return;
+    }
+    const last = profileSyncRef.current;
+    if (last && last.device === device.id && Date.now() - last.at < 6 * 3600_000) return;
+    profileSyncRef.current = { device: device.id, at: Date.now() };
+    const forDevice = device.id;
+    void fetchComfortProfile(forDevice).then((r) => {
+      if (!r) {
+        profileSyncRef.current = null; // server not reached: try again next time the puck comes online
+        return;
+      }
+      if (!r.profile || forDevice !== device.id || connectionRef.current !== 'online') return;
+      command({ type: 'PROFILE', ...r.profile });
+    });
+  }, [connection, device.id, settings.mockMode, settings.cloudComfort, userId, command]);
 
   const selectDevice = useCallback((id: string) => {
     setActiveDeviceId(id);

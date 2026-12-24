@@ -5,7 +5,7 @@ import type { ConnectionState, Telemetry } from '@/lib/types';
 import { INITIAL_TELEMETRY } from '@/data/mock';
 import { asDemoReading, CONNECTION_BLIP_MS, HOLD_MS, REQUEST_GRACE_MS } from '@/lib/liveState';
 import { Controller, Mode } from '@/lib/tg-logic';
-import { ComfortLearner } from '@/lib/tg-learn';
+import { blendOffset, ComfortLearner, type CloudProfile } from '@/lib/tg-learn';
 import {
   type DrMessage,
   FAN_FROM_PUCK,
@@ -66,6 +66,7 @@ export class MockPuckTransport implements PuckTransport {
   private pendingUserSet = -1;
   // personal comfort, the same learning as the puck (tg-learn.ts), from the demo family's own choices
   private learner = new ComfortLearner();
+  private profile: CloudProfile | null = null;
   private nudge = 0;
   private acTimer: { at: number; on: boolean } | null = null;   // the family's timer, like the puck's
   private eventUntil = 0;
@@ -98,7 +99,7 @@ export class MockPuckTransport implements PuckTransport {
       userSet: this.pendingUserSet,
       eventSignal: now < this.eventUntil,
       minuteOfDay: minute,
-      prefOffset: Math.max(-4, Math.min(4, this.learner.offset(this.state.temp, rh, minute) + this.nudge)),
+      prefOffset: Math.max(-4, Math.min(4, blendOffset(this.learner, this.profile, this.state.temp, rh, minute) + this.nudge)),
     });
     // a temperature the family chose: learned against what the plan would have set
     if (userChoice >= 16 && out.acOn) this.learner.learn(this.state.temp, rh, minute, userChoice - this.ctrl.planSet());
@@ -120,7 +121,10 @@ export class MockPuckTransport implements PuckTransport {
       slot: this.ctrl.spreadSlot(),
       overrideUntil,
       learnN: this.learner.examples(),
-      learnC: this.learner.examples() ? this.learner.offset(this.state.temp, rh, minute) : undefined,
+      learnC:
+        this.learner.examples() || this.profile ? blendOffset(this.learner, this.profile, this.state.temp, rh, minute) : undefined,
+      profAt: this.profile?.at,
+      profN: this.profile?.n,
       nudge: this.nudge || undefined,
       lim: this.limitNow(out.acOn, out.mode, out.setC),
       sensor: 'Simulated',
@@ -173,12 +177,17 @@ export class MockPuckTransport implements PuckTransport {
       const target = Math.max(16, Math.min(30, this.state.setTemp + cmd.dir));
       const wanted = target - this.ctrl.planSet();
       this.learner.learn(this.state.temp, rh, m, wanted);
-      this.nudge = Math.max(-8, Math.min(8, Math.round(wanted) - this.learner.offset(this.state.temp, rh, m)));
+      this.nudge = Math.max(-8, Math.min(8, Math.round(wanted) - blendOffset(this.learner, this.profile, this.state.temp, rh, m)));
       this.ctrl.endHold();
       this.ctrl.sendNow();
     } else if (cmd.type === 'LEARN_RESET') {
       this.learner.reset();
+      this.profile = null;
       this.nudge = 0;
+    } else if (cmd.type === 'PROFILE') {
+      this.profile = { at: cmd.at, n: cmd.n, w: cmd.w, band: cmd.band };
+    } else if (cmd.type === 'PROFILE_CLEAR') {
+      this.profile = null;
     } else if (cmd.type === 'TIMER') {
       if (cmd.inMin >= 1 && cmd.inMin <= 24 * 60) this.acTimer = { at: Date.now() + cmd.inMin * 60_000, on: cmd.on };
     } else if (cmd.type === 'TIMER_CANCEL') {

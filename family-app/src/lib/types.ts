@@ -48,6 +48,9 @@ export interface Telemetry {
   /** the family's timer: when (ms) and whether the AC goes on or off then */
   timerAt?: number;
   timerOn?: boolean;
+  /** the cloud comfort profile the puck uses: made at (unix seconds), learned from profN choices */
+  profAt?: number;
+  profN?: number;
   /** True only for readings that really came from the puck (never for sample or demo values). */
   live?: boolean;
   /** when this phone received the reading (its own clock, so a wrong puck clock cannot fake freshness) */
@@ -110,6 +113,8 @@ export interface AppSettings {
   mockMode: boolean;
   /** light or dark colours, chosen in Settings */
   theme: 'light' | 'dark';
+  /** use the comfort profile the cloud learns from this family's history (on unless switched off) */
+  cloudComfort?: boolean;
 }
 
 /** Minutes since midnight. The daily plan is deliberately simple and local to the device. */

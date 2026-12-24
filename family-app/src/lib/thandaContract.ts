@@ -68,6 +68,9 @@ export interface PuckTelemetry {
   /** firmware 0.9.0+: the family's timer, unix seconds (puck clock), and whether the AC goes on or off then */
   timerAt?: number;
   timerOn?: boolean;
+  /** firmware 0.9.1+: the cloud comfort profile in use: when it was made (unix seconds) and from how many choices */
+  profAt?: number;
+  profN?: number;
 }
 
 /** App -> puck. SET is the family choosing a temperature: held for 2 hours, like their own remote. */
@@ -84,6 +87,9 @@ export type PuckCmd =
   /** firmware 0.9.0+: the family's timer (from the app or Saathi): AC off or on in inMin minutes */
   | { type: 'TIMER'; inMin: number; on: boolean }
   | { type: 'TIMER_CANCEL' }
+  /** firmware 0.9.1+: the comfort profile the cloud learned from the family's history (or switch it off) */
+  | { type: 'PROFILE'; at: number; n: number; w: [number, number, number]; band: number[] }
+  | { type: 'PROFILE_CLEAR' }
   | { type: 'EVENT_REPLY'; accept: boolean }
   | { type: 'DEMO_TIME'; minuteOfDay: number }
   /** TEST mode: start, change or end a fast day. roomC 0 = use the real sensor again. */
@@ -138,6 +144,8 @@ export function fromPuckTelemetry(raw: PuckTelemetry, previousOverrideUntil: num
     lim: typeof raw.lim === 'number' ? raw.lim : undefined,
     timerAt: typeof raw.timerAt === 'number' && raw.timerAt > 0 ? raw.timerAt * 1000 : undefined,
     timerOn: typeof raw.timerOn === 'boolean' ? raw.timerOn : undefined,
+    profAt: typeof raw.profAt === 'number' && raw.profAt > 0 ? raw.profAt : undefined,
+    profN: typeof raw.profN === 'number' ? raw.profN : undefined,
     live: true,
   };
 }
