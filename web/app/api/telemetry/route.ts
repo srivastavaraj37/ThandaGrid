@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 
 const EVENT_TYPES = new Set(["IR_SENT", "USER_OVERRIDE", "COMFORT_GUARD", "EVENT_START", "EVENT_END", "BOOT", "FEEL_HOT", "EVENT_REPLY", "SENSOR_ERROR", "SENSOR_OK",
   // firmware 0.8+: comfort learning, timers and the cloud profile (the cloud comfort model learns from LEARNED)
-  "FEEDBACK", "LEARNED", "LEARN_RESET", "BACK_TO_PLAN", "TIMER", "PROFILE", "RULE_HELD"]);
+  "FEEDBACK", "LEARNED", "LEARN_RESET", "BACK_TO_PLAN", "TIMER", "PROFILE", "RULE_HELD", "PAIRED"]);
 
 export async function POST(req: Request) {
   const secret = process.env.TELEMETRY_SECRET;

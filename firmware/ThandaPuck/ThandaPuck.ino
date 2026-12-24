@@ -167,6 +167,13 @@ tg::CloudProfile cloudProf;         // the family's longer habits, worked out by
 uint8_t localKey[16];
 bool localKeyOk = false;
 String localKeyHex();
+// Pairing over Wi-Fi with the AC remote: the app opens a 60 s window (POST /pair with its own random nonce); a press
+// on the family's AC remote, pointed at the puck, proves someone is in the room; then GET /pair with the same nonce
+// hands over the key once. One window at a time.
+char pairNonce[33] = "";
+uint32_t pairUntil = 0;
+bool pairHeard = false;
+const uint32_t PAIR_WINDOW_MS = 60000UL;
 int8_t nudge = 0;                   // "Too cold" / "Too warm" right now, on top of the learned preference; ends when the plan changes mode
 // A timer the family set (in the app or by asking Saathi): switch the AC off or on at a time. Kept in flash, so a
 // restart does not lose it. Run once, then cleared. More than 30 minutes late (the puck was off) and it is dropped.
@@ -1181,6 +1188,7 @@ void listenToRemote() {
                   known ? " (AC brand supported)" : " (not read as an AC brand)");
     irHeardProto = proto; irHeardKnown = known;
     lastIrHeardMs = millis();
+    if (pairUntil && (int32_t)(pairUntil - millis()) > 0 && !pairHeard) { pairHeard = true; Serial.println("[pair] remote heard"); }
     urgentUntilMs = millis() + 3000;
     if (relayAtMs) relayAtMs = millis() + REMOTE_RELAY_PAUSE_MS;   // still pressing: wait for the pause
     {
@@ -1570,6 +1578,7 @@ void sendTelemetry() {
   }
 #endif
   d["ip"] = WiFi.localIP().toString();
+  d["ssid"] = WiFi.SSID();                          // so adding a room can offer to keep this Wi-Fi
   d["cloud"] = (bool)cloudUp;
   if (irHeardProto.length()) { d["irHeard"] = irHeardProto; d["irKnown"] = irHeardKnown; irHeardProto = ""; }
   irSentSinceTelemetry = false;
@@ -1952,6 +1961,33 @@ void serveLocal() {
       if (deserializeJson(d, c)) { localServer.send(400, "application/json", "{\"ok\":false}"); return; }
       handleCommand(d, "wifi");
       localServer.send(200, "application/json", "{\"ok\":true}");
+    });
+    // Pairing with the AC remote (see pairNonce): open a window, then collect the key after the press is heard.
+    localServer.on("/pair", HTTP_POST, []() {
+      JsonDocument d;
+      if (deserializeJson(d, localServer.arg("plain"))) { localServer.send(400, "application/json", "{\"ok\":false}"); return; }
+      const char* n = d["nonce"] | "";
+      bool hex = strlen(n) == 32;
+      for (int i = 0; hex && i < 32; i++) hex = hexVal(n[i]) >= 0;
+      if (!hex) { localServer.send(400, "application/json", "{\"ok\":false,\"error\":\"nonce\"}"); return; }
+      const bool open = pairUntil && (int32_t)(pairUntil - millis()) > 0;
+      if (open && strcmp(n, pairNonce)) { localServer.send(409, "application/json", "{\"ok\":false,\"error\":\"busy\"}"); return; }
+      if (!open) { strcpy(pairNonce, n); pairUntil = millis() + PAIR_WINDOW_MS; pairHeard = false; }
+      Serial.println("[pair] waiting 60 s for a press on the AC remote");
+      localServer.send(200, "application/json", "{\"ok\":true,\"seconds\":60}");
+    });
+    localServer.on("/pair", HTTP_GET, []() {
+      localServer.sendHeader("Cache-Control", "no-store");
+      const String n = localServer.arg("nonce");
+      const bool open = pairUntil && (int32_t)(pairUntil - millis()) > 0;
+      if (!open || n.length() != 32 || strcmp(n.c_str(), pairNonce)) { localServer.send(410, "application/json", "{\"ok\":false,\"error\":\"no window\"}"); return; }
+      if (!pairHeard || !localKeyOk) { localServer.send(200, "application/json", "{\"ok\":true,\"waiting\":true}"); return; }
+      JsonDocument r; r["ok"] = true; r["key"] = localKeyHex(); r["id"] = DEVICE_ID;
+      String t; serializeJson(r, t);
+      pairUntil = 0; pairHeard = false; pairNonce[0] = 0;          // handed over once, then the window closes
+      Serial.println("[pair] key given to the phone (not shown)");
+      sendEvent("PAIRED", "a phone was paired with the AC remote");
+      localServer.send(200, "application/json", t);
     });
 #ifdef USE_BLE_SETUP
     // Setup over Wi-Fi for a puck that is already online: the app posts the same requests it sends over Bluetooth

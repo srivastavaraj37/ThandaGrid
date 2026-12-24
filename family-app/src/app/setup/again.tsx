@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 import { SetupScreen } from '@/components/setup/SetupScreen';
 import { WaitingPulse } from '@/components/setup/WaitingPulse';
@@ -13,7 +13,7 @@ import { spacing } from '@/theme';
 
 // "Set up the puck again". A puck that is already online on Wi-Fi is set up over Wi-Fi: no Bluetooth and no Wi-Fi
 // step, straight to the AC remote. Only a puck that does not answer goes through the full setup from the QR code.
-// A phone not paired with the puck yet (no pairing key, firmware 0.9.2+) goes through Bluetooth once to get it.
+// A phone not paired with the puck yet (no pairing key, firmware 0.9.2+) pairs first with a press on the AC remote.
 export default function SetupAgainScreen() {
   const { t } = useTranslation();
   const { device, connection, flags, telemetry } = useApp();
@@ -33,7 +33,7 @@ export default function SetupAgainScreen() {
       const givesKey = maj > 0 || min > 9 || (min === 9 && pat >= 2);
       if (known && givesKey && !hasPuckKey(device.id)) {
         setDevice(device.id);
-        router.replace('/setup/bluetooth');
+        router.replace((teach === 'keep' ? '/setup/pair?teach=keep' : '/setup/pair') as Href);
         return;
       }
       const link = known ? await puckSetupOverWifi(device.id) : null;

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { router } from 'expo-router';
+import { router, type Href } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 import { QrScanner } from '@/components/setup/QrScanner';
 import { SetupScreen } from '@/components/setup/SetupScreen';
@@ -30,7 +30,7 @@ export default function SetupScanScreen() {
     setDevice(id, mac);
     setError(null);
     haptic.confirm();
-    router.push('/setup/bluetooth');
+    router.push('/setup/choose' as Href); // an online puck: keep its Wi-Fi or change it, before any Bluetooth
   };
 
   const handleScanned = (data: string) => {

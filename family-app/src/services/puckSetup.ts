@@ -3,6 +3,8 @@ import { config } from '@/lib/config';
 import { topicId } from '@/lib/thandaContract';
 import { readJson } from '@/services/storage';
 import { loadPuckKeys, savePuckKey, signForAnyPuck } from './puckKeys';
+import { toHex } from '@/lib/hmac';
+import { getRandomBytes } from 'expo-crypto';
 
 
 /**
@@ -58,7 +60,7 @@ type Subscription = import('react-native-ble-plx').Subscription;
 
 let managerPromise: Promise<BleManager> | null = null;
 /** Simulated setup only in the demo build and in a browser. On a phone, setup always talks to a real puck. */
-function usesMockBle(): boolean {
+export function usesMockBle(): boolean {
   return config.useMock || Platform.OS === 'web';
 }
 
@@ -532,6 +534,40 @@ export async function puckSetupOverWifi(deviceId: string): Promise<string | null
     }
   }
   return null;
+}
+
+/**
+ * Pairs this phone with an online puck using the family's AC remote (firmware 0.9.2+): the puck waits 60 seconds for
+ * a press on the remote pointed at it, then hands this phone its key. Needs the phone on the same Wi-Fi as the puck.
+ * Resolves with the puck's id when paired; rejects with 'timeout' (no press heard), 'network' or 'failed' (busy).
+ */
+export async function pairWithRemote(deviceId: string, signal?: AbortSignal): Promise<string> {
+  const ip = await readJson<string | null>(`tg.puckIp.${topicId(deviceId)}`, null);
+  if (!ip) throw new PuckSetupError('network');
+  const nonce = toHex(getRandomBytes(16));
+  try {
+    await fetchJson(`http://${ip}/pair`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ nonce }) });
+  } catch (err) {
+    throw new PuckSetupError(err instanceof Error && err.message === '409' ? 'failed' : 'network');
+  }
+  const until = Date.now() + 62_000;
+  while (Date.now() < until) {
+    if (signal?.aborted) throw new PuckSetupError('timeout');
+    await new Promise((r) => setTimeout(r, 1000));
+    try {
+      const r = (await fetchJson(`http://${ip}/pair?nonce=${nonce}`)) as { key?: unknown; id?: unknown };
+      if (typeof r.key === 'string') {
+        const id = typeof r.id === 'string' ? r.id : deviceId;
+        await savePuckKey(id, r.key);
+        if (id.toLowerCase() !== deviceId.toLowerCase()) await savePuckKey(deviceId, r.key);
+        return id;
+      }
+    } catch (err) {
+      if (err instanceof Error && err.message === '410') throw new PuckSetupError('timeout');
+      // a missed answer: ask again next second
+    }
+  }
+  throw new PuckSetupError('timeout');
 }
 
 /** Listens to the puck's setup answers on whichever link this id uses. */
