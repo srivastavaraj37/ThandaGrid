@@ -23,6 +23,7 @@
 #include <WebServer.h>
 #include <LittleFS.h>
 #include <esp_sntp.h>
+#include <lwip/dns.h>
 #include <mbedtls/md.h>
 #include <esp_random.h>
 
@@ -1530,8 +1531,11 @@ void ensureMqtt() {
     if (mqttFails < 250) mqttFails++;
     char tlsError[100] = "";
     mqttNet.lastError(tlsError, sizeof tlsError);
-    snprintf(mqttLastError, sizeof mqttLastError, "state %d%s%s, largest block %u", mqtt.state(),
-             tlsError[0] ? ", TLS: " : "", tlsError, (unsigned)ESP.getMaxAllocHeap());
+    IPAddress hostIp;
+    const bool named = WiFi.hostByName(MQTT_HOST, hostIp) == 1 && hostIp != IPAddress(0, 0, 0, 0);
+    snprintf(mqttLastError, sizeof mqttLastError, "state %d%s%s, largest block %u, cloud name lookup %s %s", mqtt.state(),
+             tlsError[0] ? ", TLS: " : "", tlsError, (unsigned)ESP.getMaxAllocHeap(), named ? "ok" : "FAILED",
+             named ? hostIp.toString().c_str() : "");
     Serial.printf("[mqtt] connect failed, state %d, free heap %u, largest block %u%s%s\n", mqtt.state(),
                   ESP.getFreeHeap(), ESP.getMaxAllocHeap(), tlsError[0] ? ", TLS: " : "", tlsError);
     static bool probed = false;
@@ -2124,7 +2128,15 @@ void syncClock() {
   const bool wifiUp = WiFi.status() == WL_CONNECTED;
   if (wifiUp && !wifiWasUp) {
     Serial.printf("[wifi] connected, %lu s after power-on\n", millis() / 1000UL);
-    if (!timeKnown()) { configTzTime(TZ_INFO, "time.google.com", "pool.ntp.org", "time.cloudflare.com"); lastAsk = millis(); }
+    // Some phone hotspots do not answer the puck's name lookups: Google's DNS first, the network's own as backup.
+    const IPAddress own = WiFi.dnsIP(0);
+    ip_addr_t d0, d1;
+    IP_ADDR4(&d0, 8, 8, 8, 8);
+    dns_setserver(0, &d0);
+    if (own != IPAddress(0, 0, 0, 0) && own != IPAddress(8, 8, 8, 8)) { IP_ADDR4(&d1, own[0], own[1], own[2], own[3]); dns_setserver(1, &d1); }
+    Serial.printf("[wifi] name lookups: 8.8.8.8, then %s\n", own.toString().c_str());
+    // the last time server is a plain address (Google's), so the clock can come even without name lookups
+    if (!timeKnown()) { configTzTime(TZ_INFO, "time.google.com", "pool.ntp.org", "216.239.35.0"); lastAsk = millis(); }
   }
   wifiWasUp = wifiUp;
   if (timeKnown()) {
