@@ -163,6 +163,9 @@ tg::Controller ctrl(DEVICE_NUM);
 
 // ---------- state ----------
 struct Dr { bool active = false; uint32_t start = 0, end = 0; } dr;
+static const char* T_DR_HTTPS = "https:dr";   // the same request, read from the website when MQTT is blocked
+String drVia = "";                             // how the latest grid help request came: MQTT or HTTPS
+uint32_t drHeardMs = 0;
 uint32_t optedOutStart = 0;        // DR request the family declined ("Not today")
 bool acWanted = true;              // follows the family's remote, the app and the AC command
 int8_t pendingUserSet = -1;        // set by the family's remote or "I feel hot", consumed by the next step
@@ -1317,7 +1320,9 @@ void onMessage(char* topic, byte* payload, unsigned int len) {
 }
 
 void cloudMessage(const String& t, const char* payload, unsigned int len) {
-  if (t == T_DR) {
+  if (t == T_DR || t == T_DR_HTTPS) {
+    drVia = t == T_DR ? "MQTT" : "HTTPS";
+    drHeardMs = millis();
     if (len == 0) { dr = Dr(); return; }
     JsonDocument d;
     if (deserializeJson(d, payload, len)) return;
@@ -1552,6 +1557,46 @@ void ensureMqtt() {
   }
 }
 
+// DISCOM grid help request over HTTPS (port 443), only while MQTT is not connected: some networks block the MQTT
+// ports. Asked once a minute; a change goes to the main loop like an MQTT message (cloudMessage, T_DR_HTTPS).
+void pollDrOverHttps() {
+  static uint32_t lastAsk = 0;
+  static String lastBody = "-";
+  if (cloudUp || (lastAsk && millis() - lastAsk < 60000UL)) return;
+  lastAsk = millis();
+  String url = API_TELEMETRY_URL;
+  const int at = url.indexOf("/api/");
+  if (at < 0) return;
+  url = url.substring(0, at) + "/api/dr?feeder=" + FEEDER_ID;
+  WiFiClientSecure net;
+  net.setCACert(HTTPS_ROOT_CA);   // Vercel
+  HTTPClient http;
+  http.setTimeout(6000);
+  if (!http.begin(net, url)) return;
+  const int code = http.GET();
+  String body;
+  if (code == 200) {
+    JsonDocument d;
+    if (!deserializeJson(d, http.getString())) {
+      JsonVariantConst r = d["dr"];
+      if (r.isNull()) body = "";
+      else {
+        JsonDocument o;
+        o["active"] = r["active"] | false; o["start"] = r["start"] | 0; o["end"] = r["end"] | 0;
+        serializeJson(o, body);
+      }
+      if (body != lastBody) {
+        lastBody = body;
+        CloudOut m{strdup(T_DR_HTTPS), strdup(body.c_str()), false};
+        if (!m.topic || !m.body || xQueueSend(cloudInQ, &m, 0) != pdTRUE) { free(m.topic); free(m.body); }
+      }
+    }
+  } else {
+    Serial.printf("[dr] website request check failed: HTTP %d\n", code);
+  }
+  http.end();
+}
+
 // The cloud task: keeps the secure MQTT connection, publishes, and sends the web posts. It may block for seconds
 // when the internet is slow or missing; nothing else waits for it.
 void cloudTask(void*) {
@@ -1575,6 +1620,7 @@ void cloudTask(void*) {
       if (cloudUp) mqtt.publish(m.topic, m.body, m.retain);
       free(m.topic); free(m.body);
     }
+    pollDrOverHttps();
     if (xQueueReceive(cloudPostQ, &m, 0) == pdTRUE) {
       String body(m.body);
       free(m.topic); free(m.body);
@@ -2030,7 +2076,9 @@ void serveLocal() {
                   : rawMode ? String("copied remote signal") : typeToString(acProtocol);
 #endif
       t += String("\ncloud (MQTT): ") + (cloudUp ? "connected" : "NOT connected") + " (state " + (int)cloudState + "), uptime " + millis() / 1000 + "s" +
-           (mqttLastError[0] ? String("\nlast cloud failure: ") + mqttLastError : String(""));
+           (mqttLastError[0] ? String("\nlast cloud failure: ") + mqttLastError : String("")) +
+           "\ngrid request: " + (drHeardMs ? (dr.active ? String("ACTIVE, start ") + dr.start + ", end " + dr.end : String("none")) +
+           ", came by " + drVia + ", " + (millis() - drHeardMs) / 1000 + " s ago" : String("nothing heard yet"));
       t += String("\nmemory free ") + ESP.getFreeHeap() + ", largest block " + ESP.getMaxAllocHeap() + ", clock " + (timeKnown() ? "set" : "NOT set") + ", Wi-Fi signal " + WiFi.RSSI() + " dBm";
       t += String("\ncloud task: ") + (cloudTaskHandle ? String("running, least stack left ") + (unsigned)uxTaskGetStackHighWaterMark(cloudTaskHandle) + " bytes" : String("not started (Bluetooth setup is on)"));
       t += String("\nlast restart reason: ") + (int)esp_reset_reason() + " (1 power-on, 3 software, 4 crash, 5/6/7 watchdog, 9 brown-out)";

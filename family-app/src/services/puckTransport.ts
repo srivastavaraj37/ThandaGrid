@@ -1,5 +1,5 @@
 import { AppState, type NativeEventSubscription } from 'react-native';
-import { config } from '@/lib/config';
+import { apiUrl, config } from '@/lib/config';
 import { readJson, writeJson } from '@/services/storage';
 import type { ConnectionState, Telemetry } from '@/lib/types';
 import { INITIAL_TELEMETRY } from '@/data/mock';
@@ -248,6 +248,39 @@ export class MqttPuckTransport implements PuckTransport {
   private lastLocalAt = 0;
   private newestTs = 0;   // the puck's time of the newest reading shown
   private deviceKey = '';
+  private drTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastDrText = '-';
+
+  /**
+   * DISCOM grid help request from the website over HTTPS, once a minute, only while MQTT is not connected (some
+   * networks block the MQTT ports). The same handler as the MQTT message; a change is passed on once.
+   */
+  private async pollDr() {
+    this.drTimer = null;
+    if (!this.handlers) return;
+    const url = apiUrl(`/api/dr?feeder=${FEEDER_ID}`);
+    if (url && !this.client?.connected && AppState.currentState === 'active') {
+      const ctrl = new AbortController();
+      const timeout = setTimeout(() => ctrl.abort(), 8000);
+      try {
+        const res = await fetch(url, { signal: ctrl.signal, cache: 'no-store' });
+        if (res.ok) {
+          const body = (await res.json()) as { dr?: DrMessage | null };
+          const dr = body.dr && typeof body.dr.active === 'boolean' ? body.dr : null;
+          const text = JSON.stringify(dr);
+          if (text !== this.lastDrText && this.handlers) {
+            this.lastDrText = text;
+            this.handlers.onGridRequest?.(dr);
+          }
+        }
+      } catch {
+        // not reached: asked again next minute
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+    if (this.handlers) this.drTimer = setTimeout(() => void this.pollDr(), 60_000);
+  }
 
   private localFresh() {
     return Date.now() - this.lastLocalAt < LOCAL_FRESH_MS;
@@ -351,6 +384,8 @@ export class MqttPuckTransport implements PuckTransport {
     }
     this.handlers = handlers;
     handlers.onConnection('connecting');
+    this.lastDrText = '-';
+    this.drTimer = setTimeout(() => void this.pollDr(), 3000);
     const id = topicId(deviceId);
     // the direct link starts at once from the address the puck reported last time
     this.deviceKey = `tg.puckIp.${id}`;
@@ -506,6 +541,8 @@ export class MqttPuckTransport implements PuckTransport {
     if (this.blipTimer) clearTimeout(this.blipTimer);
     if (this.localTimer) clearTimeout(this.localTimer);
     this.localTimer = null;
+    if (this.drTimer) clearTimeout(this.drTimer);
+    this.drTimer = null;
     this.appStateSub?.remove();
     this.appStateSub = null;
     this.client?.end(true);

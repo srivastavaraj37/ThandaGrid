@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppRuntime } from "@/components/app-runtime";
 import { SimBadge } from "@/components/ui/badges";
 import { apiUrl, config, isDiscomApp } from "@/lib/config";
+import type { DrMessage } from "@/lib/contract";
 import { useDevice } from "@/lib/use-device";
 import { BriefCard } from "./brief-card";
 import { ForecastCard } from "./forecast-card";
@@ -29,6 +30,18 @@ function maxLoading(r: FeederResult, series: Float64Array): number {
   let m = 0;
   for (let i = PEAK_FROM; i < PEAK_TO + 60; i++) m = Math.max(m, loadingPct(r.def, series[i], i));
   return m;
+}
+
+/** The grid help request saved on the website too, read over HTTPS by pucks and phones without MQTT. */
+function postDr(feeder: string, msg: DrMessage): Promise<boolean> {
+  return fetch(apiUrl("/api/dr"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ feeder, ...msg }),
+  }).then(
+    (r) => r.ok,
+    () => false,
+  );
 }
 
 export function DiscomApp() {
@@ -77,16 +90,19 @@ export function DiscomApp() {
     setAskOpen(false);
     // real devices on this feeder get the retained DR message (only Feeder 1 has the real puck)
     const now = Math.floor(Date.now() / 1000);
-    const sent = device.publishDr(selectedId, {
+    const msg = {
       active: true,
       start: now,
       end: now + (EVENT_TO - idx) * 60,
       reason: `${selDef.name}: DISCOM asks for help in the evening peak`,
-    });
-    // say plainly when the request for the real puck never reached the cloud (it is never shown as sent)
+    };
+    // two ways: MQTT (instant) and the website (HTTPS, for pucks and phones whose network blocks the MQTT ports)
+    const viaMqtt = device.publishDr(selectedId, msg).catch(() => false);
+    const viaWeb = postDr(selectedId, msg);
+    // say plainly when the request for the real puck reached neither (it is never shown as sent)
     if (selDef.hasLiveDevice) {
       setLiveSend(null);
-      void sent.then((ok) => setLiveSend(ok ? "sent" : "failed"), () => setLiveSend("failed"));
+      void Promise.all([viaMqtt, viaWeb]).then(([a, b]) => setLiveSend(a || b ? "sent" : "failed"));
     }
     void fetch(apiUrl("/api/notify"), {
       method: "POST",
@@ -100,7 +116,9 @@ export function DiscomApp() {
     (feederId: string) => {
       endEvent(feederId);
       const now = Math.floor(Date.now() / 1000);
-      void publishDr(feederId, { active: false, start: now, end: now, reason: "ended by DISCOM" });
+      const msg = { active: false, start: now, end: now, reason: "ended by DISCOM" };
+      void publishDr(feederId, msg).catch(() => false);
+      void postDr(feederId, msg);
     },
     [endEvent, publishDr],
   );
