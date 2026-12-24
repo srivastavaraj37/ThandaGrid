@@ -18,6 +18,7 @@ import { config } from '@/lib/config';
 import { puckView } from '@/lib/liveState';
 import { useTranslation } from '@/i18n';
 import { useNow } from '@/lib/useNow';
+import { gridHelpTiming } from '@/lib/gridWindow';
 import {
   formatAgo,
   formatClock,
@@ -63,6 +64,7 @@ export default function HomeScreen() {
   } = useApp();
   const { t, language } = useTranslation();
   const now = useNow(5_000);
+  const gridTiming = activeGridHelp ? gridHelpTiming(now, activeGridHelp.endsAt, telemetry.slot) : null;
   const reduced = useReducedMotion();
   const view = puckView(settings.mockMode, telemetry, connection, now, onlineSince, puckStartingUntil);
   // The last real reading never disappears: when the puck is away it stays, clearly marked as the last one.
@@ -216,10 +218,15 @@ export default function HomeScreen() {
               {t('home.demoTime', { time: formatClock(telemetry.minute) })}
             </T>
           ) : null}
-          {/* the puck's own status line already says it is helping and until when: never two different times */}
+          {/* the puck's own status line already says it is helping and until when: never two different times.
+              Outside the evening window the request waits: say when it starts, or that this one never reaches it. */}
           {activeGridHelp && telemetry.puckMode !== 'EVENT' ? (
             <T variant="caption" tone="muted" style={styles.gridHelpNote}>
-              Helping the grid until {activeGridHelp.untilLabel}
+              {gridTiming?.kind === 'later'
+                ? t('home.gridHelpLater', { time: formatClock(new Date(gridTiming.at).getHours() * 60 + new Date(gridTiming.at).getMinutes()), temp: toDisplayTemp(28, settings.unit), unit: settings.unit === 'fahrenheit' ? '°F' : '°C' })
+                : gridTiming?.kind === 'never'
+                  ? t('home.gridHelpNever', { time: activeGridHelp.untilLabel })
+                  : t('home.gridHelpUntil', { until: activeGridHelp.untilLabel })}
             </T>
           ) : null}
           </View>
@@ -332,7 +339,7 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
   page: { flexGrow: 1 },
   hero: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', paddingVertical: spacing.xs },
   planLink: { marginTop: spacing.sm },
-  gridHelpNote: { marginTop: spacing.xs },
+  gridHelpNote: { marginTop: spacing.xs, textAlign: 'center', paddingHorizontal: spacing.screen },
   demoNote: { marginTop: spacing.xs, textAlign: 'center', paddingHorizontal: spacing.screen },
   surface: {
     backgroundColor: colors.cream,

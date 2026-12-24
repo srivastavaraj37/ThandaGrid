@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { AppState } from 'react-native';
 import { apiUrl, config } from '@/lib/config';
 import { puckOf, roomId, roomOf } from '@/lib/rooms';
+import { gridHelpTiming } from '@/lib/gridWindow';
 import { HOLD_MS, PUCK_START_GRACE_MS, type FamilyRequest, usesLocalSession, withFamilyRequest } from '@/lib/liveState';
 import { FEEDER_ID } from '@/lib/thandaContract';
 import type {
@@ -776,7 +777,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         answeredRef.current.add(id);
         void writeJson(STORAGE_KEYS.gridAnswered, [...answeredRef.current].slice(-20));
         // The puck does the rest: it holds 28 °C from 6:30 PM to midnight (its own slot), with the fan turned up.
-        command({ type: 'EVENT_REPLY', accept }, accept ? { puckMode: 'EVENT' } : {});
+        // shown as helping at once only inside the evening window; outside it the puck waits (home says until when)
+        const dr0 = drRef.current;
+        const helpingNow = accept && (!dr0 || gridHelpTiming(Date.now(), dr0.end * 1000, telemetry.slot).kind === 'now');
+        command({ type: 'EVENT_REPLY', accept }, helpingNow ? { puckMode: 'EVENT' } : {});
         if (accept) {
           const dr = drRef.current;
           const end = new Date();
