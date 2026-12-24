@@ -241,9 +241,9 @@ export const en = {
     unitFahrenheit: '°F',
     notifications: 'Notifications',
     privacy: 'Privacy',
-    privacySubtitle: 'Only room temperature leaves your home',
+    privacySubtitle: 'Your passwords stay home',
     privacyBody:
-      'Your Wi-Fi password, AC remote codes, and daily schedule stay on your puck. Only room temperature and comfort preferences leave your home for grid savings.',
+      'Your Wi-Fi password and AC remote codes never leave your puck. Room readings, the AC setting and your comfort choices go to our cloud, only to show your savings and learn what suits you.',
     puckStatus: 'Puck status',
     firmware: 'Firmware',
     wifiSignal: 'Wi-Fi signal',
@@ -317,8 +317,8 @@ export const en = {
     problemBody: 'Peak hours push up bills and put strain on the grid.',
     howTitle: 'Comfort, with less power',
     howBody: 'ThandaPuck keeps your room comfortable while using less power.',
-    privacyTitle: 'Only temperature is shared',
-    privacyBody: 'Your Wi-Fi password and remote codes stay home. Only room temperature is shared.',
+    privacyTitle: 'Your passwords stay home',
+    privacyBody: 'Your Wi-Fi password and remote codes stay on the puck. Only room readings and your AC choices are shared.',
     chooseLanguage: 'Choose your language',
   },
   signIn: {
