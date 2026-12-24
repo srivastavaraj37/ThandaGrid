@@ -88,3 +88,39 @@ export class ComfortLearner {
     this.w = m.map((row, i) => row[N] / row[i]);
   }
 }
+
+/**
+ * The comfort profile the cloud works out from the family's whole history (lib/comfort-model.ts), as the puck
+ * keeps it (tg_learn.h CloudProfile): the room and humidity response plus eight 3-hour parts of the day.
+ */
+export interface CloudProfile {
+  at: number; // when the cloud made it, unix seconds
+  n: number; // choices it was learned from
+  w: [number, number, number]; // overall, room, humidity
+  band: number[]; // 8 values, 0-3 h first
+}
+
+export const PROFILE_BANDS = 8;
+export const bandOf = (minute: number) => clamp(Math.floor(minute / 180), 0, PROFILE_BANDS - 1);
+
+export function profilePredict(p: CloudProfile | null | undefined, roomC: number, rh: number, minute: number): number {
+  if (!p || !p.at || !p.n) return 0;
+  const x = features(roomC, rh, minute);
+  return clamp(p.w[0] + p.w[1] * x[1] + p.w[2] * x[2] + (p.band[bandOf(minute)] ?? 0), -MAX_PREF, MAX_PREF);
+}
+
+/** 8 cloud choices count like 1 recent tap, at most 3: fresh taps still lead. */
+export const profileWeight = (p: CloudProfile | null | undefined) => (p && p.at && p.n ? Math.min(p.n, 24) * 0.125 : 0);
+
+/** The puck's own recent learning and the cloud profile, each weighted by how much it has seen. */
+export function blendPref(own: ComfortLearner, p: CloudProfile | null | undefined, roomC: number, rh: number, minute: number): number {
+  const ownW = own.examples() ? own.A[0][0] : 0;
+  const cloudW = profileWeight(p);
+  if (ownW + cloudW <= 0) return 0;
+  const y = (ownW * own.predict(roomC, rh, minute) + cloudW * profilePredict(p, roomC, rh, minute)) / (ownW + cloudW);
+  return clamp(y, -MAX_PREF, MAX_PREF);
+}
+
+export function blendOffset(own: ComfortLearner, p: CloudProfile | null | undefined, roomC: number, rh: number, minute: number): number {
+  return lround(blendPref(own, p, roomC, rh, minute));
+}

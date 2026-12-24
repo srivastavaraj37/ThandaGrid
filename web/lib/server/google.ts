@@ -21,6 +21,27 @@ export function serviceAccount(): ServiceAccount | null {
   }
 }
 
+/** Why FIREBASE_SERVICE_ACCOUNT cannot be used, in words that never include any part of its value; null when fine. */
+export function serviceAccountProblem(): string | null {
+  const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
+  if (!raw || !raw.trim()) return "not set";
+  const t = raw.trim();
+  let text: string;
+  if (t.startsWith("{")) text = t;
+  else if (/^[A-Za-z0-9+/=_-]+$/.test(t)) text = Buffer.from(t, "base64").toString("utf8");
+  else return t.startsWith('"') || t.startsWith("'") ? "wrapped in quotes: paste the JSON file's text as it is" : "not JSON and not base64 JSON";
+  let sa: Record<string, unknown>;
+  try {
+    sa = JSON.parse(text);
+  } catch {
+    return t.startsWith("{") ? "starts like JSON but does not parse (cut short or edited?)" : "base64 that is not JSON";
+  }
+  const missing = ["project_id", "client_email", "private_key"].filter((k) => typeof sa[k] !== "string" || !sa[k]);
+  if (missing.length) return `JSON without ${missing.join(", ")} (is it the service account key file?)`;
+  if (!String(sa.private_key).includes("BEGIN PRIVATE KEY")) return "private_key is not a PEM key";
+  return null;
+}
+
 const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
 
 /** A JWT signed with the service account's key (RS256). */

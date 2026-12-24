@@ -33,11 +33,14 @@ export interface Telemetry {
   nudge?: number; // a "Too cold" / "Too warm" tap in force, C
   timerAt?: number; // firmware 0.9.0+: the family's timer, unix seconds, with timerOn (AC on or off then)
   timerOn?: boolean;
+  profAt?: number; // firmware 0.9.1+: the cloud comfort profile in use (made at, unix seconds), with profN choices
+  profN?: number;
   lim?: number; // firmware 0.8.1+: the plan's limit is reached now, 1 = no cooler, 2 = no warmer, 3 = neither
   teach?: number[]; // taught remote: rule temperatures (25 to 28) not taught yet
 }
 
-export type DeviceEventType = "IR_SENT" | "USER_OVERRIDE" | "COMFORT_GUARD" | "EVENT_START" | "EVENT_END" | "BOOT" | "FEEL_HOT" | "EVENT_REPLY" | "SENSOR_ERROR" | "SENSOR_OK";
+export type DeviceEventType = "IR_SENT" | "USER_OVERRIDE" | "COMFORT_GUARD" | "EVENT_START" | "EVENT_END" | "BOOT" | "FEEL_HOT" | "EVENT_REPLY" | "SENSOR_ERROR" | "SENSOR_OK"
+  | "FEEDBACK" | "LEARNED" | "LEARN_RESET" | "BACK_TO_PLAN" | "TIMER" | "PROFILE" | "RULE_HELD";
 export interface DeviceEvent {
   ts: number;
   type: DeviceEventType;
@@ -58,6 +61,8 @@ export type Command =
   | { type: "LEARN_RESET" }
   | { type: "TIMER"; inMin: number; on: boolean } // firmware 0.9.0+: the family's timer, AC off or on in inMin minutes
   | { type: "TIMER_CANCEL" }
+  | { type: "PROFILE"; at: number; n: number; w: [number, number, number]; band: number[] }
+  | { type: "PROFILE_CLEAR" }
   | { type: "SET"; setC: number };
 
 /** DISCOM -> all devices on a feeder, retained. */

@@ -3,6 +3,7 @@
 
 import { phoneOtpConfigured } from "@/lib/server/phoneOtp";
 import { fcmConfigured } from "@/lib/server/fcm";
+import { serviceAccountProblem } from "@/lib/server/google";
 import { geminiConfigured, geminiModel } from "@/lib/server/gemini";
 import { json, preflight } from "@/lib/server/http";
 import { real } from "@/lib/config";
@@ -22,6 +23,8 @@ export async function GET(req: Request) {
     push_family_app_expo: { configured: !!service, note: "Expo push needs no key; tokens are stored in Supabase" },
     push_discom_app_fcm: { configured: fcmConfigured() && !!service },
     family_phone_sign_in: { configured: phoneOtpConfigured() },
+    // family account backup and the cloud comfort profile check the family's sign-in with this key
+    firebase_service_account: { configured: serviceAccountProblem() === null, problem: serviceAccountProblem() },
   };
   if (new URL(req.url).searchParams.get("db") === "1" && supabaseUrl && service) {
     const tables: Record<string, boolean> = {};
