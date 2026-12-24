@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ReactNode } from 'react';
 import { AppState } from 'react-native';
 import { apiUrl, config } from '@/lib/config';
+import { puckOf, roomId, roomOf } from '@/lib/rooms';
 import { HOLD_MS, PUCK_START_GRACE_MS, type FamilyRequest, usesLocalSession, withFamilyRequest } from '@/lib/liveState';
 import { FEEDER_ID } from '@/lib/thandaContract';
 import type {
@@ -91,7 +92,8 @@ interface AppContextValue {
   /** "Try the demo puck": simulated puck, no account; goes straight to Home */
   startDemo: () => void;
   selectDevice: (id: string) => void;
-  renameDevice: (id: string, room: string) => void;
+  /** names a room; `onPuck` (from Add room) adds room n of that puck as a new entry */
+  renameDevice: (id: string, room: string, onPuck?: { puck: string; room: number }) => void;
   removeDevice: (id: string) => void;
   setPower: (on: boolean) => void;
   setSetTemp: (celsius: number) => void;
@@ -390,6 +392,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!isReady) return;
     const targetId = device.id;
+    const puck = puckOf(device);
     // the demo puck never starts from a real reading
     const cached = telemetryByDevice[targetId];
     const initial = cached && !cached.live ? cached : INITIAL_TELEMETRY;
@@ -397,7 +400,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const transport = createPuckTransport(settings.mockMode);
     transportRef.current = transport;
     transport.start(
-      targetId,
+      puck,
       {
         onTelemetry: (incoming) => {
           // The puck applies a choice on its next minute step, and may hold the AC signal back for up to 5 minutes.
@@ -475,8 +478,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const next: Telemetry = { ...telemetryRef.current, ...optimistic };
       telemetryRef.current = next;
       setTelemetryByDevice((prev) => ({ ...prev, [device.id]: next }));
-      transportRef.current?.command(device.id, cmd).then((sent) => { if (sent === false) notSent(); }, notSent);
+      transportRef.current?.command(puckOf(device), cmd).then((sent) => { if (sent === false) notSent(); }, notSent);
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [device.id, settings.mockMode],
   );
 
@@ -490,11 +494,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (telemetryRef.current.profAt) command({ type: 'PROFILE_CLEAR' }, { profAt: undefined, profN: undefined });
       return;
     }
+    if (roomOf(device) !== 0) return; // the cloud history is per puck: only its first room uses the cloud profile
     const last = profileSyncRef.current;
     if (last && last.device === device.id && Date.now() - last.at < 6 * 3600_000) return;
     profileSyncRef.current = { device: device.id, at: Date.now() };
     const forDevice = device.id;
-    void fetchComfortProfile(forDevice).then((r) => {
+    void fetchComfortProfile(puckOf(device)).then((r) => {
       if (!r) {
         profileSyncRef.current = null; // server not reached: try again next time the puck comes online
         return;
@@ -502,7 +507,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!r.profile || forDevice !== device.id || connectionRef.current !== 'online') return;
       command({ type: 'PROFILE', ...r.profile });
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connection, device.id, settings.mockMode, settings.cloudComfort, userId, command]);
+
+  // One puck, many rooms: when the family picks a room, the puck switches to that room's remote and learning.
+  const roomAskRef = useRef(0);
+  const liveRoom = telemetryByDevice[device.id]?.room;
+  useEffect(() => {
+    if (settings.mockMode || connection !== 'online' || liveRoom === undefined) return;
+    const want = roomOf(device);
+    if (liveRoom === want || Date.now() - roomAskRef.current < 10_000) return;
+    roomAskRef.current = Date.now();
+    command({ type: 'ROOM', room: want });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [connection, device.id, liveRoom, settings.mockMode, command]);
 
   const selectDevice = useCallback((id: string) => {
     setActiveDeviceId(id);
@@ -510,9 +528,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const renameDevice = useCallback(
-    (id: string, room: string) => {
+    (puckOrRoomId: string, room: string, onPuck?: { puck: string; room: number }) => {
       const trimmed = room.trim();
       if (!trimmed) return;
+      const id = onPuck ? roomId(onPuck.puck, onPuck.room) : puckOrRoomId;
       // Setup can finish with a freshly scanned puck, not just a seeded demo device.
       const exists = allDevices.some((d) => d.id === id);
       const next = exists
@@ -524,6 +543,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
               room: trimmed,
               online: true,
               firmwareVersion: '1.0.0',
+              ...(onPuck && onPuck.room > 0 ? { puckId: onPuck.puck, puckRoom: onPuck.room } : {}),
             },
             ...allDevices,
           ];

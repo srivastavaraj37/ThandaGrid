@@ -120,6 +120,7 @@
   volatile bool pendingStatusBle = false;   // asked over Bluetooth: the answer may carry the pairing key
   volatile uint8_t wifiLostReason = 0;      // why the last Wi-Fi join failed (ESP-IDF reason code)
   volatile int pendingTry = -1, pendingPick = -1;   // brand search: try brand i / keep brand i
+  volatile int pendingRoom = -1;                    // adding a room: switch to room n before teaching its remote
   String pendingSsid, pendingPass;
   // Setup also works over the home Wi-Fi (http://<puck>/setup) once Bluetooth is off: the same requests and the
   // same answers. The last answers are kept here for the app to collect.
@@ -216,6 +217,13 @@ uint32_t urgentUntilMs = 0;        // no slow web posts while the family is usin
 struct CloudOut { char* topic; char* body; bool retain; };   // topic null = web post
 QueueHandle_t cloudOutQ = nullptr, cloudPostQ = nullptr, cloudInQ = nullptr;
 volatile bool cloudUp = false;     // MQTT connected (written by the cloud task, read anywhere)
+
+// One puck, many rooms: each room keeps its own remote signals, AC brand and comfort learning. Room 0 uses the
+// original names (nothing stored before is lost); room n adds "_r<n>". The family switches rooms from the app.
+uint8_t roomNo = 0;
+String rk(const char* k) { return roomNo ? String(k) + "_r" + roomNo : String(k); }
+#define RK(k) rk(k).c_str()
+void loadRoom();
 volatile int cloudState = -1;
 TaskHandle_t cloudTaskHandle = nullptr;
 uint8_t mqttFails = 0;
@@ -424,6 +432,8 @@ void takeSetupRequest(JsonDocument& d, bool overBle) {
     pendingTry = d["i"] | 0;
   } else if (!strcmp(type, "pick")) {
     pendingPick = d["i"] | 0;
+  } else if (!strcmp(type, "room")) {
+    pendingRoom = d["room"] | -1;
   } else if (!strcmp(type, "teachstart")) {
     pendingTeachKeep = d["keep"] | false;
     pendingTeachStart = true;
@@ -616,6 +626,18 @@ void handleBleActions() {
     WiFi.scanDelete();
     bleSend(String("{\"type\":\"scan\",\"ok\":true,\"count\":") + sent + "}");
   }
+  if (pendingRoom >= 0) {
+    const int r = pendingRoom; pendingRoom = -1;
+    const bool ok = r <= 7;
+    if (ok && r != roomNo) {
+      roomNo = (uint8_t)r;
+      prefs.putUChar("room", roomNo);
+      loadRoom();
+      sendEvent("ROOM", String("new room ") + r + " set up: its own remote and comfort learning");
+      Serial.printf("[room] room %d in use\n", r);
+    }
+    bleSend(String("{\"type\":\"room\",\"ok\":") + (ok ? "true" : "false") + ",\"room\":" + roomNo + "}");
+  }
 #ifdef USE_IR
   if (pendingTry >= 0) {
     int i = pendingTry; pendingTry = -1;
@@ -631,9 +653,9 @@ void handleBleActions() {
   if (pendingPick >= 0) {
     int i = pendingPick; pendingPick = -1;
     if (i < (int)brandCount) {
-      acProtocol = brandList[i]; rawMode = false; taught = false; prefs.putBool("taught", false);
-      prefs.putBool("picked", true);   // the family chose a brand themselves: the taught signals stay unused
-      prefs.putInt("acproto", (int)acProtocol); prefs.putBool("raw", false);
+      acProtocol = brandList[i]; rawMode = false; taught = false; prefs.putBool(RK("taught"), false);
+      prefs.putBool(RK("picked"), true);   // the family chose a brand themselves: the taught signals stay unused
+      prefs.putInt(RK("acproto"), (int)acProtocol); prefs.putBool(RK("raw"), false);
       Serial.printf("[ir] AC brand chosen by the family: %s\n", typeToString(acProtocol).c_str());
       bleSend(String("{\"type\":\"remote\",\"code\":\"") + typeToString(acProtocol) + "\"}");
     }
@@ -710,7 +732,7 @@ void handleBleActions() {
     } else if (taughtMask >> 16) {     // at least one temperature was taught
       teaching = false;
       taught = true; rawMode = false;
-      prefs.putBool("taught", true); prefs.putBool("raw", false); prefs.putBool("picked", false);
+      prefs.putBool(RK("taught"), true); prefs.putBool(RK("raw"), false); prefs.putBool(RK("picked"), false);
       Serial.printf("[teach] done, slots %08lx, power %s\n", (unsigned long)taughtMask, taughtToggle ? "toggle" : "separate on/off");
       bleSend("{\"type\":\"remote\",\"code\":\"TAUGHT\"}");
     } else {
@@ -799,7 +821,7 @@ void sendToAc(const tg::Outputs& o) {
       if (t > 0 && sendSlot(t)) did += String(t) + " C" + (t != o.setC ? String(" (nearest taught to ") + o.setC + " C)" : String(""));
       else did += "no temperature taught";
     }
-    if (!autoSend && acPowerBelief != o.acOn) { acPowerBelief = o.acOn; prefs.putBool("acpow", acPowerBelief); }
+    if (!autoSend && acPowerBelief != o.acOn) { acPowerBelief = o.acOn; prefs.putBool(RK("acpow"), acPowerBelief); }
     Serial.printf("[ir] taught remote signal: %s (GPIO %d)\n", did.c_str(), PIN_IR_LED);
     sendLog[sendLogNext] = String(millis() / 1000) + "s taught signal: " + did + ", " + why + "; " + lastEcho;
     sendLogNext = (sendLogNext + 1) % 6;
@@ -843,7 +865,7 @@ void sendToAc(const tg::Outputs& o) {
   if (sent && acPowerBelief != s.power) {
     acPowerBelief = s.power;
 #ifdef USE_BLE_SETUP
-    prefs.putBool("acpow", acPowerBelief);
+    prefs.putBool(RK("acpow"), acPowerBelief);
 #endif
   }
   Serial.printf("[ir] %s %s %d C as %s on GPIO %d\n", sent ? "sent" : "NOT sent (brand not supported):",
@@ -961,7 +983,7 @@ void readSerialCommands() {
   }
 }
 
-String slotPath(int slot) { return String("/ac_") + slot + ".bin"; }
+String slotPath(int slot) { return (roomNo ? String("/r") + roomNo + "_" : String("/ac_")) + slot + ".bin"; }
 
 bool saveSlot(int slot, const uint16_t* buf, uint16_t n) {
   File f = LittleFS.open(slotPath(slot), "w");
@@ -1099,9 +1121,9 @@ bool useCapturedSignal() {
     memcpy(rawOn, capBuf, capLen * 2); rawOnLen = capLen; rawOffLen = 0;
   }
   rawMode = true;
-  prefs.putBool("raw", true);
-  prefs.putBytes("rawon", rawOn, rawOnLen * 2);
-  prefs.putBytes("rawoff", rawOff, rawOffLen * 2);
+  prefs.putBool(RK("raw"), true);
+  prefs.putBytes(RK("rawon"), rawOn, rawOnLen * 2);
+  prefs.putBytes(RK("rawoff"), rawOff, rawOffLen * 2);
   Serial.printf("[ir] copied the remote: on %u, off %u timings\n", rawOnLen, rawOffLen);
   return true;
 }
@@ -1228,8 +1250,8 @@ void listenToRemote() {
   // Never while teaching or once the remote is taught: the library sometimes reads one brand as another (a
   // Hitachi press was read as EUROM), and that guess must never replace the family's own taught signals.
   if (!ownEcho && setupActive() && known && !teaching && !taught) {
-    acProtocol = heard; rawMode = false; taught = false; prefs.putBool("taught", false);
-    prefs.putInt("acproto", (int)acProtocol); prefs.putBool("raw", false);
+    acProtocol = heard; rawMode = false; taught = false; prefs.putBool(RK("taught"), false);
+    prefs.putInt(RK("acproto"), (int)acProtocol); prefs.putBool(RK("raw"), false);
     bleSend(String("{\"type\":\"remote\",\"code\":\"") + typeToString(acProtocol) + "\"}");
   }
 #endif
@@ -1243,7 +1265,7 @@ void listenToRemote() {
       irHeardKnown = true; irHeardProto = "your remote";
       bool power = slot >= 16 ? true : (taughtToggle ? !acPowerBelief : slot == 1);
       Serial.printf("[ir] taught remote: %s\n", slot >= 16 ? (String(slot) + " C").c_str() : (power ? "power on" : "power off"));
-      if (acPowerBelief != power) { acPowerBelief = power; prefs.putBool("acpow", power); }
+      if (acPowerBelief != power) { acPowerBelief = power; prefs.putBool(RK("acpow"), power); }
       if (!power) { acWanted = false; remoteOff = true; remoteSetC = -1; sendEvent("USER_OVERRIDE", "family switched the AC off"); }
       else {
         acWanted = true; remoteOff = false;
@@ -1265,7 +1287,7 @@ void listenToRemote() {
     if (acPowerBelief != st.power) {
       acPowerBelief = st.power;
 #ifdef USE_BLE_SETUP
-      prefs.putBool("acpow", acPowerBelief);
+      prefs.putBool(RK("acpow"), acPowerBelief);
 #endif
     }
     if (!st.power) {
@@ -1398,17 +1420,28 @@ void handleCommand(JsonDocument& d, const char* via) {
     if (at == cloudProf.at && n == cloudProf.n) return;   // already in use
     p.at = at; p.n = (uint16_t)n;
     cloudProf = p;
-    prefs.putBytes("prof", &cloudProf, sizeof(cloudProf));
+    prefs.putBytes(RK("prof"), &cloudProf, sizeof(cloudProf));
     sendEvent("PROFILE", String("comfort profile from the cloud in use: learned from ") + n + " choices");
     stepNow = true; sendNow = true;
+  } else if (!strcmp(type, "ROOM")) {
+    // The family picked another room in the app: this puck now uses that room's remote and learning.
+    const int r = d["room"] | -1;
+    if (r < 0 || r > 7) { sendEvent("ROOM", "ignored: no such room"); return; }
+    if (r != roomNo) {
+      roomNo = (uint8_t)r;
+      prefs.putUChar("room", roomNo);
+      loadRoom();
+      sendEvent("ROOM", String("room ") + r + " in use: its own remote and comfort learning");
+    }
+    stepNow = true; sendNow = true;
   } else if (!strcmp(type, "PROFILE_CLEAR")) {
-    cloudProf.clear(); prefs.remove("prof");
+    cloudProf.clear(); prefs.remove(RK("prof"));
     sendEvent("PROFILE", "family switched off the cloud comfort profile");
     stepNow = true; sendNow = true;
   } else if (!strcmp(type, "LEARN_RESET")) {
     learner.reset(); nudge = 0; pendingChoice.on = false;
-    prefs.putBytes("learn", &learner, sizeof(learner));
-    cloudProf.clear(); prefs.remove("prof");          // the cloud starts again from this reset too
+    prefs.putBytes(RK("learn"), &learner, sizeof(learner));
+    cloudProf.clear(); prefs.remove(RK("prof"));          // the cloud starts again from this reset too
     sendEvent("LEARN_RESET", "family cleared what the puck learned: the plan as it is again");
     stepNow = true; sendNow = true;
   } else if (!strcmp(type, "PLAN")) {
@@ -1589,6 +1622,7 @@ void sendTelemetry() {
 #endif
   d["ip"] = WiFi.localIP().toString();
   d["ssid"] = WiFi.SSID();                          // so adding a room can offer to keep this Wi-Fi
+  d["room"] = roomNo;
   d["cloud"] = (bool)cloudUp;
   if (irHeardProto.length()) { d["irHeard"] = irHeardProto; d["irKnown"] = irHeardKnown; irHeardProto = ""; }
   irSentSinceTelemetry = false;
@@ -1778,6 +1812,37 @@ void stepMinute(bool quick = false, bool extra = false) {
 #endif
 }
 
+// Loads the settings of the room in use (roomNo): comfort learning, the cloud profile and the AC remote.
+void loadRoom() {
+  learner.reset(); nudge = 0; pendingChoice.on = false;
+  cloudProf.clear();
+  if (prefs.getBytesLength(RK("learn")) == sizeof(learner)) prefs.getBytes(RK("learn"), &learner, sizeof(learner));
+  if (prefs.getBytesLength(RK("prof")) == sizeof(cloudProf)) prefs.getBytes(RK("prof"), &cloudProf, sizeof(cloudProf));
+  if (!cloudProf.valid()) cloudProf.clear();
+#ifdef USE_IR
+  taught = false; taughtToggle = false; rawMode = false; teaching = false; capLen = 0; capPrevLen = 0;
+  taughtMask = 0; memset(slotLen, 0, sizeof slotLen);
+  acProtocol = (decode_type_t)prefs.getInt(RK("acproto"), (int)AC_PROTOCOL);
+  acPowerBelief = prefs.getBool(RK("acpow"), false);
+  taught = prefs.getBool(RK("taught"), false);
+  // A taught remote lost only by a misread brand (older firmware): its signals are still stored, so use them again.
+  if (!taught && !prefs.getBool(RK("picked"), false) && LittleFS.begin(true)) {
+    scanSlots();
+    if (taughtMask >> 16) {
+      taught = true; rawMode = false; prefs.putBool(RK("taught"), true); prefs.putBool(RK("raw"), false);
+      Serial.println("[teach] taught remote found in storage: using it again");
+    }
+  }
+  if (taught) { if (LittleFS.begin(true)) scanSlots(); else taught = false; }
+  rawMode = prefs.getBool(RK("raw"), false);
+  if (rawMode) {
+    rawOnLen = prefs.getBytes(RK("rawon"), rawOn, sizeof rawOn) / 2;
+    rawOffLen = prefs.getBytes(RK("rawoff"), rawOff, sizeof rawOff) / 2;
+    if (!rawOnLen) rawMode = false;
+  }
+#endif
+}
+
 void setup() {
   Serial.begin(115200);
   delay(200);
@@ -1817,33 +1882,12 @@ void setup() {
   pinMode(0, INPUT_PULLUP);
   prefs.begin("thandagrid", false);
   loadLocalKey();
-  if (prefs.getBytesLength("learn") == sizeof(learner)) prefs.getBytes("learn", &learner, sizeof(learner));
-  if (prefs.getBytesLength("prof") == sizeof(cloudProf)) prefs.getBytes("prof", &cloudProf, sizeof(cloudProf));
-  if (!cloudProf.valid()) cloudProf.clear();
+  roomNo = prefs.getUChar("room", 0); if (roomNo > 7) roomNo = 0;
   if (prefs.getBytesLength("timer") == sizeof(acTimer)) prefs.getBytes("timer", &acTimer, sizeof(acTimer));
   String ssid = prefs.getString("ssid", WIFI_SSID);   // details from Bluetooth setup win over secrets.h
   String pass = prefs.getString("pass", WIFI_PASSWORD);
   WiFi.begin(ssid.c_str(), pass.c_str());
-  #ifdef USE_IR
-  acProtocol = (decode_type_t)prefs.getInt("acproto", (int)AC_PROTOCOL);
-  acPowerBelief = prefs.getBool("acpow", false);
-  taught = prefs.getBool("taught", false);
-  // A taught remote lost only by a misread brand (older firmware): its signals are still stored, so use them again.
-  if (!taught && !prefs.getBool("picked", false) && LittleFS.begin(true)) {
-    scanSlots();
-    if (taughtMask >> 16) {
-      taught = true; rawMode = false; prefs.putBool("taught", true); prefs.putBool("raw", false);
-      Serial.println("[teach] taught remote found in storage: using it again");
-    }
-  }
-  if (taught) { if (LittleFS.begin(true)) scanSlots(); else taught = false; }
-  rawMode = prefs.getBool("raw", false);
-  if (rawMode) {
-    rawOnLen = prefs.getBytes("rawon", rawOn, sizeof rawOn) / 2;
-    rawOffLen = prefs.getBytes("rawoff", rawOff, sizeof rawOff) / 2;
-    if (!rawOnLen) rawMode = false;
-  }
-  #endif
+  loadRoom();
   setupBle();
 #else
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
@@ -2122,7 +2166,7 @@ void loop() {
   if (pendingChoice.on && millis() - pendingChoice.atMs > 10000UL) {
     pendingChoice.on = false;
     learner.learn(pendingChoice.roomC, pendingChoice.rh, pendingChoice.minute, pendingChoice.y);
-    prefs.putBytes("learn", &learner, sizeof(learner));
+    prefs.putBytes(RK("learn"), &learner, sizeof(learner));
     // the tap's own nudge shrinks by what was just learned, so the setting stays where the family put it
     if (pendingChoice.tap && nudge)
       nudge = (int8_t)constrain((int)lroundf(pendingChoice.y) - tg::blendOffset(learner, cloudProf, pendingChoice.roomC, pendingChoice.rh, pendingChoice.minute), -8, 8);

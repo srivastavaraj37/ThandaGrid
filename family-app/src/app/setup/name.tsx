@@ -8,6 +8,7 @@ import { TextField } from '@/components/ui/TextField';
 import { useTranslation } from '@/i18n';
 import { config } from '@/lib/config';
 import { haptic } from '@/lib/haptics';
+import { roomId } from '@/lib/rooms';
 import { useApp } from '@/state/AppProvider';
 import { disconnectPuck } from '@/services/puckSetup';
 import { useSetup } from '@/state/SetupProvider';
@@ -15,7 +16,7 @@ import { spacing } from '@/theme';
 
 export default function SetupNameScreen() {
   const { t } = useTranslation();
-  const { deviceId, bleDeviceId } = useSetup();
+  const { deviceId, bleDeviceId, room: puckRoom } = useSetup();
   const { renameDevice, selectDevice, completeSetup, updateSettings } = useApp();
   const [room, setRoom] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -28,8 +29,11 @@ export default function SetupNameScreen() {
     }
     setBusy(true);
     setError(null);
-    renameDevice(deviceId ?? 'DEMO-PUCK', room);
-    selectDevice(deviceId ?? 'DEMO-PUCK');
+    const id = deviceId ?? 'DEMO-PUCK';
+    // Add room: room n of this puck becomes its own entry (the rooms it already had stay as they are)
+    const onPuck = deviceId && puckRoom !== null ? { puck: deviceId, room: puckRoom } : undefined;
+    renameDevice(id, room, onPuck);
+    selectDevice(onPuck ? roomId(onPuck.puck, onPuck.room) : id);
     if (!config.useMock && Platform.OS !== 'web') updateSettings({ mockMode: false }); // a real puck was set up: leave the demo
     completeSetup();
     // setup is over: let go of Bluetooth so the puck can switch it off and go online over Wi-Fi

@@ -453,6 +453,8 @@ export const en = {
     wifiErrorJoin: 'The puck could not join that Wi-Fi. Check that it is switched on and close by, then try again.',
     wifiAlready: 'Your puck is already connected to “{{name}}”.',
     wifiKeep: 'Keep this Wi-Fi',
+    roomsFull: 'This puck already has 8 rooms. Remove one in Rooms first.',
+    roomFailed: 'The puck did not switch to the new room. Check it is on and try again.',
     chooseChecking: 'Checking whether this puck is already on Wi-Fi…',
     chooseTitle: 'Keep this Wi-Fi?',
     chooseBody: 'This puck is already connected to “{{name}}”. Keep it, or change to another Wi-Fi for this room.',

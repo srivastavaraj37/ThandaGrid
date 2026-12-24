@@ -71,6 +71,8 @@ export interface PuckTelemetry {
   /** firmware 0.9.1+: the cloud comfort profile in use: when it was made (unix seconds) and from how many choices */
   profAt?: number;
   profN?: number;
+  /** firmware 0.9.4+: the room whose remote and learning the puck uses now */
+  room?: number;
 }
 
 /** App -> puck. SET is the family choosing a temperature: held for 2 hours, like their own remote. */
@@ -90,6 +92,8 @@ export type PuckCmd =
   /** firmware 0.9.1+: the comfort profile the cloud learned from the family's history (or switch it off) */
   | { type: 'PROFILE'; at: number; n: number; w: [number, number, number]; band: number[] }
   | { type: 'PROFILE_CLEAR' }
+  /** firmware 0.9.4+: use this room's remote signals and comfort learning */
+  | { type: 'ROOM'; room: number }
   | { type: 'EVENT_REPLY'; accept: boolean }
   | { type: 'DEMO_TIME'; minuteOfDay: number }
   /** TEST mode: start, change or end a fast day. roomC 0 = use the real sensor again. */
@@ -146,6 +150,7 @@ export function fromPuckTelemetry(raw: PuckTelemetry, previousOverrideUntil: num
     timerOn: typeof raw.timerOn === 'boolean' ? raw.timerOn : undefined,
     profAt: typeof raw.profAt === 'number' && raw.profAt > 0 ? raw.profAt : undefined,
     profN: typeof raw.profN === 'number' ? raw.profN : undefined,
+    room: typeof raw.room === 'number' ? raw.room : undefined,
     live: true,
   };
 }

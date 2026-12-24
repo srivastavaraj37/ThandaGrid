@@ -570,6 +570,22 @@ export async function pairWithRemote(deviceId: string, signal?: AbortSignal): Pr
   throw new PuckSetupError('timeout');
 }
 
+/** Firmware 0.9.4+: the puck switches to room n (its own remote signals and learning). Resolves with the room in use. */
+export async function setPuckRoom(deviceId: string, room: number, signal?: AbortSignal): Promise<number> {
+  if (usesMockBle()) return room;
+  return exchange(
+    deviceId,
+    { type: 'room', room },
+    (message): number | undefined => {
+      if (message.type !== 'room') return undefined;
+      if (message.ok !== true || typeof message.room !== 'number') throw new PuckSetupError('failed');
+      return message.room;
+    },
+    10_000,
+    signal,
+  );
+}
+
 /** Listens to the puck's setup answers on whichever link this id uses. */
 async function monitorLink(
   deviceId: string,

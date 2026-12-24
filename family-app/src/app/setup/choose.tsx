@@ -18,7 +18,7 @@ import { spacing } from '@/theme';
 // this phone has no key for the puck). Change, or a puck not online: Bluetooth and the Wi-Fi step, as always.
 export default function SetupChooseScreen() {
   const { t } = useTranslation();
-  const { deviceId, setDevice, setConnection } = useSetup();
+  const { deviceId, setDevice, setConnection, markAddingRoom } = useSetup();
   const { devices } = useApp();
   const [peek, setPeek] = useState<PuckPeek | null>(null);
   const [busy, setBusy] = useState(false);
@@ -26,6 +26,7 @@ export default function SetupChooseScreen() {
 
   useEffect(() => {
     let cancelled = false;
+    markAddingRoom(); // this setup adds a room: a puck that already has rooms gets a new room number
     void (async () => {
       if (usesMockBle()) {
         router.replace('/setup');

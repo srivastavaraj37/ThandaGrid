@@ -14,9 +14,12 @@ import {
   chooseAcBrand,
   isSetupCancelled,
   type RemoteSignal,
+  setPuckRoom,
   tryAcBrand,
   waitForRemote,
 } from '@/services/puckSetup';
+import { nextRoomFor } from '@/lib/rooms';
+import { useApp } from '@/state/AppProvider';
 import { useSetup } from '@/state/SetupProvider';
 import { spacing } from '@/theme';
 
@@ -26,7 +29,8 @@ type Mode = 'listen' | 'search' | 'teach';
 
 export default function SetupRemoteScreen() {
   const { t } = useTranslation();
-  const { deviceId, bleDeviceId, setRemote } = useSetup();
+  const { deviceId, bleDeviceId, setRemote, addingRoom, room, setRoom } = useSetup();
+  const { devices } = useApp();
   const puckId = bleDeviceId ?? deviceId ?? '';
   const [attempt, setAttempt] = useState(0);
   // teach=keep: opened from "teach more temperatures": go straight to teaching and keep what is stored
@@ -53,9 +57,35 @@ export default function SetupRemoteScreen() {
     [setRemote],
   );
 
+  // Add room: before anything is taught, the puck switches to a new room number, so the remote signals and the
+  // learning of the rooms it already has stay as they are.
+  const [roomReady, setRoomReady] = useState(!addingRoom || room !== null);
+  useEffect(() => {
+    if (roomReady || !deviceId) return;
+    const n = nextRoomFor(devices, deviceId);
+    const controller = new AbortController();
+    if (n === null) {
+      queueMicrotask(() => setError(t('setup.roomsFull')));
+      return;
+    }
+    void setPuckRoom(puckId, n, controller.signal).then(
+      (inUse) => {
+        if (controller.signal.aborted) return;
+        setRoom(inUse);
+        setRoomReady(true);
+      },
+      (setupError) => {
+        if (isSetupCancelled(setupError) || controller.signal.aborted) return;
+        setError(t('setup.roomFailed'));
+      },
+    );
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roomReady, attempt]);
+
   /* eslint-disable react-hooks/set-state-in-effect -- retrying the remote walk intentionally resets the screen state */
   useEffect(() => {
-    if (mode !== 'listen') return;
+    if (mode !== 'listen' || !roomReady) return;
     const controller = new AbortController();
     controllerRef.current = controller;
     setLearned(false);
@@ -77,7 +107,7 @@ export default function SetupRemoteScreen() {
     })();
 
     return () => controller.abort();
-  }, [attempt, mode, puckId, finish, t]);
+  }, [attempt, mode, puckId, finish, t, roomReady]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   useEffect(() => () => actionRef.current?.abort(), []);

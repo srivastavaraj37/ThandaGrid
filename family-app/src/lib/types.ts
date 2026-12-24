@@ -51,6 +51,8 @@ export interface Telemetry {
   /** the cloud comfort profile the puck uses: made at (unix seconds), learned from profN choices */
   profAt?: number;
   profN?: number;
+  /** firmware 0.9.4+: which of the family's rooms the puck is using now */
+  room?: number;
   /** True only for readings that really came from the puck (never for sample or demo values). */
   live?: boolean;
   /** when this phone received the reading (its own clock, so a wrong puck clock cannot fake freshness) */
@@ -72,6 +74,9 @@ export interface Device {
   room: string;
   online: boolean;
   firmwareVersion: string;
+  /** one puck, many rooms: the puck this room uses (missing = the room's own id) and its room number on the puck */
+  puckId?: string;
+  puckRoom?: number;
   /** Wi-Fi RSSI in dBm (e.g. -52). */
   wifiSignal?: number;
 }

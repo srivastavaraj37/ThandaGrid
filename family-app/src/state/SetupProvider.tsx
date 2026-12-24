@@ -12,6 +12,10 @@ interface SetupValues {
   remoteCode: string | null;
   testPassed: boolean;
   usedDemo: boolean;
+  /** opened from Add room: a puck that already has rooms gets a new room number before its remote is taught */
+  addingRoom: boolean;
+  /** the room number on the puck this setup teaches (null = not chosen yet) */
+  room: number | null;
 }
 
 interface SetupContextValue extends SetupValues {
@@ -21,6 +25,8 @@ interface SetupContextValue extends SetupValues {
   setRemote: (code: string) => void;
   setTestPassed: (passed: boolean) => void;
   markDemo: () => void;
+  markAddingRoom: () => void;
+  setRoom: (room: number) => void;
 }
 
 const INITIAL: SetupValues = {
@@ -32,6 +38,8 @@ const INITIAL: SetupValues = {
   remoteCode: null,
   testPassed: false,
   usedDemo: false,
+  addingRoom: false,
+  room: null,
 };
 
 const SetupContext = createContext<SetupContextValue | null>(null);
@@ -63,6 +71,8 @@ export function SetupProvider({ children }: { children: ReactNode }) {
     [],
   );
   const markDemo = useCallback(() => setValues((v) => ({ ...v, usedDemo: true })), []);
+  const markAddingRoom = useCallback(() => setValues((v) => ({ ...v, addingRoom: true })), []);
+  const setRoom = useCallback((room: number) => setValues((v) => ({ ...v, room })), []);
 
   const value = useMemo<SetupContextValue>(
     () => ({
@@ -73,8 +83,10 @@ export function SetupProvider({ children }: { children: ReactNode }) {
       setRemote,
       setTestPassed,
       markDemo,
+      markAddingRoom,
+      setRoom,
     }),
-    [values, setDevice, setConnection, setWifi, setRemote, setTestPassed, markDemo],
+    [values, setDevice, setConnection, setWifi, setRemote, setTestPassed, markDemo, markAddingRoom, setRoom],
   );
 
   return <SetupContext.Provider value={value}>{children}</SetupContext.Provider>;
