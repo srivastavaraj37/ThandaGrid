@@ -225,6 +225,7 @@ uint8_t roomNo = 0;
 String rk(const char* k) { return roomNo ? String(k) + "_r" + roomNo : String(k); }
 #define RK(k) rk(k).c_str()
 void loadRoom();
+String checkSigned(const String& body, const char*& why);
 void switchRoom(uint8_t r);
 volatile int cloudState = -1;
 TaskHandle_t cloudTaskHandle = nullptr;
@@ -1308,7 +1309,7 @@ void listenToRemote() {
 // ---------- MQTT ----------
 // Runs in the cloud task: only copy the message, the main loop acts on it.
 void onMessage(char* topic, byte* payload, unsigned int len) {
-  if (!cloudInQ || len > 600) return;
+  if (!cloudInQ || len > 1000) return;
   CloudOut m{strdup(topic), (char*)malloc(len + 1), false};
   if (!m.topic || !m.body) { free(m.topic); free(m.body); return; }
   memcpy(m.body, payload, len); m.body[len] = 0;
@@ -1327,8 +1328,16 @@ void cloudMessage(const String& t, const char* payload, unsigned int len) {
     return;
   }
   if (t != T_CMD) return;
+  // Through the cloud too, only a paired phone's signed command counts (the same check as over Wi-Fi): the cloud
+  // login alone is not enough to control this puck.
+  const char* why = "";
+  String body;
+  body.reserve(len);
+  for (unsigned int i = 0; i < len; i++) body += payload[i];
+  const String c = checkSigned(body, why);
+  if (!c.length()) { Serial.printf("[cmd] cloud command refused: %s\n", why); return; }
   JsonDocument d;
-  if (deserializeJson(d, payload, len)) return;
+  if (deserializeJson(d, c)) return;
   handleCommand(d, "cloud");
 }
 
@@ -1932,7 +1941,7 @@ void setup() {
   configTzTime(TZ_INFO, "pool.ntp.org", "time.google.com");
   mqttNet.setCACert(MQTT_ROOT_CA);   // EMQX Cloud, port 8883
   mqtt.setServer(MQTT_HOST, MQTT_PORT);
-  mqtt.setBufferSize(512);
+  mqtt.setBufferSize(1024);   // a signed command is longer than the command alone
   mqtt.setKeepAlive(30);
   mqtt.setSocketTimeout(6);
   mqttNet.setHandshakeTimeout(8);    // seconds: an unreachable broker must not freeze the puck for long

@@ -467,12 +467,13 @@ export class MqttPuckTransport implements PuckTransport {
       this.overrideUntil = null;
     }
     const body = JSON.stringify({ ...cmd, id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}` });
-    // over Wi-Fi only signed with this phone's pairing key (firmware 0.9.2+); without a key the cloud copy carries it
-    const signed = wifiUp ? signForPuck(deviceId, JSON.parse(body) as Record<string, unknown>) : null;
-    const overWifi = signed ? this.commandOverWifi(signed) : Promise.resolve(false);
+    // signed with this phone's pairing key, over Wi-Fi (firmware 0.9.2+) and through the cloud (0.9.9+): the puck
+    // obeys only a paired phone, whichever way the command comes
+    const signed = signForPuck(deviceId, JSON.parse(body) as Record<string, unknown>);
+    const overWifi = signed && wifiUp ? this.commandOverWifi(signed) : Promise.resolve(false);
     const overCloud =
       cloudUp && this.client
-        ? this.client.publishAsync(topics.cmd(topicId(deviceId)), body, { qos: 1 }).then(
+        ? this.client.publishAsync(topics.cmd(topicId(deviceId)), signed ?? body, { qos: 1 }).then(
             () => true,
             () => false,
           )
