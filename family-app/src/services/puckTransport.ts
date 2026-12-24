@@ -250,10 +250,12 @@ export class MqttPuckTransport implements PuckTransport {
   private deviceKey = '';
   private drTimer: ReturnType<typeof setTimeout> | null = null;
   private lastDrText = '-';
+  private drDevice = '';
 
   /**
-   * DISCOM grid help request from the website over HTTPS, once a minute, only while MQTT is not connected (some
-   * networks block the MQTT ports). The same handler as the MQTT message; a change is passed on once.
+   * DISCOM grid help request from the website over HTTPS, every 3 s while the app is open, only while MQTT is not
+   * connected (some networks block the MQTT ports). The same handler as the MQTT message; a change is passed on once,
+   * and handed to the puck at once over Wi-Fi (signed), so it reacts in seconds too.
    */
   private async pollDr() {
     this.drTimer = null;
@@ -271,6 +273,8 @@ export class MqttPuckTransport implements PuckTransport {
           if (text !== this.lastDrText && this.handlers) {
             this.lastDrText = text;
             this.handlers.onGridRequest?.(dr);
+            // goes to the puck at once too (sending the same request twice does no harm)
+            if (dr && this.drDevice) void this.command(this.drDevice, { type: 'DR', active: dr.active, start: dr.start, end: dr.end });
           }
         }
       } catch {
@@ -279,7 +283,7 @@ export class MqttPuckTransport implements PuckTransport {
         clearTimeout(timeout);
       }
     }
-    if (this.handlers) this.drTimer = setTimeout(() => void this.pollDr(), 60_000);
+    if (this.handlers) this.drTimer = setTimeout(() => void this.pollDr(), 3000);
   }
 
   private localFresh() {
@@ -385,6 +389,7 @@ export class MqttPuckTransport implements PuckTransport {
     this.handlers = handlers;
     handlers.onConnection('connecting');
     this.lastDrText = '-';
+    this.drDevice = deviceId;
     this.drTimer = setTimeout(() => void this.pollDr(), 3000);
     const id = topicId(deviceId);
     // the direct link starts at once from the address the puck reported last time

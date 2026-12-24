@@ -97,6 +97,8 @@ export type PuckCmd =
   /** firmware 0.9.7+: nothing but the signed time, for a puck that has no clock */
   | { type: 'TIME' }
   | { type: 'EVENT_REPLY'; accept: boolean }
+  /** firmware 1.0.1+: the DISCOM request passed on by the app when MQTT is blocked */
+  | { type: 'DR'; active: boolean; start: number; end: number }
   | { type: 'DEMO_TIME'; minuteOfDay: number }
   /** TEST mode: start, change or end a fast day. roomC 0 = use the real sensor again. */
   | { type: 'TEST'; on: boolean; minute?: number; speed?: number; roomC?: number; event?: boolean };

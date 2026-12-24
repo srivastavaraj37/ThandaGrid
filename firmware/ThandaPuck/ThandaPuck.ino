@@ -1483,6 +1483,15 @@ void handleCommand(JsonDocument& d, const char* via) {
     const bool on = d["on"] | true;
     testCommand(on, d["minute"].is<int>() ? (int)d["minute"] : -1, d["speed"] | 0,
                 d["roomC"].is<float>() ? (float)d["roomC"] : NAN, d["event"].is<bool>() ? ((bool)d["event"] ? 1 : 0) : -1);
+  } else if (!strcmp(type, "DR")) {
+    // The DISCOM grid help request, passed on at once by the paired phone (signed) when MQTT is blocked here:
+    // the same as the MQTT message, without waiting for the puck's own once-a-minute check.
+    const uint32_t s = d["start"] | 0, e = d["end"] | 0;
+    if (e < s || e - s > 12UL * 3600UL) { sendEvent("EVENT_REPLY", "ignored: grid request out of range"); return; }
+    dr.active = d["active"] | false; dr.start = s; dr.end = e;
+    drVia = "APP"; drHeardMs = millis();
+    Serial.printf("[dr] from the app: active=%d start=%u end=%u\n", dr.active, dr.start, dr.end);
+    stepNow = true;
   } else if (!strcmp(type, "EVENT_REPLY")) {
     bool accept = d["accept"] | true;
     optedOutStart = accept ? 0 : dr.start;
