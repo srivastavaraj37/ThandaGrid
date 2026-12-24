@@ -480,9 +480,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const notSent = () => {
         if (req && requestedRef.current === req) requestedRef.current = null;
       };
-      const next: Telemetry = { ...telemetryRef.current, ...optimistic };
-      telemetryRef.current = next;
-      setTelemetryByDevice((prev) => ({ ...prev, [device.id]: next }));
+      // nothing to show at once (a room switch): the screen is not touched, so no other room's reading lands here
+      if (Object.keys(optimistic).length > 0) {
+        const next: Telemetry = { ...telemetryRef.current, ...optimistic };
+        telemetryRef.current = next;
+        setTelemetryByDevice((prev) => ({ ...prev, [device.id]: next }));
+      }
       transportRef.current?.command(puckOf(device), cmd).then((sent) => { if (sent === false) notSent(); }, notSent);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -516,14 +519,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [connection, device.id, settings.mockMode, settings.cloudComfort, userId, command]);
 
   // One puck, many rooms: when the family picks a room, the puck switches to that room's remote and learning.
-  const roomAskRef = useRef(0);
+  // Asked again every 3 s until the puck reports this room: right after a room switch the new link is not up yet,
+  // so the first ask can be lost.
   const liveRoom = puckRoomNow;
   useEffect(() => {
     if (settings.mockMode || connection !== 'online' || liveRoom === undefined) return;
     const want = roomOf(device);
-    if (liveRoom === want || Date.now() - roomAskRef.current < 10_000) return;
-    roomAskRef.current = Date.now();
-    command({ type: 'ROOM', room: want });
+    if (liveRoom === want) return;
+    const ask = () => command({ type: 'ROOM', room: want });
+    const first = setTimeout(ask, 500);
+    const again = setInterval(ask, 3000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(again);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connection, device.id, liveRoom, settings.mockMode, command]);
 
