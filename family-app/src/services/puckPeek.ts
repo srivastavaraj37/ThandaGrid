@@ -4,7 +4,7 @@
  */
 import { config } from '@/lib/config';
 import { topicId, topics } from '@/lib/thandaContract';
-import { writeJson } from '@/services/storage';
+import { readJson, writeJson } from '@/services/storage';
 
 export interface PuckPeek {
   ip: string;
@@ -14,10 +14,30 @@ export interface PuckPeek {
 
 const FRESH_S = 180; // a reading older than 3 minutes: not online now
 
-/** null when the puck is not online now (or the cloud cannot be reached in time). */
+/** Asks the puck itself on this Wi-Fi, at the address it had last time: works even when its cloud link is down. */
+async function peekLocal(id: string): Promise<PuckPeek | null> {
+  const ip = await readJson<string | null>(`tg.puckIp.${id}`, null);
+  if (!ip) return null;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 3000);
+  try {
+    const res = await fetch(`http://${ip}/t`, { signal: ctrl.signal });
+    if (!res.ok) return null;
+    const t = (await res.json()) as { ip?: unknown; ssid?: unknown; fw?: unknown };
+    return { ip, ssid: typeof t.ssid === 'string' ? t.ssid : '', fw: typeof t.fw === 'string' ? t.fw : '' };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** null when the puck is not online now: asks the puck directly first, then its last reading in the cloud. */
 export async function peekPuck(deviceId: string, timeoutMs = 6000): Promise<PuckPeek | null> {
-  if (!config.mqttUrl) return null;
   const id = topicId(deviceId);
+  const local = await peekLocal(id);
+  if (local) return local;
+  if (!config.mqttUrl) return null;
   let client: import('mqtt').MqttClient | null = null;
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
