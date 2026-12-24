@@ -1947,6 +1947,13 @@ String checkSigned(const String& body, const char*& why) {
   if (deserializeJson(d, c)) { why = "not JSON"; return ""; }
   const uint32_t ts = d["ts"] | 0, now = nowEpoch();
   if (now && (ts == 0 || (ts > now ? ts - now : now - ts) > 300)) { why = "too old or the phone clock is wrong"; return ""; }
+  // No clock yet (the time servers cannot be reached on this Wi-Fi): take it from the paired phone's signed request,
+  // so the comfort rules, Too cold / Too warm and the cloud work. The internet time still wins when it arrives.
+  if (!now && ts > 1700000000UL) {
+    struct timeval tv = {(time_t)ts, 0};
+    settimeofday(&tv, nullptr);
+    Serial.println("[time] clock set from the paired phone");
+  }
   return String(c);
 }
 
