@@ -1,11 +1,11 @@
 import Constants from 'expo-constants';
 import { useEffect, useRef, useState } from 'react';
-import { router } from 'expo-router';
+import { router, type Href } from 'expo-router';
 import { ChevronRight } from 'lucide-react-native';
 import { Linking, Platform, Pressable, StyleSheet, Switch, View } from 'react-native';
 import { radii, spacing, type Palette, useThemedStyles, useColors } from '@/theme';
 import { haptic } from '@/lib/haptics';
-import { DEMO_HREF, SETUP_AGAIN_HREF, SETUP_HREF } from '@/lib/routes';
+import { DEMO_HREF, SETUP_AGAIN_HREF } from '@/lib/routes';
 import { useApp } from '@/state/AppProvider';
 import { useTranslation } from '@/i18n';
 import { Screen } from '@/components/layout/Screen';
@@ -392,7 +392,7 @@ export default function SettingsScreen() {
             <Pressable
               onPress={() => {
                 haptic.tap();
-                router.push(SETUP_HREF);
+                router.push('/setup/choose' as Href); // keep this Wi-Fi or change it: asked first
               }}
               accessibilityRole="button"
               accessibilityLabel="Set up a puck"

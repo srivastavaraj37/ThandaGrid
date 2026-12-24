@@ -32,6 +32,19 @@ async function peekLocal(id: string): Promise<PuckPeek | null> {
   }
 }
 
+/** The first of these pucks that answers directly on this Wi-Fi (used when the family skips the QR code). */
+export async function findPuckOnWifi(ids: string[]): Promise<{ id: string; peek: PuckPeek } | null> {
+  const seen = new Set<string>();
+  for (const raw of ids) {
+    const id = topicId(raw);
+    if (!raw || seen.has(id)) continue;
+    seen.add(id);
+    const peek = await peekLocal(id);
+    if (peek) return { id: raw, peek };
+  }
+  return null;
+}
+
 /** null when the puck is not online now: asks the puck directly first, then its last reading in the cloud. */
 export async function peekPuck(deviceId: string, timeoutMs = 6000): Promise<PuckPeek | null> {
   const id = topicId(deviceId);

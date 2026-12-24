@@ -6,9 +6,10 @@ import { WaitingPulse } from '@/components/setup/WaitingPulse';
 import { Button } from '@/components/ui/Button';
 import { T } from '@/components/ui/T';
 import { useTranslation } from '@/i18n';
-import { firmwareHasPairing, peekPuck, type PuckPeek } from '@/services/puckPeek';
+import { findPuckOnWifi, firmwareHasPairing, peekPuck, type PuckPeek } from '@/services/puckPeek';
 import { hasPuckKey, loadPuckKeys } from '@/services/puckKeys';
-import { puckSetupOverWifi, usesMockBle } from '@/services/puckSetup';
+import { DEMO_PUCK_CODE, puckSetupOverWifi, usesMockBle } from '@/services/puckSetup';
+import { useApp } from '@/state/AppProvider';
 import { useSetup } from '@/state/SetupProvider';
 import { spacing } from '@/theme';
 
@@ -17,7 +18,8 @@ import { spacing } from '@/theme';
 // this phone has no key for the puck). Change, or a puck not online: Bluetooth and the Wi-Fi step, as always.
 export default function SetupChooseScreen() {
   const { t } = useTranslation();
-  const { deviceId, setConnection } = useSetup();
+  const { deviceId, setDevice, setConnection } = useSetup();
+  const { devices } = useApp();
   const [peek, setPeek] = useState<PuckPeek | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -25,15 +27,30 @@ export default function SetupChooseScreen() {
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const found = deviceId && !usesMockBle() ? await peekPuck(deviceId) : null;
+      if (usesMockBle()) {
+        router.replace('/setup');
+        return;
+      }
+      // no QR code scanned: look for a puck this app already knows, answering on this Wi-Fi
+      const known = devices.map((d) => d.id).filter((id) => id !== DEMO_PUCK_CODE && id !== deviceId);
+      let found = deviceId && deviceId !== DEMO_PUCK_CODE ? await peekPuck(deviceId) : null;
+      if (!found) {
+        const hit = await findPuckOnWifi(known);
+        if (hit) {
+          setDevice(hit.id);
+          found = hit.peek;
+        }
+      }
       if (cancelled) return;
-      if (!found) router.replace('/setup/bluetooth');
+      if (!found) router.replace('/setup');
       else setPeek(found);
     })();
     return () => {
       cancelled = true;
     };
-  }, [deviceId]);
+    // decided once, when the screen opens
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const keep = async () => {
     if (!deviceId || !peek || busy) return;
@@ -77,7 +94,7 @@ export default function SetupChooseScreen() {
             </T>
           ) : null}
           <Button label={t('setup.wifiKeep')} onPress={() => void keep()} disabled={busy} fullWidth />
-          <Button label={t('setup.chooseChange')} variant="quiet" onPress={() => router.replace('/setup/bluetooth')} disabled={busy} fullWidth />
+          <Button label={t('setup.chooseChange')} variant="quiet" onPress={() => router.replace('/setup')} disabled={busy} fullWidth />
         </View>
       }>
       <View />

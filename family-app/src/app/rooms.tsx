@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { router } from 'expo-router';
+import { router, type Href } from 'expo-router';
 import { ChevronLeft, Pencil, Plus, Trash2 } from 'lucide-react-native';
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import ReanimatedSwipeable, {
@@ -8,7 +8,6 @@ import ReanimatedSwipeable, {
 import { fontFamily, radii, spacing, typeScale, type Palette, useThemedStyles, useColors } from '@/theme';
 import { haptic } from '@/lib/haptics';
 import { toDisplayTemp } from '@/lib/format';
-import { SETUP_HREF } from '@/lib/routes';
 import type { Device } from '@/lib/types';
 import { INITIAL_TELEMETRY } from '@/data/mock';
 import { useApp } from '@/state/AppProvider';
@@ -96,7 +95,7 @@ export default function RoomsScreen() {
           icon={<Plus size={20} strokeWidth={1.75} color={colors.creamLight} />}
           onPress={() => {
             haptic.tap();
-            router.push(SETUP_HREF);
+            router.push('/setup/choose' as Href); // keep this Wi-Fi or change it: asked first
           }}
         />
       </View>
