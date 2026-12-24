@@ -158,6 +158,7 @@ tg::Outputs out{false, 27, 0, false, tg::OFF};
 tg::Mode prevMode = tg::OFF;
 // Personal comfort (tg_learn.h): learned from this family's own choices, kept in flash across restarts.
 tg::ComfortLearner learner;
+tg::CloudProfile cloudProf;         // the family's longer habits, worked out by the cloud from their history (PROFILE)
 int8_t nudge = 0;                   // "Too cold" / "Too warm" right now, on top of the learned preference; ends when the plan changes mode
 // A timer the family set (in the app or by asking Saathi): switch the AC off or on at a time. Kept in flash, so a
 // restart does not lose it. Run once, then cleared. More than 30 minutes late (the puck was off) and it is dropped.
@@ -1334,16 +1335,37 @@ void handleCommand(JsonDocument& d, const char* via) {
       const uint8_t rh = (uint8_t)constrain(lastRH, 0, 100);
       const uint16_t m = (uint16_t)currentMinute();
       // the AC moves now; the choice is learned once the taps stop (several quick taps are one choice, like the remote)
-      nudge = (int8_t)constrain((int)lroundf(wanted) - learner.offset(lastC, rh, m), -8, 8);   // can always undo what was learned
+      nudge = (int8_t)constrain((int)lroundf(wanted) - tg::blendOffset(learner, cloudProf, lastC, rh, m), -8, 8);   // can always undo what was learned
       pendingChoice = {true, wanted, lastC, rh, m, millis(), true};
     }
     if (ctrl.holdUntil > ctrl.tick) { ctrl.holdUntil = 0; }          // a tap also ends a 2-hour choice
     ctrl.sendNow();                                                   // reaches the AC at once
     sendEvent("FEEDBACK", String(dir > 0 ? "too cold" : "too warm") + ": " + target + " C now, learned in 10 seconds");
     stepNow = true;
+  } else if (!strcmp(type, "PROFILE")) {
+    // The cloud's comfort profile, brought by the family app. Checked before use; anything odd is refused.
+    JsonArrayConst w = d["w"].as<JsonArrayConst>(), band = d["band"].as<JsonArrayConst>();
+    const uint32_t at = d["at"] | 0;
+    const int n = d["n"] | 0;
+    bool ok = at > 1700000000UL && n >= 1 && n <= 10000 && w.size() == 3 && band.size() == tg::CloudProfile::BANDS;
+    tg::CloudProfile p; p.clear();
+    for (int i = 0; ok && i < 3; i++) { const float v = w[i] | NAN; ok = !isnan(v) && fabsf(v) <= 8.0f; p.w[i] = v; }
+    for (int i = 0; ok && i < tg::CloudProfile::BANDS; i++) { const float v = band[i] | NAN; ok = !isnan(v) && fabsf(v) <= 4.0f; p.band[i] = v; }
+    if (!ok) { sendEvent("PROFILE", "ignored: the comfort profile was not valid"); return; }
+    if (at == cloudProf.at && n == cloudProf.n) return;   // already in use
+    p.at = at; p.n = (uint16_t)n;
+    cloudProf = p;
+    prefs.putBytes("prof", &cloudProf, sizeof(cloudProf));
+    sendEvent("PROFILE", String("comfort profile from the cloud in use: learned from ") + n + " choices");
+    stepNow = true; sendNow = true;
+  } else if (!strcmp(type, "PROFILE_CLEAR")) {
+    cloudProf.clear(); prefs.remove("prof");
+    sendEvent("PROFILE", "family switched off the cloud comfort profile");
+    stepNow = true; sendNow = true;
   } else if (!strcmp(type, "LEARN_RESET")) {
     learner.reset(); nudge = 0; pendingChoice.on = false;
     prefs.putBytes("learn", &learner, sizeof(learner));
+    cloudProf.clear(); prefs.remove("prof");          // the cloud starts again from this reset too
     sendEvent("LEARN_RESET", "family cleared what the puck learned: the plan as it is again");
     stepNow = true; sendNow = true;
   } else if (!strcmp(type, "PLAN")) {
@@ -1504,8 +1526,9 @@ void sendTelemetry() {
   if (ruleHeld) d["held"] = true;                   // a rule change is waiting: the puck is not sure the AC is on
   // personal comfort: what was learned (C against the plan, minus = cooler) and from how many choices
   d["learnN"] = learner.examples();
-  if (learner.examples() && !isnan(lastC) && currentMinute() >= 0)
-    d["learnC"] = learner.offset(lastC, (uint8_t)constrain(lastRH, 0, 100), (uint16_t)currentMinute());
+  if ((learner.examples() || cloudProf.valid()) && !isnan(lastC) && currentMinute() >= 0)
+    d["learnC"] = tg::blendOffset(learner, cloudProf, lastC, (uint8_t)constrain(lastRH, 0, 100), (uint16_t)currentMinute());
+  if (cloudProf.valid()) { d["profAt"] = cloudProf.at; d["profN"] = cloudProf.n; }   // the cloud profile in use
   if (nudge) d["nudge"] = nudge;
   if (acTimer.at) { d["timerAt"] = acTimer.at; d["timerOn"] = acTimer.on == 1; }   // the family's timer, puck time
   // how far the plan lets the family's preference go right now: 1 = no cooler, 2 = no warmer, 3 = neither
@@ -1645,7 +1668,7 @@ void stepMinute(bool quick = false, bool extra = false) {
   // "Too warm" tap. Learned from the real room only, never from a simulated one.
   const uint8_t rhNow = (uint8_t)constrain(lastRH, 0, 100);
   int pref = 0;
-  if (!testOn && !isnan(lastC)) pref = learner.offset(lastC, rhNow, (uint16_t)minute) + nudge;
+  if (!testOn && !isnan(lastC)) pref = tg::blendOffset(learner, cloudProf, lastC, rhNow, (uint16_t)minute) + nudge;
   pref = constrain(pref, -4, 4);
   const int8_t userChoice = pendingUserSet;
   tg::Inputs in{roomC, rhNow, acWanted, pendingUserSet, eventSignal, (uint16_t)minute, (int8_t)pref};
@@ -1750,6 +1773,8 @@ void setup() {
   pinMode(0, INPUT_PULLUP);
   prefs.begin("thandagrid", false);
   if (prefs.getBytesLength("learn") == sizeof(learner)) prefs.getBytes("learn", &learner, sizeof(learner));
+  if (prefs.getBytesLength("prof") == sizeof(cloudProf)) prefs.getBytes("prof", &cloudProf, sizeof(cloudProf));
+  if (!cloudProf.valid()) cloudProf.clear();
   if (prefs.getBytesLength("timer") == sizeof(acTimer)) prefs.getBytes("timer", &acTimer, sizeof(acTimer));
   String ssid = prefs.getString("ssid", WIFI_SSID);   // details from Bluetooth setup win over secrets.h
   String pass = prefs.getString("pass", WIFI_PASSWORD);
@@ -1971,8 +1996,11 @@ void loop() {
     prefs.putBytes("learn", &learner, sizeof(learner));
     // the tap's own nudge shrinks by what was just learned, so the setting stays where the family put it
     if (pendingChoice.tap && nudge)
-      nudge = (int8_t)constrain((int)lroundf(pendingChoice.y) - learner.offset(pendingChoice.roomC, pendingChoice.rh, pendingChoice.minute), -8, 8);
-    sendEvent("LEARNED", String("family chose ") + String(pendingChoice.y, 0) + " C against the plan (" + learner.examples() + " choices learned)");
+      nudge = (int8_t)constrain((int)lroundf(pendingChoice.y) - tg::blendOffset(learner, cloudProf, pendingChoice.roomC, pendingChoice.rh, pendingChoice.minute), -8, 8);
+    // the part in [ ] is read by the cloud to learn the family's longer habits; keep its format
+    sendEvent("LEARNED", String("family chose ") + String(pendingChoice.y, 0) + " C against the plan (" + learner.examples() +
+                             " choices learned) [y=" + String(pendingChoice.y, 1) + " room=" + String(pendingChoice.roomC, 1) +
+                             " rh=" + pendingChoice.rh + " min=" + pendingChoice.minute + "]");
     sendNow = true;
   }
   if (due || stepNow) {

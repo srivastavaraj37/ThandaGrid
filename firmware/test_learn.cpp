@@ -73,6 +73,24 @@ int main() {
     CHECK(run(0, 20 * 60, 26, false).setC == 28, "no preference: the plan as before");
   }
 
+  {
+    // cloud profile: nothing changes without one; alone it is used; a fresh tap still counts
+    ComfortLearner L; CloudProfile P; P.clear();
+    CHECK(blendOffset(L, P, 27, 60, 20 * 60) == 0, "no learning, no profile: plan as it is");
+    P.at = 1800000000; P.n = 20; P.w[0] = -1.0f; P.band[1] = 2.0f;   // 1 C cooler, but 2 C warmer 3-6 AM
+    CHECK(blendOffset(L, P, 27, 60, 20 * 60) == -1, "profile alone: its evening wish is used");
+    CHECK(blendOffset(L, P, 27, 60, 4 * 60) == 1, "profile alone: warmer while sleeping, 3-6 AM");
+    L.learn(27, 60, 20 * 60, -3);
+    const float b = blendPref(L, P, 27, 60, 20 * 60);
+    printf("   profile -1 C (20 choices), one fresh tap -3 C: %.2f C\n", b);
+    CHECK(b < -1.0f && b > -3.0f, "a fresh tap and the profile are weighed together");
+    ComfortLearner L2; L2.learn(27, 60, 20 * 60, -2);
+    CloudProfile none; none.clear();
+    CHECK(blendOffset(L2, none, 27, 60, 20 * 60) == L2.offset(27, 60, 20 * 60), "no profile: exactly the puck's own learning");
+    P.w[0] = 4.0f; P.band[6] = 4.0f;
+    CHECK(P.predict(27, 60, 20 * 60) <= 4.0f, "profile never past 4 C");
+  }
+
   printf("%d of %d learning tests passed\n", passed, passed + failures);
   return failures;
 }

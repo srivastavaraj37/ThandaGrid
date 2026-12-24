@@ -107,4 +107,51 @@ class ComfortLearner {
   }
 };
 
+/**
+ * The comfort profile the cloud works out each day from this family's whole history (every choice since the
+ * last reset, not only the last ten): the same room and humidity response, plus how the wish changes through
+ * the day in eight 3-hour parts (for example warmer in the early morning while sleeping). It comes to the puck
+ * as a PROFILE command and is kept in flash. Without it the puck works exactly as before.
+ */
+struct CloudProfile {
+  static const int BANDS = 8;
+  uint32_t at;        // when the cloud made it (epoch seconds), 0 = none
+  uint16_t n;         // how many choices it was learned from
+  float w[3];         // overall, room, humidity (C against the plan)
+  float band[BANDS];  // added for each 3-hour part of the day, 0-3 h first
+
+  void clear() { memset(this, 0, sizeof *this); }
+  bool valid() const { return at != 0 && n != 0; }
+
+  static int bandOf(uint16_t minute) { int b = minute / 180; return b < 0 ? 0 : b >= BANDS ? BANDS - 1 : b; }
+
+  float predict(float roomC, uint8_t rh, uint16_t minute) const {
+    if (!valid()) return 0.0f;
+    float x[ComfortLearner::N];
+    ComfortLearner::features(roomC, rh, minute, x);
+    const float y = w[0] + w[1] * x[1] + w[2] * x[2] + band[bandOf(minute)];
+    return y < -4.0f ? -4.0f : y > 4.0f ? 4.0f : y;
+  }
+
+  /** How much it counts next to the puck's own learning: 8 cloud choices count like 1 recent tap, at most 3, so
+   *  fresh taps still lead and the profile matters most after a reset or on a new puck. */
+  float weight() const { return valid() ? (n > 24 ? 24 : n) * 0.125f : 0.0f; }
+};
+
+/**
+ * The preference the puck uses: its own recent learning and the cloud profile, each weighted by how much it has
+ * seen. A fresh tap moves the puck's own part at once; the cloud part keeps the family's longer habits.
+ */
+inline float blendPref(const ComfortLearner& own, const CloudProfile& cloud, float roomC, uint8_t rh, uint16_t minute) {
+  const float ownW = own.examples() ? own.A[0][0] : 0.0f;   // examples with older ones faded
+  const float cloudW = cloud.weight();
+  if (ownW + cloudW <= 0.0f) return 0.0f;
+  const float y = (ownW * own.predict(roomC, rh, minute) + cloudW * cloud.predict(roomC, rh, minute)) / (ownW + cloudW);
+  return y < -4.0f ? -4.0f : y > 4.0f ? 4.0f : y;
+}
+
+inline int8_t blendOffset(const ComfortLearner& own, const CloudProfile& cloud, float roomC, uint8_t rh, uint16_t minute) {
+  return (int8_t)lroundf(blendPref(own, cloud, roomC, rh, minute));
+}
+
 }  // namespace tg
