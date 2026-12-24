@@ -197,8 +197,10 @@ export function TeachRemote({ puckId, onDone, onBack, skip, keep = false }: Prop
                     setLearned(saved);
                     setOdd(oddNow);
                     setWarnedFew(false);
-                    // straight on to the next temperature not saved yet; after the last one, on to power off
-                    const next = TEMPS.find((c) => c > temp && !saved.includes(c));
+                    // straight on to the next temperature not saved yet (wrapping round to the lower ones); the
+                    // page moves on to power off only when every temperature is saved, or when the family taps Finish
+                    const next =
+                      TEMPS.find((c) => c > temp && !saved.includes(c)) ?? TEMPS.find((c) => !saved.includes(c));
                     if (oddNow.length > 0) {
                       setNote(t('setup.teachCheck', { temps: oddNow.join(', ') }));
                       if (next !== undefined) setTemp(next);
