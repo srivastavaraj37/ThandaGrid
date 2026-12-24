@@ -451,6 +451,7 @@ export const en = {
     wifiErrorName: 'Enter your Wi-Fi network name.',
     wifiErrorNotFound: 'Network not found. Check the name, and that it is on 2.4 GHz.',
     wifiErrorJoin: 'The puck could not join that Wi-Fi. Check that it is switched on and close by, then try again.',
+    notPaired: 'This phone is not paired with the puck yet. Set it up once over Bluetooth: unplug the puck, plug it in, and choose “Set up the puck again”.',
     wifiAlready: 'Your puck is already connected to “{{name}}”.',
     wifiKeep: 'Keep this Wi-Fi',
     wifiPrivacy: 'Your password stays on your puck. It is never shared.',

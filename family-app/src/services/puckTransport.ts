@@ -6,6 +6,7 @@ import { INITIAL_TELEMETRY } from '@/data/mock';
 import { asDemoReading, CONNECTION_BLIP_MS, HOLD_MS, REQUEST_GRACE_MS } from '@/lib/liveState';
 import { Controller, Mode } from '@/lib/tg-logic';
 import { blendOffset, ComfortLearner, type CloudProfile } from '@/lib/tg-learn';
+import { loadPuckKeys, signForPuck } from './puckKeys';
 import {
   type DrMessage,
   FAN_FROM_PUCK,
@@ -343,6 +344,7 @@ export class MqttPuckTransport implements PuckTransport {
   }
 
   async start(deviceId: string, handlers: TransportHandlers): Promise<void> {
+    void loadPuckKeys(); // pairing keys for signed Wi-Fi commands
     if (!config.mqttUrl) {
       handlers.onConnection('offline', 'live connection not set up');
       return;
@@ -465,7 +467,9 @@ export class MqttPuckTransport implements PuckTransport {
       this.overrideUntil = null;
     }
     const body = JSON.stringify({ ...cmd, id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}` });
-    const overWifi = wifiUp ? this.commandOverWifi(body) : Promise.resolve(false);
+    // over Wi-Fi only signed with this phone's pairing key (firmware 0.9.2+); without a key the cloud copy carries it
+    const signed = wifiUp ? signForPuck(deviceId, JSON.parse(body) as Record<string, unknown>) : null;
+    const overWifi = signed ? this.commandOverWifi(signed) : Promise.resolve(false);
     const overCloud =
       cloudUp && this.client
         ? this.client.publishAsync(topics.cmd(topicId(deviceId)), body, { qos: 1 }).then(

@@ -63,7 +63,7 @@
 #define DEVICE_ID        "tgpuck-01"
 #define DEVICE_NUM       1                       // used for the 11 PM spread slot
 #define FEEDER_ID        "f1"
-#define FW_VERSION       "0.9.1"
+#define FW_VERSION       "0.9.2"
 #define TELEMETRY_MS     2000UL                  // MQTT telemetry every 2 s, so the apps follow the room live
 #define SAMPLE_MS        2000UL                  // DHT11 read every 2 s (it needs at least 1 s between reads)
 #define DEMO_TELEMETRY_MS 2000UL

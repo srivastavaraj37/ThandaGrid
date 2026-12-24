@@ -2,6 +2,8 @@ import { PermissionsAndroid, Platform, type Permission } from 'react-native';
 import { config } from '@/lib/config';
 import { topicId } from '@/lib/thandaContract';
 import { readJson } from '@/services/storage';
+import { loadPuckKeys, savePuckKey, signForAnyPuck } from './puckKeys';
+
 
 /**
  * The puck currently exposes a Nordic UART-style setup link. If firmware changes,
@@ -22,7 +24,9 @@ export type SetupFailureCode =
   | 'password'
   | 'network'
   | 'join'
-  | 'ssid';
+  | 'ssid'
+  /** firmware 0.9.2+: this phone has no pairing key for the puck yet (set up over Bluetooth once) */
+  | 'notPaired';
 
 export class PuckSetupError extends Error {
   readonly code: SetupFailureCode;
@@ -476,15 +480,25 @@ class WifiSetupLink {
 
   async write(payload: SetupMessage): Promise<void> {
     await this.start();
-    try {
-      await fetchJson(`http://${this.ip}/setup`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain' },
-        body: JSON.stringify(payload),
-      });
-    } catch {
-      throw new PuckSetupError('network');
+    // firmware 0.9.2+ takes only signed requests; the link knows the puck by its address, so each paired key is
+    // tried (a phone usually has one). Older firmware takes the plain request.
+    await loadPuckKeys();
+    const bodies = [...signForAnyPuck(payload as Record<string, unknown>), JSON.stringify(payload)];
+    let refused = false;
+    for (const body of bodies) {
+      try {
+        await fetchJson(`http://${this.ip}/setup`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body });
+        return;
+      } catch (err) {
+        if (err instanceof Error && err.message === '401') {
+          refused = true;
+          continue;
+        }
+        if (err instanceof Error && err.message === '400' && refused) continue;
+        throw new PuckSetupError('network');
+      }
     }
+    throw new PuckSetupError(refused ? 'notPaired' : 'network');
   }
 }
 
@@ -775,9 +789,12 @@ export async function puckWifiStatus(
       deviceId,
       { type: 'status' },
       (message) =>
-        message.type === 'status'
-          ? { connected: message.wifi === true, ssid: typeof message.ssid === 'string' ? message.ssid : '' }
-          : undefined,
+        {
+          if (message.type !== 'status') return undefined;
+          // over Bluetooth the puck adds its pairing key (firmware 0.9.2+): kept for signing Wi-Fi commands
+          if (typeof message.key === 'string') void savePuckKey(typeof message.id === 'string' ? message.id : deviceId, message.key);
+          return { connected: message.wifi === true, ssid: typeof message.ssid === 'string' ? message.ssid : '' };
+        },
       3_000,
       signal,
     );

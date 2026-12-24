@@ -11,6 +11,8 @@ export function bluetoothErrorKey(error: unknown): TranslationKey {
       return 'setup.bluetoothUnsupported';
     case 'notFound':
       return 'setup.bluetoothNotFound';
+    case 'notPaired':
+      return 'setup.notPaired';
     default:
       return 'setup.bluetoothFailed';
   }
@@ -24,6 +26,8 @@ export function wifiErrorKey(error: unknown): TranslationKey {
       return 'setup.wifiErrorNotFound';
     case 'join':
       return 'setup.wifiErrorJoin';
+    case 'notPaired':
+      return 'setup.notPaired';
     case 'off':
     case 'permission':
     case 'unsupported':

@@ -23,6 +23,8 @@
 #include <WebServer.h>
 #include <LittleFS.h>
 #include <esp_sntp.h>
+#include <mbedtls/md.h>
+#include <esp_random.h>
 
 #include "tg_config.h"
 #if __has_include("secrets.h")
@@ -115,6 +117,7 @@
   volatile bool pendingUseRaw = false, pendingTeachStart = false, pendingTeachDone = false, pendingTeachForce = false;
   volatile int pendingTeachSlot = -1;
   volatile bool pendingStatus = false;
+  volatile bool pendingStatusBle = false;   // asked over Bluetooth: the answer may carry the pairing key
   volatile uint8_t wifiLostReason = 0;      // why the last Wi-Fi join failed (ESP-IDF reason code)
   volatile int pendingTry = -1, pendingPick = -1;   // brand search: try brand i / keep brand i
   String pendingSsid, pendingPass;
@@ -159,6 +162,11 @@ tg::Mode prevMode = tg::OFF;
 // Personal comfort (tg_learn.h): learned from this family's own choices, kept in flash across restarts.
 tg::ComfortLearner learner;
 tg::CloudProfile cloudProf;         // the family's longer habits, worked out by the cloud from their history (PROFILE)
+// Pairing key for commands over Wi-Fi: made by the puck on its first start and kept in flash. The family app gets
+// it only over Bluetooth during setup (someone at the puck), and signs every Wi-Fi command with it (HMAC-SHA256).
+uint8_t localKey[16];
+bool localKeyOk = false;
+String localKeyHex();
 int8_t nudge = 0;                   // "Too cold" / "Too warm" right now, on top of the learned preference; ends when the plan changes mode
 // A timer the family set (in the app or by asking Saathi): switch the AC off or on at a time. Kept in flash, so a
 // restart does not lose it. Run once, then cleared. More than 30 minutes late (the puck was off) and it is dropped.
@@ -353,6 +361,14 @@ void sendEvent(const char* type, const String& detail) {
 
 // ---------- Bluetooth setup (family app) ----------
 #ifdef USE_BLE_SETUP
+// The status answer over Bluetooth carries the pairing key: sent to the phone only, never kept for /setup or logged.
+void blePrivate(const String& json) {
+  if (!bleOn || !bleNotify || !bleConnected) return;
+  bleNotify->setValue(json.c_str());
+  bleNotify->notify();
+  Serial.println("[ble] -> status with the pairing key (not shown)");
+}
+
 void bleSend(const String& json) {
   setupOut[setupSeq % 12] = json; setupSeq++;   // for an app doing setup over Wi-Fi
   if (!bleOn || !bleNotify || !bleConnected) { if (!bleConnected) Serial.println("[setup] -> " + json); return; }
@@ -383,6 +399,7 @@ void takeSetupRequest(JsonDocument& d, bool overBle) {
     pendingPass = String((const char*)(d["password"] | ""));
     pendingWifi = true;
   } else if (!strcmp(type, "status")) {
+    if (overBle) pendingStatusBle = true;
     pendingStatus = true;
   } else if (!strcmp(type, "test")) {
     pendingTest = true;
@@ -497,7 +514,15 @@ void handleBleActions() {
     d["wifi"] = WiFi.status() == WL_CONNECTED;
     d["ssid"] = WiFi.status() == WL_CONNECTED ? WiFi.SSID() : String("");
     String m; serializeJson(d, m);
-    bleSend(m);
+    if (pendingStatusBle && localKeyOk) {
+      pendingStatusBle = false;
+      d["key"] = localKeyHex();
+      d["id"] = DEVICE_ID;
+      String k; serializeJson(d, k);
+      blePrivate(k);
+    } else {
+      bleSend(m);
+    }
   }
   if (pendingWifi) {
     pendingWifi = false;
@@ -1772,6 +1797,7 @@ void setup() {
                ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   pinMode(0, INPUT_PULLUP);
   prefs.begin("thandagrid", false);
+  loadLocalKey();
   if (prefs.getBytesLength("learn") == sizeof(learner)) prefs.getBytes("learn", &learner, sizeof(learner));
   if (prefs.getBytesLength("prof") == sizeof(cloudProf)) prefs.getBytes("prof", &cloudProf, sizeof(cloudProf));
   if (!cloudProf.valid()) cloudProf.clear();
@@ -1815,6 +1841,56 @@ void setup() {
   cloudPostQ = xQueueCreate(12, sizeof(CloudOut));
   cloudInQ = xQueueCreate(6, sizeof(CloudOut));
   Serial.printf("11 PM spread slot: +%u min\n", ctrl.spreadSlot());
+}
+
+String localKeyHex() {
+  static const char* hx = "0123456789abcdef";
+  String s; s.reserve(32);
+  for (int i = 0; i < 16; i++) { s += hx[localKey[i] >> 4]; s += hx[localKey[i] & 15]; }
+  return s;
+}
+
+void loadLocalKey() {
+  if (prefs.getBytesLength("lkey") == sizeof(localKey)) prefs.getBytes("lkey", localKey, sizeof(localKey));
+  else { esp_fill_random(localKey, sizeof(localKey)); prefs.putBytes("lkey", localKey, sizeof(localKey)); }
+  localKeyOk = true;
+}
+
+static int hexVal(char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
+
+/**
+ * A request over Wi-Fi is {"c": "<the command JSON>", "s": "<HMAC-SHA256 of c with the pairing key, hex>"}, and the
+ * command carries "ts" (unix seconds). Returns the command text when the signature is right and the time is close
+ * to the puck's (a copied old request is refused); "" otherwise.
+ */
+String checkSigned(const String& body, const char*& why) {
+  why = "not paired: set up this phone with the puck over Bluetooth";
+  if (!localKeyOk) return "";
+  JsonDocument outer;
+  if (deserializeJson(outer, body)) { why = "not JSON"; return ""; }
+  const char* c = outer["c"] | (const char*)nullptr;
+  const char* sig = outer["s"] | "";
+  if (!c || strlen(sig) != 64) return "";
+  uint8_t mac[32];
+  mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), localKey, sizeof(localKey), (const uint8_t*)c, strlen(c), mac);
+  uint8_t diff = 0;
+  for (int i = 0; i < 32; i++) {
+    const int hi = hexVal(sig[2 * i]), lo = hexVal(sig[2 * i + 1]);
+    if (hi < 0 || lo < 0) return "";
+    diff |= (uint8_t)((hi << 4) | lo) ^ mac[i];
+  }
+  if (diff) { why = "wrong signature"; return ""; }
+  JsonDocument d;
+  if (deserializeJson(d, c)) { why = "not JSON"; return ""; }
+  const uint32_t ts = d["ts"] | 0, now = nowEpoch();
+  if (now && (ts == 0 || (ts > now ? ts - now : now - ts) > 300)) { why = "too old or the phone clock is wrong"; return ""; }
+  return String(c);
+}
+
+void refuseLocal(const char* why) {
+  JsonDocument r; r["ok"] = false; r["error"] = why;
+  String t; serializeJson(r, t);
+  localServer.send(401, "application/json", t);
 }
 
 void serveLocal() {
@@ -1866,10 +1942,14 @@ void serveLocal() {
       localServer.sendContent("");
     });
     // the same commands as the cloud topic, straight over Wi-Fi: no internet needed between the app and the puck
+    // Only a phone paired with this puck can use it: every request is signed with the pairing key (checkSigned).
     localServer.on("/cmd", HTTP_POST, []() {
       localServer.sendHeader("Access-Control-Allow-Origin", "*");
+      const char* why = "";
+      const String c = checkSigned(localServer.arg("plain"), why);
+      if (!c.length()) { refuseLocal(why); return; }
       JsonDocument d;
-      if (deserializeJson(d, localServer.arg("plain"))) { localServer.send(400, "application/json", "{\"ok\":false}"); return; }
+      if (deserializeJson(d, c)) { localServer.send(400, "application/json", "{\"ok\":false}"); return; }
       handleCommand(d, "wifi");
       localServer.send(200, "application/json", "{\"ok\":true}");
     });
@@ -1888,8 +1968,11 @@ void serveLocal() {
       localServer.send(200, "application/json", t);
     });
     localServer.on("/setup", HTTP_POST, []() {
+      const char* why = "";
+      const String c = checkSigned(localServer.arg("plain"), why);
+      if (!c.length()) { refuseLocal(why); return; }
       JsonDocument d;
-      if (deserializeJson(d, localServer.arg("plain"))) { localServer.send(400, "application/json", "{\"ok\":false}"); return; }
+      if (deserializeJson(d, c)) { localServer.send(400, "application/json", "{\"ok\":false}"); return; }
       wifiSetupSeenMs = millis();
       takeSetupRequest(d, false);
       localServer.send(200, "application/json", String("{\"ok\":true,\"seq\":") + setupSeq + "}");
