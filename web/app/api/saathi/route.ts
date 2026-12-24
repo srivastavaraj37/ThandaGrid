@@ -3,10 +3,11 @@
 import { COMFORT_RULES } from "@/lib/rules-text";
 import { generate, geminiConfigured, unknownNumbers } from "@/lib/server/gemini";
 import { json, preflight, rateLimited } from "@/lib/server/http";
-import { parseSaathiReply, SAATHI_ACTIONS_TEXT, SAATHI_SCHEMA } from "@/lib/server/saathi-action";
+import { isCompleteReply, parseSaathiReply, SAATHI_ACTIONS_TEXT, SAATHI_RETRY_FAILED, SAATHI_SCHEMA } from "@/lib/server/saathi-action";
 import { replyStyle, SAATHI_PERSONA } from "@/lib/server/saathi-style";
 
 export const runtime = "nodejs";
+export const maxDuration = 30; // room for one more try when Gemini fails for a moment
 export const dynamic = "force-dynamic";
 
 
@@ -46,8 +47,10 @@ ${facts}`;
       const answer = await generate(system, question, { maxTokens: 1200, temperature: 0.6 });
       return json(req, { answer, unverified: unknownNumbers(answer, facts + COMFORT_RULES) });
     }
-    const raw = await generate(system, question, { maxTokens: 1200, temperature: 0.4, schema: SAATHI_SCHEMA });
-    const { answer, action } = parseSaathiReply(raw, question);
+    let raw = await generate(system, question, { maxTokens: 1200, temperature: 0.4, schema: SAATHI_SCHEMA });
+    // a reply cut short is asked for once more; if it is still not whole, the family is asked to try again
+    if (!isCompleteReply(raw)) raw = await generate(system, question, { maxTokens: 1600, temperature: 0.4, schema: SAATHI_SCHEMA });
+    const { answer, action } = isCompleteReply(raw) ? parseSaathiReply(raw, question) : { answer: SAATHI_RETRY_FAILED, action: null };
     // numbers in the action's own wording (a temperature or time the family asked for) are not unverified
     const known = facts + COMFORT_RULES + " " + question;
     return json(req, { answer, action, unverified: unknownNumbers(answer, known) });

@@ -183,16 +183,22 @@ export default function SaathiScreen() {
         setMsgs((m) => [...m, { role: 'saathi', text: t('saathi.offline'), error: true }]);
         return;
       }
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          question: q,
-          lang: LANG_CODE[language],
-          facts: facts + chatSoFar(msgs, FACTS_MAX - facts.length),
-          actions: true,
-        }),
+      const body = JSON.stringify({
+        question: q,
+        lang: LANG_CODE[language],
+        facts: facts + chatSoFar(msgs, FACTS_MAX - facts.length),
+        actions: true,
       });
+      const post = () => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+      // a dropped connection or a server hiccup is tried once more before the family sees an error
+      let res: Response;
+      try {
+        res = await post();
+        if (res.status >= 500 && res.status !== 503) throw new Error(String(res.status));
+      } catch {
+        await new Promise((r) => setTimeout(r, 1000));
+        res = await post();
+      }
       const data = await res.json().catch(() => ({}));
       if (res.status === 503 && data.error === 'not-configured') {
         setOff(true);

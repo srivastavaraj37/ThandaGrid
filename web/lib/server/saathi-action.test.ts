@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseAction, parseSaathiReply, timeFromWords } from "./saathi-action";
+import { isCompleteReply, parseAction, parseSaathiReply, timeFromWords } from "./saathi-action";
 
 describe("Saathi actions: only the fixed list gets through", () => {
   it("keeps valid actions", () => {
@@ -35,6 +35,9 @@ describe("Saathi actions: only the fixed list gets through", () => {
     });
     expect(parseSaathiReply('```json\n{"answer":"Hello","action":{"kind":"none"}}\n```')).toEqual({ answer: "Hello", action: null });
     expect(parseSaathiReply("The room is 27 C.")).toEqual({ answer: "The room is 27 C.", action: null });
+    expect(isCompleteReply('{"answer":"Hello","action":{"kind":"none"}}')).toBe(true);
+    expect(isCompleteReply('{"answer":"I can set a tim')).toBe(false); // cut short
+    expect(isCompleteReply("The room is 27 C.")).toBe(false);
   });
 
   it("a timer the model left without a time takes it from the family's words", () => {

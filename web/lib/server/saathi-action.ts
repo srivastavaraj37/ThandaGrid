@@ -127,6 +127,19 @@ const UNCLEAR_TIME = "Sorry, I did not get the time. Please say it again, for ex
  * A timer without a time takes it from the family's words; if there is none, Saathi asks again instead of
  * promising a card that is not there.
  */
+/** True when the model's reply is the whole JSON answer (not cut short or plain text). */
+export function isCompleteReply(text: string): boolean {
+  const body = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/```$/, "").trim();
+  try {
+    const data = JSON.parse(body) as { answer?: unknown };
+    return typeof data.answer === "string" && data.answer.trim().length > 0;
+  } catch {
+    return false;
+  }
+}
+
+export const SAATHI_RETRY_FAILED = "Sorry, I could not answer just now. Please ask again.";
+
 export function parseSaathiReply(text: string, question = ""): { answer: string; action: SaathiAction | null } {
   const body = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/```$/, "").trim();
   try {
