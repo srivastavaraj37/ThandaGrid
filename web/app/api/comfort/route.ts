@@ -19,10 +19,12 @@ export async function GET(req: Request) {
   if (!/^[A-Za-z0-9_-]{1,40}$/.test(deviceId)) return json(req, { error: "deviceId missing" }, 400);
   try {
     const account = (await loadAccount(uid)) as { devices?: { id?: string }[] } | null;
-    if (!account?.devices?.some((d) => d.id === deviceId)) return json(req, { error: "comfort/not-your-puck" }, 403);
+    if (!account?.devices?.some((d) => d.id?.toLowerCase() === deviceId.toLowerCase())) return json(req, { error: "comfort/not-your-puck" }, 403);
     const since = new Date(Date.now() - 180 * 86400_000).toISOString();
+    // the app may keep the id in capitals (from the QR code); the puck writes its history as it is set in the puck
+    const ids = [...new Set([deviceId, deviceId.toLowerCase(), deviceId.toUpperCase()])].join(",");
     const events = await serverSelect<{ ts: string; type: string; detail: string | null }>(
-      `events?select=ts,type,detail&device_id=eq.${deviceId}&type=in.(LEARNED,LEARN_RESET)&ts=gte.${since}&order=ts.asc&limit=5000`,
+      `events?select=ts,type,detail&device_id=in.(${ids})&type=in.(LEARNED,LEARN_RESET)&ts=gte.${since}&order=ts.asc&limit=5000`,
     );
     const choices = choicesSinceReset(events);
     // made "at" the family's latest choice: the same history gives the same profile, so the puck stores it once
