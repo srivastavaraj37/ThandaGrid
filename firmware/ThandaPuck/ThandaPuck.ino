@@ -125,7 +125,15 @@
   // same answers. The last answers are kept here for the app to collect.
   String setupOut[12]; uint32_t setupSeq = 0;
   uint32_t wifiSetupSeenMs = 0;       // last request from an app doing setup over Wi-Fi
-  bool setupActive() { return bleConnected || (wifiSetupSeenMs && millis() - wifiSetupSeenMs < 8000UL); }
+  // While the family is teaching the remote over Wi-Fi the app asks only now and then: the whole teaching session
+  // counts as setup (up to 10 minutes after the app's last request), so no teaching press is ever taken as a family
+  // command, repeated to the AC or learned as a comfort choice.
+  bool setupActive() {
+    if (bleConnected) return true;
+    if (!wifiSetupSeenMs) return false;
+    const uint32_t quiet = millis() - wifiSetupSeenMs;
+    return quiet < 8000UL || (teaching && quiet < 600000UL);
+  }
 #endif
 
 #ifdef USE_OLED
@@ -966,7 +974,9 @@ bool saveSlot(int slot, const uint16_t* buf, uint16_t n) {
 uint16_t loadSlot(int slot, uint16_t* buf) {
   File f = LittleFS.open(slotPath(slot), "r");
   if (!f) return 0;
-  size_t r = f.read((uint8_t*)buf, RAW_MAX * 2);
+  const size_t size = f.size();
+  size_t r = 0;
+  if (size >= 2 && size <= (size_t)RAW_MAX * 2) r = f.read((uint8_t*)buf, size);   // only a whole, sane file
   f.close();
   return (uint16_t)(r / 2);
 }
