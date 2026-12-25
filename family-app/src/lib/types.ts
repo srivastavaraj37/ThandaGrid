@@ -114,6 +114,8 @@ export type ConnectionState = 'connecting' | 'online' | 'offline';
 
 export interface AppSettings {
   language: 'english' | 'hindi' | 'tamil';
+  /** how Saathi talks: the family's language mixed with English, in English letters, or only that language in its own letters */
+  talkStyle?: 'mix' | 'pure';
   unit: 'celsius' | 'fahrenheit';
   notifications: boolean;
   comfortLimit: number;

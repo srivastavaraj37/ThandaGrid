@@ -20,7 +20,7 @@ export async function POST(req: Request) {
   const rec = parseRecording(body);
   if (!rec) return json(req, { error: "send a short m4a or webm recording" }, 400);
   try {
-    return json(req, { text: await transcribe(rec.audio, rec.mime) });
+    return json(req, { text: await transcribe(rec.audio, rec.mime, rec.mixed) });
   } catch (err) {
     return json(req, { error: (err as Error).message.slice(0, 200) }, err instanceof GeminiError ? err.status : 502);
   }

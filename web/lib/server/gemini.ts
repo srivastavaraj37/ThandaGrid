@@ -4,8 +4,12 @@
 export const geminiConfigured = () => !!process.env.GEMINI_API_KEY;
 export const geminiModel = () => process.env.GEMINI_MODEL || "gemini-3.8-flash";
 
+/** Small jobs where the family is waiting on the line: rewriting Hinglish, spoken answers. */
+export const FAST_MODEL = () => process.env.GEMINI_FAST_MODEL || "gemini-3.5-flash-lite";
+
 /** Short factual answers need little thinking: low on Gemini 3.x, none on 2.5 models. */
 function thinkingFor(model: string): Record<string, unknown> | undefined {
+  if (model.startsWith("gemini-3") && model.includes("lite")) return { thinkingLevel: "minimal" };
   if (model.startsWith("gemini-3")) return { thinkingLevel: "low" };
   if (model.includes("2.5-flash")) return { thinkingBudget: 0 };
   return undefined;
@@ -31,10 +35,10 @@ async function call(model: string, body: object) {
 export async function generate(
   system: string,
   user: string,
-  opts: { maxTokens?: number; temperature?: number; schema?: object } = {},
+  opts: { maxTokens?: number; temperature?: number; schema?: object; model?: string } = {},
 ) {
   if (!geminiConfigured()) throw new GeminiError("GEMINI_API_KEY is not set", 503);
-  const model = geminiModel();
+  const model = opts.model ?? geminiModel();
   const base = {
     systemInstruction: { parts: [{ text: system }] },
     contents: [{ role: "user", parts: [{ text: user }] }],

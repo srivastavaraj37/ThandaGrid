@@ -3,7 +3,7 @@ import { File } from 'expo-file-system';
 import { apiUrl } from '@/lib/config';
 
 /** The words in a recording, in the language they were said. The recording is deleted from the phone afterwards. */
-export async function transcribeRecording(uri: string): Promise<string> {
+export async function transcribeRecording(uri: string, style: 'mix' | 'pure'): Promise<string> {
   let audio: string;
   let mime = 'audio/m4a';
   if (Platform.OS === 'web') {
@@ -20,7 +20,7 @@ export async function transcribeRecording(uri: string): Promise<string> {
   }
   const url = apiUrl('/api/saathi/transcribe');
   if (!url) throw new Error('no server');
-  const body = JSON.stringify({ audio, mime });
+  const body = JSON.stringify({ audio, mime, style });
   const post = async () => {
     const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
     if (!res.ok) throw new Error(`transcribe ${res.status}`);

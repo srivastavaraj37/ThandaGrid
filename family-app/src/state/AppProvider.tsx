@@ -44,6 +44,7 @@ import { formatClock } from '@/lib/format';
 
 const DEFAULT_SETTINGS: AppSettings = {
   language: 'english',
+  talkStyle: 'mix',
   unit: 'celsius',
   notifications: true,
   comfortLimit: 28.5,

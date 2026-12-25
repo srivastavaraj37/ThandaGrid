@@ -1,9 +1,9 @@
 // Saathi: the family assistant. Answers only from this home's current state and the comfort rules.
 
 import { COMFORT_RULES } from "@/lib/rules-text";
-import { generate, geminiConfigured, unknownNumbers } from "@/lib/server/gemini";
+import { FAST_MODEL, generate, geminiConfigured, unknownNumbers } from "@/lib/server/gemini";
 import { json, preflight, rateLimited } from "@/lib/server/http";
-import { isCompleteReply, parseSaathiReply, SAATHI_ACTIONS_TEXT, SAATHI_RETRY_FAILED, SAATHI_SCHEMA } from "@/lib/server/saathi-action";
+import { isCompleteReply, parseSaathiReply, retryFailed, SAATHI_ACTIONS_TEXT, SAATHI_SCHEMA } from "@/lib/server/saathi-action";
 import { replyStyle, SAATHI_PERSONA } from "@/lib/server/saathi-style";
 
 export const runtime = "nodejs";
@@ -15,7 +15,7 @@ export async function POST(req: Request) {
   if (!geminiConfigured()) return json(req, { error: "not-configured" }, 503);
   if (rateLimited(req, "saathi", 20, 60_000)) return json(req, { error: "Too many questions, please wait a minute." }, 429);
 
-  let body: { question?: string; lang?: string; facts?: string; actions?: boolean; spoken?: boolean };
+  let body: { question?: string; lang?: string; facts?: string; actions?: boolean; spoken?: boolean; style?: string };
   try {
     body = await req.json();
   } catch {
@@ -29,7 +29,7 @@ export async function POST(req: Request) {
   // The newer family app can show an action card (Yes / No); older apps only get an answer.
   const agent = body.actions === true;
   const system = `${SAATHI_PERSONA}
-${replyStyle(question, lang)}
+${replyStyle(question, lang, body.style === "pure" ? "pure" : "mix", facts)}
 Use at most ${body.spoken === true ? "2 short sentences (the reply is read aloud, so no symbols or emoji)" : "4 short sentences"} and everyday words, like talking to an elderly parent. No markdown, no lists.
 Use ONLY the facts and rules below. Do not invent any number, time or reading. If the answer is not in the facts, say you do not know and suggest pressing "I feel hot" if they are uncomfortable.
 Readings marked LIVE come from the real device. Savings marked SIMULATED are model estimates: say "about" or "estimated" when you mention them.
@@ -47,13 +47,15 @@ ${facts}`;
       const answer = await generate(system, question, { maxTokens: 1200, temperature: 0.6 });
       return json(req, { answer, unverified: unknownNumbers(answer, facts + COMFORT_RULES) });
     }
-    let raw = await generate(system, question, { maxTokens: 1200, temperature: 0.4, schema: SAATHI_SCHEMA });
+    // talking: the family is waiting in silence, so the fast model answers
+    const model = body.spoken === true ? FAST_MODEL() : undefined;
+    let raw = await generate(system, question, { maxTokens: 1200, temperature: 0.4, schema: SAATHI_SCHEMA, model });
     // a reply cut short is asked for once more; if it is still not whole, the family is asked to try again
     if (!isCompleteReply(raw)) raw = await generate(system, question, { maxTokens: 1600, temperature: 0.4, schema: SAATHI_SCHEMA });
-    const { answer, action } = isCompleteReply(raw) ? parseSaathiReply(raw, question) : { answer: SAATHI_RETRY_FAILED, action: null };
+    const { answer, say, action } = isCompleteReply(raw) ? parseSaathiReply(raw, question) : { ...retryFailed(question), action: null };
     // numbers in the action's own wording (a temperature or time the family asked for) are not unverified
     const known = facts + COMFORT_RULES + " " + question;
-    return json(req, { answer, action, unverified: unknownNumbers(answer, known) });
+    return json(req, { answer, say, action, unverified: unknownNumbers(answer, known) });
   } catch (err) {
     return json(req, { error: (err as Error).message.slice(0, 200) }, 502);
   }

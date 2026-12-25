@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import * as Speech from 'expo-speech';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import type { Mic } from '@/lib/useMic';
-import { createTurnDetector, voiceLocale } from '@/lib/voiceTurn';
+import { createTurnDetector } from '@/lib/voiceTurn';
 import { transcribeRecording } from '@/services/transcribe';
+import { playVoice, stopVoice } from '@/services/voice';
 import { haptic } from '@/lib/haptics';
 
 /** off, or where the conversation is. `paused` waits for a tap: nobody spoke, an error, or a Yes / No to answer. */
@@ -11,6 +11,7 @@ export type TalkPhase = 'off' | 'listening' | 'writing' | 'thinking' | 'speaking
 export type TalkNote = 'none' | 'quiet' | 'denied' | 'text' | 'error' | 'answer';
 
 export interface SpokenReply {
+  /** in letters the voice reads well */
   text: string;
   /** the reply has a Yes / No card: only a tap can answer it, so Saathi does not listen on by itself */
   needsTap: boolean;
@@ -19,7 +20,7 @@ export interface SpokenReply {
 const KEEP_AWAKE = 'saathi-talk';
 
 /** Talking with Saathi: listen, write down what was said, answer, read the answer aloud, listen again. */
-export function useTalk(mic: Mic, appLocale: string, ask: (question: string) => Promise<SpokenReply | null>) {
+export function useTalk(mic: Mic, appLocale: string, style: 'mix' | 'pure', ask: (question: string) => Promise<SpokenReply | null>) {
   const [phase, setPhase] = useState<TalkPhase>('off');
   const [note, setNote] = useState<TalkNote>('none');
   const run = useRef(0); // every step checks it: an ended or interrupted conversation never comes back by itself
@@ -47,7 +48,7 @@ export function useTalk(mic: Mic, appLocale: string, ask: (question: string) => 
       try {
         const uri = await mic.stop();
         if (!uri) throw new Error('no recording');
-        text = await transcribeRecording(uri);
+        text = await transcribeRecording(uri, style);
       } catch (e) {
         console.warn(`[saathi] talk: ${(e as Error).message}`);
         if (id === run.current) pause('text');
@@ -61,26 +62,20 @@ export function useTalk(mic: Mic, appLocale: string, ask: (question: string) => 
       if (!reply) return pause('error');
 
       setPhase('speaking');
-      let over = false;
-      const done = () => {
-        if (over || id !== run.current) return;
-        over = true;
-        clearTimeout(watchdog);
+      playVoice(reply.text, appLocale, () => {
+        if (id !== run.current) return;
         if (reply.needsTap) pause('answer');
         else listenRef.current();
-      };
-      // a phone without this voice may never say it has finished
-      const watchdog = setTimeout(done, 8_000 + reply.text.length * 150);
-      Speech.speak(reply.text, { language: voiceLocale(reply.text, appLocale), rate: 1, onDone: done, onError: done });
+      });
     },
-    [appLocale, mic, pause],
+    [appLocale, style, mic, pause],
   );
 
   const listen = useCallback(async () => {
     const id = ++run.current;
     setNote('none');
     setPhase('listening');
-    void Speech.stop();
+    stopVoice();
     const turn = createTurnDetector();
     const started = await mic.start((level, ms) => {
       if (id !== run.current) return;
@@ -105,7 +100,7 @@ export function useTalk(mic: Mic, appLocale: string, ask: (question: string) => 
 
   const end = useCallback(() => {
     run.current++;
-    void Speech.stop();
+    stopVoice();
     void mic.cancel();
     void deactivateKeepAwake(KEEP_AWAKE).catch(() => undefined);
     setNote('none');

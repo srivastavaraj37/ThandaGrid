@@ -11,14 +11,13 @@ import {
   type ScrollViewInstance,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import * as Speech from 'expo-speech';
 import { useFocusEffect } from 'expo-router';
 import { AlertTriangle, AudioLines, MessageCircle, Mic, Send, ShieldCheck, Volume2 } from 'lucide-react-native';
 import { radii, spacing, type Palette, useThemedStyles, useColors } from '@/theme';
 import { useApp } from '@/state/AppProvider';
 import { puckView } from '@/lib/liveState';
 import { useTranslation } from '@/i18n';
-import { LOCALES } from '@/i18n/translate';
+import { LOCALES, translate } from '@/i18n/translate';
 import { KeyboardAvoid, useKeyboardOpen } from '@/components/layout/KeyboardAvoid';
 import { useTabBarSpace } from '@/lib/useTabBarSpace';
 import { apiUrl } from '@/lib/config';
@@ -27,8 +26,9 @@ import { savingsEstimate } from '@/lib/savingsModel';
 import { useNow } from '@/lib/useNow';
 import { useMic } from '@/lib/useMic';
 import { useTalk } from '@/lib/useTalk';
-import { voiceLocale } from '@/lib/voiceTurn';
+import { languageOf } from '@/lib/voiceTurn';
 import { transcribeRecording } from '@/services/transcribe';
+import { playVoice, stopVoice } from '@/services/voice';
 import { DictationBar } from '@/components/saathi/DictationBar';
 import { TalkPanel } from '@/components/saathi/TalkPanel';
 import { T } from '@/components/ui/T';
@@ -37,6 +37,8 @@ import { readAction, timerClock, timerMinutes, type SaathiAction } from '@/lib/s
 interface Msg {
   role: 'user' | 'saathi';
   text: string;
+  /** a Hinglish or Tanglish answer in its own letters: the voice reads those properly */
+  say?: string;
   error?: boolean;
   unverified?: boolean;
   /** an action Saathi suggests: nothing happens until the family taps Yes */
@@ -118,6 +120,7 @@ export default function SaathiScreen() {
   const dictationRun = useRef(0);
   const scrollRef = useRef<ScrollViewInstance>(null);
   const locale = LOCALES[language];
+  const talkStyle = settings.talkStyle ?? 'mix';
   const now = useNow();
 
   const facts = useMemo(() => {
@@ -178,6 +181,7 @@ export default function SaathiScreen() {
         facts: facts + chatSoFar(msgs, FACTS_MAX - facts.length),
         actions: true,
         spoken,
+        style: talkStyle,
       });
       const post = () => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
       // a dropped connection or a server hiccup is tried once more before the family sees an error
@@ -200,6 +204,7 @@ export default function SaathiScreen() {
         const reply: Msg = {
           role: 'saathi',
           text: String(data.answer),
+          say: typeof data.say === 'string' ? data.say : undefined,
           unverified: (data.unverified?.length ?? 0) > 0,
           action,
           actionState: action ? 'ask' : undefined,
@@ -215,15 +220,15 @@ export default function SaathiScreen() {
     return null;
   };
 
-  const talk = useTalk(mic, locale, async (question) => {
+  const talk = useTalk(mic, locale, talkStyle, async (question) => {
     const reply = await ask(question, true);
-    return reply ? { text: reply.text, needsTap: reply.action !== undefined } : null;
+    return reply ? { text: reply.say ?? reply.text, needsTap: reply.action !== undefined } : null;
   });
   const talking = talk.phase !== 'off';
 
   // The mic: what was said goes into the message box, to read (or fix) before sending
   const startDictation = async () => {
-    void Speech.stop();
+    stopVoice();
     setMicNote(null);
     setDictation('listening');
     const started = await mic.start((_level, ms) => {
@@ -243,7 +248,7 @@ export default function SaathiScreen() {
     setDictation('writing');
     try {
       const uri = await mic.stop();
-      const text = uri ? await transcribeRecording(uri) : '';
+      const text = uri ? await transcribeRecording(uri, talkStyle) : '';
       if (id !== dictationRun.current) return;
       if (text) setInput((before) => `${before.trim()} ${text}`.trim().slice(0, QUESTION_MAX));
       else setMicNote(t('saathi.talkQuiet'));
@@ -261,7 +266,7 @@ export default function SaathiScreen() {
     quietRef.current = () => {
       if (talking) talk.end();
       else if (dictation !== 'off') cancelDictation();
-      void Speech.stop();
+      stopVoice();
     };
   });
   useFocusEffect(useCallback(() => () => quietRef.current(), []));
@@ -296,28 +301,27 @@ export default function SaathiScreen() {
     if (talk.phase === 'paused' && talk.note === 'answer') talk.tap();
   };
 
-  const actionText = (a: SaathiAction) => {
+  /** The card speaks the language of Saathi's answer, so "tap हाँ" and the button say the same */
+  const cardText = (answer: string): typeof t => (key, params) => translate(languageOf(answer, language), key, params);
+  const actionText = (a: SaathiAction, say: typeof t) => {
     const unit = settings.unit === 'fahrenheit' ? '°F' : '°C';
     switch (a.kind) {
       case 'set_temp':
-        return t('saathi.actSetTemp', { temp: `${toDisplayTemp(a.setC, settings.unit)} ${unit}` });
+        return say('saathi.actSetTemp', { temp: `${toDisplayTemp(a.setC, settings.unit)} ${unit}` });
       case 'feel':
-        return a.dir === 1 ? t('saathi.actFeelCold') : t('saathi.actFeelWarm');
+        return a.dir === 1 ? say('saathi.actFeelCold') : say('saathi.actFeelWarm');
       case 'ac':
-        return a.on ? t('saathi.actAcOn') : t('saathi.actAcOff');
+        return a.on ? say('saathi.actAcOn') : say('saathi.actAcOff');
       case 'plan':
-        return t('saathi.actPlan');
+        return say('saathi.actPlan');
       case 'timer':
-        return a.on ? t('saathi.actTimerOn', { time: timerClock(a) }) : t('saathi.actTimerOff', { time: timerClock(a) });
+        return a.on ? say('saathi.actTimerOn', { time: timerClock(a) }) : say('saathi.actTimerOff', { time: timerClock(a) });
       default:
-        return t('saathi.actCancelTimer');
+        return say('saathi.actCancelTimer');
     }
   };
 
-  const speak = (text: string) => {
-    void Speech.stop();
-    Speech.speak(text, { language: voiceLocale(text, locale), rate: 0.95 });
-  };
+  const speak = (text: string) => playVoice(text, locale);
 
   const suggestions = [t('saathi.q1'), t('saathi.q2'), t('saathi.q3')];
 
@@ -365,7 +369,7 @@ export default function SaathiScreen() {
                 </View>
                 {m.action ? (
                   <View style={styles.actionCard}>
-                    <T variant="body">{actionText(m.action)}</T>
+                    <T variant="body">{actionText(m.action, cardText(m.text))}</T>
                     {m.actionState === 'ask' ? (
                       <View style={styles.actionRow}>
                         <Pressable
@@ -373,7 +377,7 @@ export default function SaathiScreen() {
                           accessibilityRole="button"
                           style={({ pressed }) => [styles.actionYes, pressed && styles.pressed]}>
                           <T variant="body" style={styles.userText}>
-                            {t('saathi.actYes')}
+                            {cardText(m.text)('saathi.actYes')}
                           </T>
                         </Pressable>
                         <Pressable
@@ -381,17 +385,17 @@ export default function SaathiScreen() {
                           accessibilityRole="button"
                           style={({ pressed }) => [styles.actionNo, pressed && styles.pressed]}>
                           <T variant="body" tone="blue">
-                            {t('saathi.actNo')}
+                            {cardText(m.text)('saathi.actNo')}
                           </T>
                         </Pressable>
                       </View>
                     ) : (
                       <T variant="caption" tone={m.actionState === 'done' ? 'blue' : 'muted'}>
                         {m.actionState === 'done'
-                          ? t('saathi.actDone')
+                          ? cardText(m.text)('saathi.actDone')
                           : m.actionState === 'notSent'
-                            ? t('saathi.actNotSent')
-                            : t('saathi.actSkipped')}
+                            ? cardText(m.text)('saathi.actNotSent')
+                            : cardText(m.text)('saathi.actSkipped')}
                       </T>
                     )}
                   </View>
@@ -406,7 +410,7 @@ export default function SaathiScreen() {
                 ) : null}
                 {!m.error && !talking ? (
                   <Pressable
-                    onPress={() => speak(m.text)}
+                    onPress={() => speak(m.say ?? m.text)}
                     accessibilityRole="button"
                     accessibilityLabel={t('saathi.listen')}
                     style={({ pressed }) => [styles.listenBtn, pressed && styles.pressed]}>

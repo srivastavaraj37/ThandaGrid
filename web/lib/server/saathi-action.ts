@@ -1,6 +1,8 @@
 // Saathi can suggest one action on the AC. The model only suggests it: this file checks it against a fixed list,
 // and the family app asks "Yes / No" before anything is sent to the puck. Anything else is dropped.
 
+import { isHinglish, isTanglish } from "./saathi-style";
+
 export type SaathiAction =
   | { kind: "set_temp"; setC: number }
   | { kind: "feel"; dir: 1 | -1 } // 1 = too cold (warmer), -1 = too warm (cooler)
@@ -14,6 +16,7 @@ export const SAATHI_SCHEMA = {
   type: "OBJECT",
   properties: {
     answer: { type: "STRING" },
+    say: { type: "STRING", description: "only when answer is an Indian language in English letters: the same words in the letters of that language, for the voice. Otherwise empty" },
     action: {
       type: "OBJECT",
       properties: {
@@ -43,8 +46,11 @@ Actions (put them in "action"):
 A timer MUST have "at" or "inMinutes": work out the 24-hour time from the family's words (night 11 = 23:00, morning 6 = 06:00).
 - {"kind":"none"}  no action
 When you suggest an action, say in the answer what will happen and that they need to tap Yes. Never say it is already done.
+If they ask for two changes at once, suggest the first one and say in the answer that they can ask for the other one after it.
+A clock time without morning or night (just "11 baje") is unclear: ask which one, with kind "none".
 If the request is unclear (for example "change the AC" with no direction), ask a short question and use kind "none".
-Return JSON only: {"answer": "...", "action": {...}}.`;
+If the answer is Hinglish, Tanglish or another Indian language in English letters, put the same words in "say", EVERY word in the letters of that language (Devanagari, Tamil), the English ones too, so a voice can read them aloud ("AC ka timer 26 pe set, bas Yes tap karo" -> "एसी का टाइमर छब्बीस पे सेट, बस येस टैप करो"). Otherwise leave "say" empty.
+Return JSON only: {"answer": "...", "say": "...", "action": {...}}.`;
 
 const HHMM = /^([01]?\d|2[0-3]):([0-5]\d)$/;
 
@@ -120,7 +126,48 @@ export function timeFromWords(question: string): { at: string } | { inMinutes: n
   return null;
 }
 
-const UNCLEAR_TIME = "Sorry, I did not get the time. Please say it again, for example: switch off the AC at 7:50 PM, or in 30 minutes.";
+type Tongue = "english" | "hindi" | "tamil" | "hinglish" | "tanglish";
+type Fixed = { answer: string; say?: string };
+
+const HINDI = {
+  time: "किस समय? सुबह या रात भी बताइए, जैसे रात 11 बजे, या 30 मिनट बाद।",
+  action: "माफ़ कीजिए, मैं यह नहीं कर पाया। कृपया आसान शब्दों में फिर से बोलिए।",
+  retry: "माफ़ कीजिए, अभी जवाब नहीं दे पाया। कृपया फिर से पूछिए।",
+};
+const TAMIL_SAYS = {
+  time: "எந்த நேரம்? காலையா இரவா என்றும் சொல்லுங்கள், உதாரணமாக இரவு 11 மணி, அல்லது 30 நிமிடத்தில்.",
+  action: "மன்னிக்கவும், அதைச் செய்ய முடியவில்லை. எளிய வார்த்தைகளில் மீண்டும் சொல்லுங்கள்.",
+  retry: "மன்னிக்கவும், இப்போது பதில் சொல்ல முடியவில்லை. மீண்டும் கேளுங்கள்.",
+};
+/** Saathi's own sentences for when the model's reply cannot be used: also in the language of the chat. */
+const FIXED: Record<Tongue, Record<keyof typeof HINDI, Fixed>> = {
+  english: {
+    time: { answer: "What time? Please also say morning or night, for example 11 at night, or in 30 minutes." },
+    action: { answer: "Sorry, I could not do that. Please say it again in simple words." },
+    retry: { answer: "Sorry, I could not answer just now. Please ask again." },
+  },
+  hindi: { time: { answer: HINDI.time }, action: { answer: HINDI.action }, retry: { answer: HINDI.retry } },
+  tamil: { time: { answer: TAMIL_SAYS.time }, action: { answer: TAMIL_SAYS.action }, retry: { answer: TAMIL_SAYS.retry } },
+  hinglish: {
+    time: { answer: "Kitne baje? Subah ya raat bhi bata do, jaise raat 11 baje, ya 30 minute baad.", say: "कितने बजे? सुबह या रात भी बता दो, जैसे रात ग्यारह बजे, या तीस मिनट बाद।" },
+    action: { answer: "Sorry, yeh nahi ho paya. Simple words mein phir se bol do.", say: "सॉरी, यह नहीं हो पाया। सिंपल वर्ड्स में फिर से बोल दो।" },
+    retry: { answer: "Sorry, abhi jawab nahi de paya. Phir se pooch lo.", say: "सॉरी, अभी जवाब नहीं दे पाया। फिर से पूछ लो।" },
+  },
+  tanglish: {
+    time: { answer: "Entha time? Kaalaiya illa raathiriya nu sollunga, raathiri 11 mani maathiri, illa 30 minute la.", say: "எந்த டைம்? காலையா இல்ல ராத்திரியா னு சொல்லுங்க, ராத்திரி பதினொரு மணி மாதிரி, இல்ல முப்பது நிமிஷத்துல." },
+    action: { answer: "Sorry, atha panna mudiyala. Simple ah thirumba sollunga.", say: "சாரி, அத பண்ண முடியல. சிம்பிளா திரும்ப சொல்லுங்க." },
+    retry: { answer: "Sorry, ippo badhil solla mudiyala. Thirumba kelunga.", say: "சாரி, இப்போ பதில் சொல்ல முடியல. திரும்ப கேளுங்க." },
+  },
+};
+
+function tongueOf(text: string): Tongue {
+  if (/[\u0900-\u097F]/.test(text)) return "hindi";
+  if (/[\u0B80-\u0BFF]/.test(text)) return "tamil";
+  return isHinglish(text) ? "hinglish" : isTanglish(text) ? "tanglish" : "english";
+}
+
+/** What Saathi says when no usable answer came, in the language of the question. */
+export const retryFailed = (question: string): Fixed => FIXED[tongueOf(question)].retry;
 
 /**
  * The model's whole reply: {answer, action}. A plain-text reply (older or confused model) is kept as the answer.
@@ -138,9 +185,19 @@ export function isCompleteReply(text: string): boolean {
   }
 }
 
-export const SAATHI_RETRY_FAILED = "Sorry, I could not answer just now. Please ask again.";
+/** The answer in the letters an Indian voice reads well, when the answer itself is in English letters. */
+export function spokenVersion(raw: string): string | undefined {
+  try {
+    const { answer, say } = JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/```$/, "")) as { answer?: unknown; say?: unknown };
+    if (typeof say !== "string" || typeof answer !== "string") return undefined;
+    const indian = /[\u0900-\u0DFF]/;
+    return indian.test(say) && !indian.test(answer) ? say.trim().slice(0, 1000) : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
-export function parseSaathiReply(text: string, question = ""): { answer: string; action: SaathiAction | null } {
+export function parseSaathiReply(text: string, question = ""): { answer: string; say?: string; action: SaathiAction | null } {
   const body = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/```$/, "").trim();
   try {
     const data = JSON.parse(body) as { answer?: unknown; action?: Record<string, unknown> | null };
@@ -151,12 +208,12 @@ export function parseSaathiReply(text: string, question = ""): { answer: string;
       if (!action && raw?.kind === "timer" && typeof raw.on === "boolean") {
         const when = timeFromWords(question);
         action = when ? parseAction({ kind: "timer", on: raw.on, ...when }) : null;
-        if (!action) return { answer: UNCLEAR_TIME, action: null };
+        if (!action) return { ...FIXED[tongueOf(answer)].time, action: null };
       }
       // the model meant an action but it did not pass the checks: never leave "tap Yes" with no card
       if (!action && raw && raw.kind !== "none" && raw.kind !== undefined)
-        return { answer: "Sorry, I could not do that. Please say it again in simple words.", action: null };
-      return { answer, action };
+        return { ...FIXED[tongueOf(answer)].action, action: null };
+      return { answer, say: spokenVersion(text), action };
     }
   } catch {
     // not JSON

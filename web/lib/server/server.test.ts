@@ -75,7 +75,7 @@ describe("Saathi replies in the family's own language and script", () => {
     expect(replyStyle("ஏசி ஏன் 28?", "en")).toMatch(/Tamil letters only/);
     const latin = replyStyle("AC 28 pe kyun hai?", "hi");
     expect(latin).toMatch(/Hinglish using English letters/);
-    expect(latin).toMatch(/Tanglish using English letters/);
+    expect(replyStyle("AC yen 28 la irukku?", "hi")).toMatch(/Tanglish using English letters/);
     expect(replyStyle("28?", "ta")).toMatch(/Tamil/);
   });
 });

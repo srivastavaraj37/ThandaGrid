@@ -1,3 +1,5 @@
+import type { Language } from '@/i18n/translate';
+
 /**
  * Hears when the family has finished a sentence, from the loudness of the mic (dBFS, about -160 to 0).
  * A bedroom with an AC and a fan is never silent, so "quiet" is measured against the room itself, not a fixed number.
@@ -6,7 +8,7 @@ export type TurnState = 'waiting' | 'speaking' | 'done' | 'nothing';
 
 const LOUDER_BY = 10; // dB above the room's own noise that counts as a voice
 const VOICE_MS = 250; // this much voice before it counts as talking (a click or a cough is shorter)
-const PAUSE_MS = 1400; // a pause this long ends the turn
+const PAUSE_MS = 1200; // a pause this long ends the turn
 const NOTHING_MS = 9_000; // nobody spoke
 const MAX_MS = 25_000; // whatever happens, Saathi answers after this long
 const SETTLE_MS = 400; // a phone's mic starts with readings far quieter than the room
@@ -86,3 +88,10 @@ export function voiceLocale(text: string, appLocale: string): string {
 /** Mic loudness as 0 to 1, for the moving bars. */
 export const loudness = (level: number | undefined): number =>
   level === undefined || !Number.isFinite(level) ? 0 : Math.min(1, Math.max(0, (level + 50) / 42));
+
+/** The app language nearest to a text, by its letters. English letters are English, or Hinglish that reads the same. */
+export function languageOf(text: string, appLanguage: Language): Language {
+  if (/[\u0900-\u097F]/.test(text)) return 'hindi';
+  if (/[\u0B80-\u0BFF]/.test(text)) return 'tamil';
+  return /[A-Za-z]{3}/.test(text) ? 'english' : appLanguage;
+}

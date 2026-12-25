@@ -122,6 +122,21 @@ export default function SettingsScreen() {
               accessibilityLabel={t('settings.chooseLanguage')}
             />
           </View>
+          <View style={[styles.stackRow, styles.rowDivider]}>
+            <T variant="body">{t('settings.saathiTalk')}</T>
+            <SegmentedControl
+              options={[
+                { value: 'mix', label: t('settings.talkMix') },
+                { value: 'pure', label: t('settings.talkPure') },
+              ]}
+              value={settings.talkStyle ?? 'mix'}
+              onChange={(talkStyle) => updateSettings({ talkStyle })}
+              accessibilityLabel={t('settings.saathiTalk')}
+            />
+            <T variant="caption" tone="muted">
+              {(settings.talkStyle ?? 'mix') === 'pure' ? t('settings.talkPureExample') : t('settings.talkMixExample')}
+            </T>
+          </View>
           <View style={[styles.row, styles.rowDivider]}>
             <T variant="body">{t('settings.notifications')}</T>
             <Switch
