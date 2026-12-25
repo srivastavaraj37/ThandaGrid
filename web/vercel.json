@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "regions": ["bom1"],
   "installCommand": "npm ci && npm ci --prefix ../family-app",
   "buildCommand": "node scripts/build-family.mjs --live && next build"
 }
