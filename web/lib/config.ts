@@ -17,10 +17,6 @@ export const config = {
     username: process.env.NEXT_PUBLIC_MQTT_USERNAME || "",
     password: process.env.NEXT_PUBLIC_MQTT_PASSWORD || "",
   },
-  supabase: {
-    url: real(process.env.NEXT_PUBLIC_SUPABASE_URL),
-    anonKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "",
-  },
   /** Base URL for API routes. Empty on the website (same origin); the Android app sets the deployed URL. */
   apiBase: real(process.env.NEXT_PUBLIC_API_BASE),
   /** The demo video (set when it is published). Empty hides the link. */
@@ -29,5 +25,4 @@ export const config = {
 } as const;
 
 export const mqttConfigured = () => !!(config.mqtt.url && config.mqtt.username);
-export const supabaseConfigured = () => !!(config.supabase.url && config.supabase.anonKey);
 export const apiUrl = (path: string) => `${config.apiBase}${path}`;

@@ -8,8 +8,7 @@
 
 import type { MqttClient } from "mqtt";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { config, mqttConfigured } from "./config";
-import { fetchLatestTelemetry, rowToTelemetry } from "./supabase";
+import { apiUrl, config, mqttConfigured } from "./config";
 import { type Command, type DeviceEvent, type DrMessage, isTelemetry, type Telemetry, topics } from "./contract";
 
 export type Connection = "unconfigured" | "connecting" | "connected" | "error";
@@ -79,8 +78,11 @@ const SAVED_EVERY = 15_000;
 let savedTimer: ReturnType<typeof setInterval> | null = null;
 async function loadSaved() {
   if (isFresh(state.telemetry, state.receivedAt, Date.now()) && state.status !== "offline") return; // MQTT is newer
-  const row = await fetchLatestTelemetry(config.deviceId).catch(() => null); // no internet: keep the last one, it gets old
-  if (row && !row.demo) set({ saved: rowToTelemetry(row) });
+  const reading = await fetch(apiUrl(`/api/telemetry?device=${config.deviceId}`), { cache: "no-store" })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((b) => b?.reading)
+    .catch(() => null); // no internet: keep the last one, it gets old
+  if (isTelemetry(reading) && !reading.demo) set({ saved: reading });
 }
 
 function subscribe(l: () => void) {

@@ -65,7 +65,7 @@ The family app's settings live in `family-app/.env.local` (copy `family-app/.env
 2. SQL Editor -> paste all of `web/supabase/schema.sql` -> Run.
 3. Project settings -> API -> copy into `web/.env.local`:
    - Project URL -> `NEXT_PUBLIC_SUPABASE_URL`
-   - `anon` `public` key -> `NEXT_PUBLIC_SUPABASE_ANON_KEY` (read only, safe in the browser)
+   - `anon` `public` key -> `NEXT_PUBLIC_SUPABASE_ANON_KEY` (used only by `npm run check`, to prove that browsers are refused)
    - `service_role` key -> `SUPABASE_SERVICE_ROLE_KEY` (server only: never in the app or the firmware)
 
 ### DISCOM accounts

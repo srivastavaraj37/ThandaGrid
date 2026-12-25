@@ -16,6 +16,7 @@ export function fakePostgrest() {
         if (special.includes(k)) return true;
         const op = v.slice(0, v.indexOf(".")), want = v.slice(v.indexOf(".") + 1), got = String(r[k]);
         if (op === "eq") return got === want;
+        if (op === "in") return want.slice(1, -1).split(",").includes(got);
         if (op === "gt" || op === "lt") return op === "gt" ? Date.parse(got) > Date.parse(want) : Date.parse(got) < Date.parse(want);
         throw new Error(`filter ${op}`);
       });

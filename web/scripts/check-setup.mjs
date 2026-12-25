@@ -58,10 +58,9 @@ else {
     headers: sbHeaders(web.NEXT_PUBLIC_SUPABASE_ANON_KEY),
   }).catch(() => null);
   const anonBody = anon && !anon.ok ? await anon.text() : "";
-  if (anon?.ok) ok("browser can read telemetry (anon key, read only)");
-  else if (anonBody.includes("42501")) bad("keys accepted, but the tables have no grants (permission denied)", "run the updated web/supabase/schema.sql again (it now includes GRANT statements)");
-  else if (anon?.status === 404 || anon?.status === 400) bad("table telemetry missing", "run web/supabase/schema.sql in the Supabase SQL editor");
-  else bad(`anon read failed (${anon?.status ?? "network"})`, "check the URL and anon key");
+  if (anon?.ok) bad("home readings can be read by anyone with the browser key", "run web/supabase/private-homes.sql in the Supabase SQL editor");
+  else if (anon?.status === 401 || anon?.status === 403 || anonBody.includes("42501")) ok("home readings are private (the browser key is refused)");
+  else bad(`could not check the browser key (${anon?.status ?? "network"})`, "check the URL and anon key");
   if (!web.SUPABASE_SERVICE_ROLE_KEY) bad("SUPABASE_SERVICE_ROLE_KEY is empty", "Supabase -> Project settings -> API -> service_role (server only)");
   else {
     for (const t of ["events", "push_tokens", "discom_users", "discom_sessions", "discom_log"]) {

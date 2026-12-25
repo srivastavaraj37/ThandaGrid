@@ -67,7 +67,7 @@ const nextConfig: NextConfig = {
       { source: "/:path*", headers: SECURITY },
       {
         source: "/((?!family).*)",
-        headers: [{ key: "Content-Security-Policy", value: csp(`${mqttHost} https://*.supabase.co https://api.open-meteo.com`) }],
+        headers: [{ key: "Content-Security-Policy", value: csp(`${mqttHost} https://api.open-meteo.com`) }],
       },
       {
         // the family app is its own program (its QR scanner is WebAssembly)

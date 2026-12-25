@@ -18,9 +18,11 @@ import * as drRoute from "@/app/api/dr/route";
 import { POST as login } from "@/app/api/discom/login/route";
 import { POST as logout } from "@/app/api/discom/logout/route";
 import { POST as password } from "@/app/api/discom/password/route";
-import { POST as request } from "@/app/api/discom/request/route";
+import { GET as history } from "@/app/api/discom/history/route";
+import { GET as running, POST as request } from "@/app/api/discom/request/route";
 import { GET as staffList, POST as staff } from "@/app/api/discom/staff/route";
 import { POST as notify } from "@/app/api/notify/route";
+import * as telemetry from "@/app/api/telemetry/route";
 import { POST as register } from "@/app/api/push/register/route";
 
 type Route = (req: Request) => Promise<Response>;
@@ -172,6 +174,54 @@ describe("asking homes for help", () => {
     const c = await enter("asha", "operator");
     sent.ok = false;
     expect(await (await call(request, ask(), c)).json()).toMatchObject({ live: false, saved: true });
+  });
+});
+
+describe("what is running on a feeder", () => {
+  const see = async (c: string) => (await (await call(running, undefined, c)).json()).feeders.f1;
+  const puck = (type: string, detail: string) => db.handle("POST", "events", { device_id: "tgpuck-01", ts: new Date().toISOString(), type, detail });
+
+  it("is still there after signing in again, with the name, and a colleague can end it", async () => {
+    await call(request, ask(), await enter("asha", "operator"));
+    const other = await enter("ravi", "operator");
+    expect(await see(other)).toMatchObject({ request: { by: "ASHA" }, homes: 1, yes: 0, no: 0 });
+    await call(request, ask("f1", false), other);
+    expect((await see(other)).request).toBeNull();
+  });
+  it("counts the families' answers, the newest one of each home, and only since this request", async () => {
+    const c = await enter("asha", "operator");
+    db.handle("POST", "events", { device_id: "tgpuck-01", ts: new Date(Date.now() - 3600_000).toISOString(), type: "EVENT_REPLY", detail: "family accepted the DISCOM request" });
+    await call(request, ask(), c);
+    expect(await see(c)).toMatchObject({ yes: 0, no: 0 });
+    puck("EVENT_REPLY", "family said not today");
+    expect(await see(c)).toMatchObject({ yes: 0, no: 1 });
+  });
+  it("never gives staff a room reading", async () => {
+    db.handle("POST", "telemetry", { device_id: "tgpuck-01", ts: new Date().toISOString(), room_c: 31.7, set_c: 24, mode: "PEAK" });
+    const text = await (await call(running, undefined, await enter("asha", "admin"))).text();
+    expect(text).toContain('"online":1');
+    expect(text).not.toMatch(/31\.7|room|PEAK/);
+  });
+  it("is refused without signing in, and says so when the database is down", async () => {
+    expect((await call(running, undefined)).status).toBe(401);
+    const c = await enter("asha", "admin");
+    down = true;
+    expect((await call(running, undefined, c)).status).toBe(503);
+  });
+});
+
+describe("home readings", () => {
+  const get = (route: Route, path: string, cookie = "") => route(new Request(`https://grid.test${path}`, { headers: { cookie, "x-forwarded-for": `10.1.0.${ip}` } }));
+  it("the history opens for the master account only", async () => {
+    const path = "/api/discom/history?range=24h";
+    expect((await get(history, path)).status).toBe(401);
+    const got: Record<string, number> = {};
+    for (const role of ["admin", "operator", "viewer", "master"] as const) got[role] = (await get(history, path, await enter(role, role))).status;
+    expect(got).toEqual({ admin: 403, operator: 403, viewer: 403, master: 200 });
+  });
+  it("the public sees the latest reading of our test puck, and no other home", async () => {
+    expect((await get(telemetry.GET, "/api/telemetry?device=tgpuck-01")).status).toBe(200);
+    expect((await get(telemetry.GET, "/api/telemetry?device=tgpuck-02")).status).toBe(403);
   });
 });
 

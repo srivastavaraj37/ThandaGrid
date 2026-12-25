@@ -33,8 +33,8 @@ export interface LogRow {
   detail: string | null;
 }
 
-/** One request to the DISCOM tables. Throws when the database cannot answer: that must never look like "signed in". */
-async function db<T>(path: string, method = "GET", body?: object): Promise<T[]> {
+/** One request to the database, server side. Throws when the database cannot answer: that must never look like "signed in". */
+export async function db<T>(path: string, method = "GET", body?: object): Promise<T[]> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) throw new Error("discom/not-configured");

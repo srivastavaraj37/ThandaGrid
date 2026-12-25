@@ -1,7 +1,6 @@
-// Supabase over its REST API (PostgREST). Browser reads with the anon key (read-only by RLS);
-// the server writes with the service role key in lib/server/supabaseAdmin.ts (server only). Schema: /web/supabase/schema.sql.
+// Supabase over its REST API (PostgREST), used by the server only: browsers have no rights on any table.
+// Schema: /web/supabase/schema.sql.
 
-import { config, supabaseConfigured } from "./config";
 import type { DeviceEvent, DeviceMode, Telemetry } from "./contract";
 
 /**
@@ -80,25 +79,3 @@ export function savedRoom(details: (string | null)[]): number | null {
   }
   return null;
 }
-
-async function read<T>(path: string): Promise<T[]> {
-  if (!supabaseConfigured()) return [];
-  const res = await fetch(`${config.supabase.url}/rest/v1/${path}`, {
-    headers: supabaseHeaders(config.supabase.anonKey),
-    cache: "no-store",
-  });
-  if (!res.ok) throw new Error(`Supabase ${res.status}`);
-  return res.json();
-}
-
-/** Real device history, newest first. */
-export const fetchTelemetry = (deviceId: string, sinceIso: string, limit = 1500) =>
-  read<TelemetryRow>(
-    `telemetry?device_id=eq.${encodeURIComponent(deviceId)}&ts=gte.${encodeURIComponent(sinceIso)}&order=ts.desc&limit=${limit}`,
-  );
-
-export const fetchLatestTelemetry = async (deviceId: string) =>
-  (await read<TelemetryRow>(`telemetry?device_id=eq.${encodeURIComponent(deviceId)}&order=ts.desc&limit=1`))[0] ?? null;
-
-export const fetchEvents = (deviceId: string, limit = 50) =>
-  read<EventRow>(`events?device_id=eq.${encodeURIComponent(deviceId)}&order=ts.desc&limit=${limit}`);

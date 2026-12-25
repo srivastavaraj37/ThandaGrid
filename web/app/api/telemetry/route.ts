@@ -1,6 +1,7 @@
 // The real ThandaPuck POSTs one telemetry row per minute here (and events as they happen).
 // Auth: shared secret in the "x-tg-secret" header. Values are stored exactly as sent, never edited.
 
+import { config } from "@/lib/config";
 import { isTelemetry, type DeviceEvent } from "@/lib/contract";
 import { json, preflight, rateLimited } from "@/lib/server/http";
 import { serverInsert, serverSelect } from "@/lib/server/supabaseAdmin";
@@ -51,12 +52,14 @@ export async function POST(req: Request) {
 
 /**
  * The newest saved reading of one puck, in the puck's own format, for the family app on the website when the network
- * blocks MQTT. The same rows are already public to read. `room` comes from the puck's last ROOM event.
+ * blocks MQTT, and for the Live device page. Only our own test puck is shown to the public, and only its latest reading:
+ * any other home is refused, and the history stays private. `room` comes from the puck's last ROOM event.
  */
 export async function GET(req: Request) {
-  if (rateLimited(req, "telemetry-get", 20, 60_000)) return json(req, { error: "slow down" }, 429);
+  if (rateLimited(req, "telemetry-get", 60, 60_000)) return json(req, { error: "slow down" }, 429);
   const id = new URL(req.url).searchParams.get("device") ?? "";
   if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) return json(req, { error: "device missing" }, 400);
+  if (id.toLowerCase() !== config.deviceId.toLowerCase()) return json(req, { error: "private" }, 403);
   const [rows, moves] = await Promise.all([
     serverSelect<TelemetryRow>(`telemetry?device_id=eq.${id}&order=ts.desc&limit=1`),
     serverSelect<{ detail: string | null }>(`events?select=detail&device_id=eq.${id}&type=eq.ROOM&order=ts.desc&limit=5`),

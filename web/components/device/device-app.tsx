@@ -1,15 +1,16 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { CartesianGrid, Label, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { LiveBadge, OfflineBadge } from "@/components/ui/badges";
 import { SiteFooter } from "@/components/site/site-footer";
 import { SiteHeader } from "@/components/site/site-header";
 import { useCssColors } from "@/components/theme-toggle";
-import { config, supabaseConfigured } from "@/lib/config";
+import { config } from "@/lib/config";
 import type { DeviceEvent, DeviceMode } from "@/lib/contract";
 import { cn } from "@/lib/format";
-import { type EventRow, fetchEvents, fetchTelemetry, type TelemetryRow } from "@/lib/supabase";
+import type { EventRow, TelemetryRow } from "@/lib/supabase";
 import { useDevice } from "@/lib/use-device";
 
 const MODE_LABEL: Record<DeviceMode, string> = {
@@ -31,9 +32,9 @@ const MODE_BG: Record<DeviceMode, string> = {
   USER_HOLD: "var(--mode-hold)",
 };
 const RANGES = [
-  { id: "6h", label: "6 hours", ms: 6 * 3600_000 },
-  { id: "24h", label: "24 hours", ms: 24 * 3600_000 },
-  { id: "7d", label: "7 days", ms: 7 * 24 * 3600_000 },
+  { id: "6h", label: "6 hours" },
+  { id: "24h", label: "24 hours" },
+  { id: "7d", label: "7 days" },
 ] as const;
 
 const fmtTime = (ms: number, withDay = false) =>
@@ -50,24 +51,27 @@ export function DeviceApp() {
   const [range, setRange] = useState<(typeof RANGES)[number]["id"]>("24h");
   const [rows, setRows] = useState<TelemetryRow[]>([]);
   const [events, setEvents] = useState<EventRow[]>([]);
-  const [dbError, setDbError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [state, setState] = useState<"loading" | "open" | "private" | "error">("loading");
   const [allShown, setAllShown] = useState(false);
   const tel = dev.online ? dev.telemetry : null;
   const gotLive = dev.receivedAt !== null; // reload history once the first live reading arrives
 
   useEffect(() => {
-    if (!supabaseConfigured()) return;
-    const ms = RANGES.find((r) => r.id === range)!.ms;
-    setLoading(true);
-    Promise.all([fetchTelemetry(config.deviceId, new Date(Date.now() - ms).toISOString()), fetchEvents(config.deviceId)])
-      .then(([t, e]) => {
-        setRows(t.reverse());
-        setEvents(e);
-        setDbError(null);
+    let old = false;
+    void fetch(`/api/discom/history?range=${range}`, { cache: "no-store" })
+      .then(async (r) => {
+        const body = r.ok ? ((await r.json()) as { rows: TelemetryRow[]; events: EventRow[] }) : null;
+        if (old) return;
+        if (body) {
+          setRows(body.rows.reverse());
+          setEvents(body.events);
+        }
+        setState(body ? "open" : r.status === 401 || r.status === 403 ? "private" : "error");
       })
-      .catch((err: Error) => setDbError(err.message))
-      .finally(() => setLoading(false));
+      .catch(() => !old && setState("error"));
+    return () => {
+      old = true;
+    };
   }, [range, gotLive]);
 
   const chart = useMemo(
@@ -159,7 +163,7 @@ export function DeviceApp() {
               <h2 className="m-0 text-2xl font-semibold">Room and AC history</h2>
               <span className="text-base text-ink-soft">Real readings, saved once a minute. Not smoothed.</span>
             </div>
-            <div role="radiogroup" aria-label="Time range" className="flex rounded-md bg-surface-2 p-1">
+            <div role="radiogroup" aria-label="Time range" className={cn("flex rounded-md bg-surface-2 p-1", state === "private" && "hidden")}>
               {RANGES.map((r) => (
                 <button
                   key={r.id}
@@ -174,12 +178,18 @@ export function DeviceApp() {
               ))}
             </div>
           </div>
-          {!supabaseConfigured() ? (
-            <Empty text="The history database is not connected on this build, so no history is shown." />
-          ) : dbError ? (
-            <Empty text={`Could not load history: ${dbError}`} />
+          {state === "private" ? (
+            <p className="m-0 max-w-2xl">
+              A room&apos;s history shows when people are home, so it is private. Reviewers can see it for our own test device after they{" "}
+              <Link href="/discom/login" className="link">
+                sign in
+              </Link>
+              .
+            </p>
+          ) : state === "error" ? (
+            <Empty text="The history could not be loaded. Reload the page to try again." />
           ) : chart.length < 2 ? (
-            <Empty text={loading ? "Loading history…" : "No readings in this time range."} />
+            <Empty text={state === "loading" ? "Loading history…" : "No readings in this time range."} />
           ) : (
             <figure className="m-0 flex flex-col gap-2">
               <figcaption className="text-base font-semibold">Room temperature and AC setting (°C)</figcaption>
@@ -228,7 +238,7 @@ export function DeviceApp() {
           )}
         </section>
 
-        <section className="flex flex-col gap-3 border-t border-line pt-6">
+        <section className={cn("flex flex-col gap-3 border-t border-line pt-6", state !== "open" && "hidden")}>
           <h2 className="m-0 text-2xl font-semibold">Event log</h2>
           {allEvents.length === 0 ? (
             <Empty text="No events yet. IR commands, family overrides, comfort guard and DISCOM events appear here." />

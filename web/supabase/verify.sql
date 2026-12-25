@@ -9,5 +9,4 @@ from pg_class c
 join pg_namespace n on n.oid = c.relnamespace
 where n.nspname = 'public' and c.relkind = 'r'
 order by c.relname;
--- Expected: telemetry, events: rls true, 1 policy, anon select true, anon insert false.
---           push_tokens: rls true, 0 policies (only the server reaches it), anon insert false.
+-- Expected for every table: rls true, 0 policies, anon select false, anon insert false, service_role insert true.

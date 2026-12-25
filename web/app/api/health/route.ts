@@ -18,7 +18,7 @@ export async function GET(req: Request) {
   const result: Record<string, unknown> = {
     saathi_and_brief: geminiConfigured() ? { configured: true, model: geminiModel() } : { configured: false },
     device_telemetry_intake: { configured: !!process.env.TELEMETRY_SECRET && !!service && !!supabaseUrl },
-    history_database: { configured: !!supabaseUrl && !!process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY },
+    history_database: { configured: !!supabaseUrl && !!service },
     live_mqtt_in_browser: { configured: !!real(process.env.NEXT_PUBLIC_MQTT_URL) && !!process.env.NEXT_PUBLIC_MQTT_USERNAME },
     push_family_app_expo: { configured: !!service, note: "Expo push needs no key; tokens are stored in Supabase" },
     push_discom_app_fcm: { configured: fcmConfigured() && !!service },

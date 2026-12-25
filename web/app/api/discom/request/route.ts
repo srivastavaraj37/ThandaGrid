@@ -5,13 +5,26 @@ import { after } from "next/server";
 import { canAsk } from "@/lib/discom-roles";
 import { DR_TYPE, drDeviceId, parseDrPost } from "@/lib/dr-request";
 import { gate, log, reply } from "@/lib/server/discom";
+import { feedersLive } from "@/lib/server/discom-live";
 import { publishDr } from "@/lib/server/dr-publish";
 import { rateLimited } from "@/lib/server/http";
 import { notifyFamilies } from "@/lib/server/notify";
 import { serverInsert } from "@/lib/server/supabaseAdmin";
+import { FEEDERS } from "@/lib/sim/fleet";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+/** The request running on each feeder now, who sent it and how many homes answered. Any signed-in account may see it. */
+export async function GET(req: Request) {
+  const user = await gate(req);
+  if (user instanceof Response) return user;
+  try {
+    return reply({ feeders: await feedersLive(FEEDERS.map((f) => f.id)) });
+  } catch {
+    return reply({ error: "unavailable" }, 503);
+  }
+}
 
 export async function POST(req: Request) {
   if (rateLimited(req, "discom-request", 10, 60_000)) return reply({ error: "slow-down" }, 429);

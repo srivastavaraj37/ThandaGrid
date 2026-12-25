@@ -3,7 +3,6 @@
 import { Download } from "lucide-react";
 import { useMemo, useState } from "react";
 import { LiveBadge, OfflineBadge, SimBadge } from "@/components/ui/badges";
-import type { Telemetry } from "@/lib/contract";
 import { cn, fmt1, fmt2, fmtInt, fmtRs } from "@/lib/format";
 
 const PAGE = 20;
@@ -30,7 +29,7 @@ export function SavingsTable({
   basePeakKwh: Float64Array;
   tgPeakKwh: Float64Array;
   /** the real ThandaPuck, only on the feeder it is assigned to */
-  device: { online: boolean; telemetry: Telemetry | null; configured: boolean; id: string } | null;
+  device: { online: boolean; id: string } | null;
 }) {
   const [rate, setRate] = useState(DEFAULT_REWARD_RS_PER_KWH);
   const [shown, setShown] = useState(PAGE);
@@ -136,12 +135,7 @@ export function SavingsTable({
                   </span>
                 </th>
                 <td colSpan={5} className={`${td} whitespace-normal text-ink-soft`}>
-                  {device.online && device.telemetry
-                    ? `Live: room ${device.telemetry.roomC} °C, AC ${device.telemetry.acOn ? `${device.telemetry.setC} °C` : "off"}, mode ${device.telemetry.mode.replace("_", " ").toLowerCase()}. `
-                    : device.configured
-                      ? "Real device, offline right now. "
-                      : "Real device. Live connection not set up on this build. "}
-                  kW is not shown: the puck has no power meter yet, and we do not estimate it.
+                  Real home. Its room readings are private. kW is not shown: the puck has no power meter yet, and we do not estimate it.
                 </td>
               </tr>
             )}

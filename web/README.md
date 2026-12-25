@@ -29,4 +29,4 @@ Code map:
 - `lib/sim/`: room model, feeder model and fleet (ports of `simulation/*.py`), run in a Web Worker
 - `lib/use-device.ts`: live MQTT connection to the real device (never invents values)
 - `app/api/`: telemetry intake, Gemini (Saathi, feeder brief), push notifications; secrets stay on the server
-- `supabase/schema.sql`: database tables and read-only policies
+- `supabase/schema.sql`: database tables. Browsers cannot read any of them

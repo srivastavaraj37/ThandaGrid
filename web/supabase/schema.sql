@@ -1,5 +1,5 @@
 -- ThandaGrid database (Supabase Postgres). Run once in the Supabase SQL editor.
--- The browser reads with the anon key (select only). Writes happen only in API routes with the service role key.
+-- Home readings are private: only the website's server (service role key) can read or write these tables.
 
 create table if not exists telemetry (
   id         bigserial primary key,
@@ -45,7 +45,7 @@ alter table push_tokens add column if not exists kind text not null default 'fcm
 -- so without them every request fails with "permission denied for table" (42501), even with valid keys.
 -- Row level security below still decides which rows each role may see.
 grant usage on schema public to anon, authenticated, service_role;
-grant select on telemetry, events to anon, authenticated;
+revoke all on telemetry, events, push_tokens from anon, authenticated;
 grant select, insert, update, delete on telemetry, events, push_tokens to service_role;
 grant usage, select on all sequences in schema public to service_role;
 
@@ -54,7 +54,5 @@ alter table events      enable row level security;
 alter table push_tokens enable row level security;
 
 drop policy if exists "public read telemetry" on telemetry;
-create policy "public read telemetry" on telemetry for select to anon using (true);
 drop policy if exists "public read events" on events;
-create policy "public read events" on events for select to anon using (true);
--- no anon policies on push_tokens: only the service role can read or write it
+-- no policies at all: browsers cannot read any table
