@@ -2,7 +2,7 @@ import { PuckNowCard } from '@/components/home/PuckNowCard';
 import { useEffect } from 'react';
 import { Link, router } from 'expo-router';
 import { Wifi, WifiOff } from 'lucide-react-native';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, {
   interpolateColor,
   useAnimatedStyle,
@@ -69,7 +69,10 @@ export default function HomeScreen() {
   const view = puckView(settings.mockMode, telemetry, connection, now, onlineSince, puckStartingUntil);
   // The last real reading never disappears: when the puck is away it stays, clearly marked as the last one.
   const hasLast = !settings.mockMode && device.id !== 'none' && !!telemetry.live && !!telemetry.receivedAt;
-  const stale = hasLast && view !== 'live';
+  const saved = view === 'saved'; // online, seen through the cloud copy: readings yes, commands no
+  // the website copy asks about grid help only when the answer can reach the puck; else it is answered on the phone
+  const canAnswerGrid = Platform.OS !== 'web' || settings.mockMode || connection === 'online';
+  const stale = hasLast && view !== 'live' && !saved;
   const showReading = view === 'live' || view === 'demo' || hasLast;
   const targetBlend = showReading ? warmth(telemetry.temp) : 0;
   const blend = useSharedValue(targetBlend);
@@ -112,7 +115,7 @@ export default function HomeScreen() {
             <View
               style={[
                 styles.dot,
-                { backgroundColor: settings.mockMode ? colors.ink40 : view === 'live' ? colors.blue : colors.peachDeep },
+                { backgroundColor: settings.mockMode ? colors.ink40 : view === 'live' || saved ? colors.blue : colors.peachDeep },
               ]}
             />
             <T variant="caption" tone="muted">
@@ -120,7 +123,9 @@ export default function HomeScreen() {
                 ? t('home.demoBadge')
                 : view === 'live'
                   ? `${t('home.liveBadge')} · ${t('home.puckOnline')}`
-                  : t(view === 'connecting' ? (stale ? 'home.reconnectingBadge' : 'home.connectingBadge') : view === 'waiting' ? 'home.waitingBadge' : 'home.puckOffline')}
+                  : saved
+                    ? t('home.puckOnline')
+                    : t(view === 'connecting' ? (stale ? 'home.reconnectingBadge' : 'home.connectingBadge') : view === 'waiting' ? 'home.waitingBadge' : 'home.puckOffline')}
             </T>
           </View>
         </View>
@@ -164,7 +169,7 @@ export default function HomeScreen() {
                     })
                   : statusLine(telemetry, now, language, settings.unit)
               }
-              updatedLabel={(view === 'live' || stale) && telemetry.receivedAt ? formatAgo(telemetry.receivedAt, now, language) : undefined}
+              updatedLabel={(view === 'live' || saved || stale) && telemetry.receivedAt ? formatAgo(telemetry.receivedAt, now, language) : undefined}
             />
           ) : (
             <View style={styles.noReading} accessibilityLiveRegion="polite">
@@ -234,12 +239,12 @@ export default function HomeScreen() {
         <View style={[styles.surface, { paddingBottom: tabBarSpace }]}>
           {showReading ? (
             <>
-          {stale ? (
+          {stale || saved ? (
             <T variant="caption" tone="muted" style={styles.staleNote}>
-              {t('home.staleControls')}
+              {t(saved ? 'home.savedControls' : 'home.staleControls')}
             </T>
           ) : null}
-          <View pointerEvents={stale ? 'none' : 'auto'} style={stale ? styles.controlsOff : styles.controls} accessibilityElementsHidden={stale}>
+          <View pointerEvents={stale || saved ? 'none' : 'auto'} style={stale || saved ? styles.controlsOff : styles.controls} accessibilityElementsHidden={stale || saved}>
           <PowerToggle on={telemetry.acOn} onChange={setPower} />
           <TemperatureStepper
             value={displaySetTemp}
@@ -287,7 +292,7 @@ export default function HomeScreen() {
         </ScrollView>
       </SafeAreaView>
       <GridRequestSheet
-        event={pendingGridEvent}
+        event={canAnswerGrid ? pendingGridEvent : null}
         onAccept={(id) => respondToGrid(id, true)}
         onDecline={(id) => respondToGrid(id, false)}
       />

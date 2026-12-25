@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ReactNode } from 'react';
 import { AppState } from 'react-native';
 import { apiUrl, config } from '@/lib/config';
-import { puckOf, roomId, roomOf } from '@/lib/rooms';
+import { puckOf, roomId, roomOf, samePuck } from '@/lib/rooms';
 import { gridHelpTiming } from '@/lib/gridWindow';
 import { HOLD_MS, PUCK_START_GRACE_MS, type FamilyRequest, usesLocalSession, withFamilyRequest } from '@/lib/liveState';
 import { FEEDER_ID } from '@/lib/thandaContract';
@@ -417,8 +417,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
           }
           // One puck, many rooms: a reading from the room the puck is still on belongs to that room, not this one.
           // It is not shown here; the puck is asked to switch (below) and its next reading is this room's own.
-          if (incoming.room !== undefined) setPuckRoomNow(incoming.room);
-          if (incoming.room !== undefined && incoming.room !== roomOf(device)) return;
+          // The website copy often knows the puck as one room only: then its saved reading is simply this puck's.
+          const onlyRoom = incoming.saved && devices.filter((d) => samePuck(puckOf(d), puck)).length < 2;
+          if (incoming.room !== undefined && !onlyRoom) setPuckRoomNow(incoming.room);
+          if (incoming.room !== undefined && !onlyRoom && incoming.room !== roomOf(device)) return;
           const { next, done } = withFamilyRequest(incoming, requestedRef.current, Date.now());
           if (done) requestedRef.current = null;
           telemetryRef.current = next;

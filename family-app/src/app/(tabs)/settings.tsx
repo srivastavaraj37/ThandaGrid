@@ -5,6 +5,8 @@ import { ChevronRight } from 'lucide-react-native';
 import { Linking, Platform, Pressable, StyleSheet, Switch, View } from 'react-native';
 import { radii, spacing, type Palette, useThemedStyles, useColors } from '@/theme';
 import { haptic } from '@/lib/haptics';
+import { puckView } from '@/lib/liveState';
+import { useNow } from '@/lib/useNow';
 import { DEMO_HREF, SETUP_AGAIN_HREF } from '@/lib/routes';
 import { useApp } from '@/state/AppProvider';
 import { useTranslation } from '@/i18n';
@@ -63,7 +65,8 @@ export default function SettingsScreen() {
   const [devTools, setDevTools] = useState(false);
   const taps = useRef(0);
 
-  const online = !settings.mockMode && connection === 'online';
+  const now = useNow(5_000);
+  const online = !settings.mockMode && (connection === 'online' || puckView(false, telemetry, connection, now) === 'saved');
 
   return (
     <Screen scroll>

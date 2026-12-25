@@ -137,6 +137,8 @@ export default function SaathiScreen() {
     const view = puckView(settings.mockMode, telemetry, connection, now, onlineSince, puckStartingUntil);
     if (noReading) {
       lines[2] = 'No reading has come from the puck yet. The room temperature, humidity and AC state are unknown: say so and never guess them.';
+    } else if (view === 'saved') {
+      lines[2] = 'Readings below are from the real ThandaPuck, saved about once a minute. The AC cannot be changed from this website copy: the family changes it in the app on their phone.';
     } else if (!settings.mockMode && view !== 'live') {
       lines[2] = `The puck is not sending now. The readings below are OLD, from ${clockOf(telemetry.ts)}. Say they are old; never call them current.`;
     }

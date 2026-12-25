@@ -137,6 +137,7 @@ export const en = {
     staleOffline: 'Puck not connected. This is the last reading, from {{time}}.',
     staleConnecting: 'Reconnecting to your puck. This is the last reading, from {{time}}.',
     staleControls: 'You can change the AC again when your puck is back.',
+    savedControls: 'Readings arrive here about once a minute. To change the AC, use the app on your phone.',
     reconnectingBadge: 'Reconnecting',
     restoring: 'Getting your home back…',
     reconnect: 'Reconnect the puck',

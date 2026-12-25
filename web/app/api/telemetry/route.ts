@@ -2,9 +2,9 @@
 // Auth: shared secret in the "x-tg-secret" header. Values are stored exactly as sent, never edited.
 
 import { isTelemetry, type DeviceEvent } from "@/lib/contract";
-import { json, preflight } from "@/lib/server/http";
-import { serverInsert } from "@/lib/server/supabaseAdmin";
-import { telemetryToRow } from "@/lib/supabase";
+import { json, preflight, rateLimited } from "@/lib/server/http";
+import { serverInsert, serverSelect } from "@/lib/server/supabaseAdmin";
+import { rowToTelemetry, savedRoom, telemetryToRow, type TelemetryRow } from "@/lib/supabase";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -47,6 +47,24 @@ export async function POST(req: Request) {
   } catch (err) {
     return json(req, { error: (err as Error).message }, 503);
   }
+}
+
+/**
+ * The newest saved reading of one puck, in the puck's own format, for the family app on the website when the network
+ * blocks MQTT. The same rows are already public to read. `room` comes from the puck's last ROOM event.
+ */
+export async function GET(req: Request) {
+  if (rateLimited(req, "telemetry-get", 20, 60_000)) return json(req, { error: "slow down" }, 429);
+  const id = new URL(req.url).searchParams.get("device") ?? "";
+  if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) return json(req, { error: "device missing" }, 400);
+  const [rows, moves] = await Promise.all([
+    serverSelect<TelemetryRow>(`telemetry?device_id=eq.${id}&order=ts.desc&limit=1`),
+    serverSelect<{ detail: string | null }>(`events?select=detail&device_id=eq.${id}&type=eq.ROOM&order=ts.desc&limit=5`),
+  ]);
+  const room = savedRoom(moves.map((m) => m.detail));
+  const res = json(req, { reading: rows.length ? { ...rowToTelemetry(rows[0]), ...(room === null ? {} : { room }) } : null });
+  res.headers.set("Cache-Control", "no-store");
+  return res;
 }
 
 export const OPTIONS = preflight;

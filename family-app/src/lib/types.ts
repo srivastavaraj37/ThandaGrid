@@ -59,6 +59,8 @@ export interface Telemetry {
   live?: boolean;
   /** when this phone received the reading (its own clock, so a wrong puck clock cannot fake freshness) */
   receivedAt?: number;
+  /** read from the cloud copy the puck saves once a minute, because the direct connection is blocked (website only) */
+  saved?: boolean;
 }
 
 /** What the app sends to `thanda/{deviceId}/cmd`. */

@@ -1,4 +1,4 @@
-import { AppState, type NativeEventSubscription } from 'react-native';
+import { AppState, Platform, type NativeEventSubscription } from 'react-native';
 import { apiUrl, config } from '@/lib/config';
 import { readJson, writeJson } from '@/services/storage';
 import type { ConnectionState, Telemetry } from '@/lib/types';
@@ -227,6 +227,7 @@ const LOCAL_TIMEOUT_MS = 900;
 const LOCAL_IDLE_MS = 10_000; // not on the puck's network (or the app is hidden): check now and then
 const LOCAL_FAILS_BEFORE_SLOW = 3;
 const LOCAL_FRESH_MS = 5000;
+const SAVED_POLL_MS = 15_000; // website copy: the newest reading saved in the cloud, while MQTT is blocked
 
 export class MqttPuckTransport implements PuckTransport {
   private client: import('mqtt').MqttClient | null = null;
@@ -251,6 +252,7 @@ export class MqttPuckTransport implements PuckTransport {
   private drTimer: ReturnType<typeof setTimeout> | null = null;
   private lastDrText = '-';
   private drDevice = '';
+  private savedTimer: ReturnType<typeof setTimeout> | null = null;
 
   /**
    * DISCOM grid help request from the website over HTTPS, every 3 s while the app is open, only while MQTT is not
@@ -284,6 +286,35 @@ export class MqttPuckTransport implements PuckTransport {
       }
     }
     if (this.handlers) this.drTimer = setTimeout(() => void this.pollDr(), 3000);
+  }
+
+  /**
+   * Website copy only. A browser cannot use the puck's Wi-Fi link, so when the network also blocks MQTT it shows the
+   * newest reading the puck saved over HTTPS (one a minute), with the puck's own time. It is never a way to send
+   * commands: the connection stays "offline" for those.
+   */
+  private async pollSaved() {
+    this.savedTimer = null;
+    if (!this.handlers) return;
+    const url = apiUrl(`/api/telemetry?device=${encodeURIComponent(topicId(this.drDevice))}`);
+    if (url && !this.client?.connected && AppState.currentState === 'active') {
+      const ctrl = new AbortController();
+      const timeout = setTimeout(() => ctrl.abort(), 8000);
+      try {
+        const res = await fetch(url, { signal: ctrl.signal, cache: 'no-store' });
+        const reading = res.ok ? ((await res.json()) as { reading?: unknown }).reading : null;
+        if (this.handlers && isPuckTelemetry(reading) && reading.ts > this.newestTs) {
+          this.newestTs = reading.ts;
+          const t = fromPuckTelemetry(reading, null);
+          this.handlers.onTelemetry({ ...t, receivedAt: Math.min(Date.now(), t.ts), saved: true });
+        }
+      } catch {
+        // not reached: asked again soon; the last reading gets old by itself
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+    if (this.handlers) this.savedTimer = setTimeout(() => void this.pollSaved(), SAVED_POLL_MS);
   }
 
   private localFresh() {
@@ -395,6 +426,7 @@ export class MqttPuckTransport implements PuckTransport {
     // the direct link starts at once from the address the puck reported last time
     this.deviceKey = `tg.puckIp.${id}`;
     this.newestTs = 0;
+    if (Platform.OS === 'web') this.savedTimer = setTimeout(() => void this.pollSaved(), 1000);
     void readJson<string | null>(this.deviceKey, null).then((ip) => {
       if (ip && !this.localIp && this.handlers) {
         this.localIp = ip;
@@ -548,6 +580,8 @@ export class MqttPuckTransport implements PuckTransport {
     this.localTimer = null;
     if (this.drTimer) clearTimeout(this.drTimer);
     this.drTimer = null;
+    if (this.savedTimer) clearTimeout(this.savedTimer);
+    this.savedTimer = null;
     this.appStateSub?.remove();
     this.appStateSub = null;
     this.client?.end(true);

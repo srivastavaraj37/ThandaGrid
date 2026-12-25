@@ -5,11 +5,15 @@ import type { ConnectionState, Telemetry } from './types';
 /** A live reading older than this is not shown as the room's temperature (covers firmware that sends once a minute). */
 export const LIVE_READING_MAX_AGE_MS = 90_000;
 
+/** The puck saves one reading a minute, and the upload can take a minute: older than this, the puck is not online. */
+export const SAVED_READING_MAX_AGE_MS = 4 * 60_000;
+
 /**
+ * saved: the puck is online, but its reading comes from the cloud copy and nothing can be sent to it from here.
  * demo: simulated puck, clearly labelled. live: a recent reading that really came from the puck.
  * connecting / offline / waiting: no temperature is shown at all, so an old or sample number never looks live.
  */
-export type PuckView = 'demo' | 'live' | 'connecting' | 'offline' | 'waiting';
+export type PuckView = 'demo' | 'live' | 'saved' | 'connecting' | 'offline' | 'waiting';
 
 /**
  * Right after the puck comes online its first reading is still on the way (a few seconds).
@@ -28,7 +32,7 @@ export const KEEP_LAST_READING_MS = 30 * 60_000;
 
 export function puckView(
   mockMode: boolean,
-  telemetry: Pick<Telemetry, 'live' | 'receivedAt'>,
+  telemetry: Pick<Telemetry, 'live' | 'receivedAt' | 'saved'>,
   connection: ConnectionState,
   now: number,
   onlineSince: number | null = null,
@@ -36,6 +40,7 @@ export function puckView(
 ): PuckView {
   if (mockMode) return 'demo';
   if (connection !== 'online') {
+    if (telemetry.saved && telemetry.live && telemetry.receivedAt && now - telemetry.receivedAt <= SAVED_READING_MAX_AGE_MS) return 'saved';
     const starting = startingUntil !== null && now < startingUntil;
     return connection === 'connecting' || starting ? 'connecting' : 'offline';
   }

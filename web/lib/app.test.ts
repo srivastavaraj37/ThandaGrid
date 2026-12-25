@@ -2,10 +2,11 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { topics as appTopics, fromPuckTelemetry } from "../../family-app/src/lib/thandaContract";
-import { asDemoReading, FIRST_READING_GRACE_MS, LIVE_READING_MAX_AGE_MS, puckView, usesLocalSession, withFamilyRequest } from "../../family-app/src/lib/liveState";
+import { asDemoReading, FIRST_READING_GRACE_MS, LIVE_READING_MAX_AGE_MS, puckView, SAVED_READING_MAX_AGE_MS, usesLocalSession, withFamilyRequest } from "../../family-app/src/lib/liveState";
 import { authErrorKey } from "../../family-app/src/lib/authErrors";
 import { topics } from "./contract";
 import { unknownNumbers } from "./server/gemini";
+import { savedRoom } from "./supabase";
 import { currentReading, isFresh } from "./use-device";
 import { FEEDERS, forecastFeeder } from "./sim/fleet";
 import { runCity } from "./sim/room";
@@ -97,6 +98,19 @@ describe("family app live mode: no sample readings, sign-in kept", () => {
     // just set up: the puck is joining Wi-Fi, so it reads "connecting", not "not connected"
     expect(puckView(false, real, "offline", now, null, now + 60_000)).toBe("connecting");
     expect(puckView(false, real, "offline", now, null, now - 1)).toBe("offline");
+  });
+  it("the website copy shows the puck as online from its saved readings, but only while they are recent", () => {
+    const saved = { ...real, receivedAt: now - 60_000, saved: true };
+    expect(puckView(false, saved, "offline", now)).toBe("saved");
+    expect(puckView(false, saved, "connecting", now)).toBe("saved");
+    expect(puckView(false, { ...saved, receivedAt: now - SAVED_READING_MAX_AGE_MS - 1 }, "offline", now)).toBe("offline");
+    expect(puckView(false, { ...real, receivedAt: now - 60_000 }, "offline", now)).toBe("offline"); // phone app: unchanged
+    expect(puckView(true, saved, "offline", now)).toBe("demo");
+  });
+  it("reads the puck's room from its own events", () => {
+    expect(savedRoom(["room 2 in use: its own remote", "new room 1 set up: x"])).toBe(2);
+    expect(savedRoom(["ignored: no such room", "new room 1 set up: x"])).toBe(1);
+    expect(savedRoom([])).toBeNull();
   });
   it("the demo puck is always reported as demo, whatever the connection", () => {
     expect(puckView(true, real, "online", now)).toBe("demo");

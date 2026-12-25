@@ -72,6 +72,15 @@ export const rowToTelemetry = (r: TelemetryRow): Telemetry => ({
   minute: r.minute ?? undefined,
 });
 
+/** The room the puck uses, from the details of its newest ROOM events (newest first); null when it never said. */
+export function savedRoom(details: (string | null)[]): number | null {
+  for (const d of details) {
+    const m = /^(?:new )?room (\d)\b/.exec(d ?? "");
+    if (m) return Number(m[1]);
+  }
+  return null;
+}
+
 async function read<T>(path: string): Promise<T[]> {
   if (!supabaseConfigured()) return [];
   const res = await fetch(`${config.supabase.url}/rest/v1/${path}`, {

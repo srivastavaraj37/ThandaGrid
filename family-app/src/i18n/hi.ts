@@ -143,6 +143,7 @@ export const hi: DeepString<typeof en> = {
     staleOffline: 'पक कनेक्ट नहीं है। यह आख़िरी रीडिंग है, {{time}} की।',
     staleConnecting: 'आपके पक से फिर जुड़ रहे हैं। यह आख़िरी रीडिंग है, {{time}} की।',
     staleControls: 'आपका पक वापस आने पर आप एसी फिर बदल सकेंगे।',
+    savedControls: 'यहाँ रीडिंग लगभग हर मिनट आती है। एसी बदलने के लिए अपने फ़ोन का ऐप इस्तेमाल करें।',
     reconnectingBadge: 'फिर जुड़ रहे हैं',
     restoring: 'आपका घर वापस ला रहे हैं…',
     reconnect: 'पक को फिर से जोड़ें',
