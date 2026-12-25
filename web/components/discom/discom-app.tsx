@@ -8,6 +8,7 @@ import { SiteFooter } from "@/components/site/site-footer";
 import { SiteHeader } from "@/components/site/site-header";
 import { apiUrl, config } from "@/lib/config";
 import type { DrMessage } from "@/lib/contract";
+import { useShortcuts } from "@/lib/shortcuts";
 import { useDevice } from "@/lib/use-device";
 import { BriefCard } from "./brief-card";
 import { ForecastCard } from "./forecast-card";
@@ -164,6 +165,16 @@ export function DiscomApp() {
   }, [sel, selDef, events, selectedId, stagger, idx]);
 
   const askDisabledReason = !sel ? "Simulation is loading" : !canAsk ? "Grid help can be asked from 6:30 PM to midnight" : null;
+
+  const moveTime = (minutes: number) => clock.setIndex(Math.min(CLOCK_MAX, Math.max(0, idx + minutes)));
+  useShortcuts({
+    " ": () => clock.setPlaying(!clock.playing),
+    ArrowLeft: () => moveTime(-10),
+    ArrowRight: () => moveTime(10),
+    ...Object.fromEntries(FEEDERS.map((f, i) => [String(i + 1), () => setSelectedId(f.id)])),
+    // opens the question only; the request is sent by its own button
+    a: () => !askDisabledReason && !selEvent && setAskOpen(true),
+  });
 
   return (
     <div className="min-h-dvh bg-canvas pb-32 lg:pb-0">

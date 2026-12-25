@@ -9,6 +9,20 @@ const APP_URL = "/family/";
 const APP_WIDTH = 390;
 const NOTCH = 34;
 
+/** The app in the hand behaves like a phone: it scrolls without a scroll bar, and the website's shortcuts still work after a click in it. */
+function onAppLoad(e: React.SyntheticEvent<HTMLIFrameElement>) {
+  const app = e.currentTarget.contentWindow;
+  if (!app) return;
+  const style = app.document.createElement("style");
+  style.textContent = "*{scrollbar-width:none}";
+  app.document.head.append(style);
+  app.addEventListener("keydown", (k) => {
+    const at = k.target as Element | null;
+    if (k.defaultPrevented || k.repeat || k.key.length !== 1 || k.key === " " || at?.closest?.("input,textarea,select,[contenteditable]")) return;
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: k.key, ctrlKey: k.ctrlKey, metaKey: k.metaKey, altKey: k.altKey, cancelable: true }));
+  });
+}
+
 /**
  * On a phone the family app opens full screen. On a laptop the real app runs inside the phone in the hand,
  * at phone size, exactly as a family sees it.
@@ -37,7 +51,7 @@ export function FamilyFrame() {
         <div className="wrap grid h-full grid-rows-[auto_1fr] items-center gap-6 pt-8 lg:grid-rows-1 lg:pt-0 lg:grid-cols-[minmax(0,23rem)_1fr]">
           <div className="z-10 flex max-w-xl flex-col items-start gap-3 lg:gap-4">
             <h1 className="m-0 text-3xl leading-tight font-semibold lg:text-5xl">The family app</h1>
-            <p className="m-0 lg:text-lg">Tap through it as you would on a phone. Choose the demo puck to look around without a device.</p>
+            <p className="m-0 lg:text-lg">Tap and scroll as you would on a phone. Choose the demo puck to look around without a device.</p>
             <p className="m-0 opacity-80">With the demo puck the room is simulated, and the app says so.</p>
             <a href={APP_URL} className="story-btn btn btn-go mt-2 border-0">
               Open it full screen
@@ -92,6 +106,7 @@ function LiveApp() {
         <iframe
           ref={frame}
           src={APP_URL}
+          onLoad={onAppLoad}
           title="ThandaGrid family app"
           allow="microphone; camera; clipboard-write"
           className="absolute left-0 origin-top-left border-0"

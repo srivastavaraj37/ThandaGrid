@@ -1,14 +1,18 @@
 import { TabList, TabTrigger, Tabs, TabSlot } from 'expo-router/ui';
+import { Platform } from 'react-native';
 import { House, MessageCircle, SlidersHorizontal, TrendingDown } from 'lucide-react-native';
 import { FloatingTabBar, TabButton } from '@/components/navigation/FloatingTabBar';
 import { useTranslation } from '@/i18n';
+
+/** In a browser the slot grows to its content, and then no page can scroll. This keeps it as tall as the screen. */
+const slotStyle = Platform.OS === 'web' ? { flexShrink: 1, flexBasis: 0, minHeight: 0 } : undefined;
 
 export default function TabsLayout() {
   const { t } = useTranslation();
 
   return (
     <Tabs>
-      <TabSlot />
+      <TabSlot style={slotStyle} />
       <TabList asChild>
         <FloatingTabBar>
           <TabTrigger name="home" href="/" asChild>

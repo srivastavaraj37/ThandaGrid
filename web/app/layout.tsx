@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Anek_Latin } from "next/font/google";
 import "./globals.css";
 import { AppRuntime } from "@/components/app-runtime";
+import { Shortcuts } from "@/components/site/shortcuts";
 import { CursorLight } from "@/components/site/cursor-light";
 
 const anek = Anek_Latin({ variable: "--font-anek", subsets: ["latin"], display: "swap" });
@@ -43,6 +44,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <AppRuntime />
         <CursorLight />
         {children}
+        <Shortcuts />
       </body>
     </html>
   );

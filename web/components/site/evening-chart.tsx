@@ -24,14 +24,14 @@ export function EveningChart() {
   };
 
   return (
-    <div className="pt-14 text-dusk-ink lg:pt-0">
+    <div className="pt-12 text-dusk-ink md:pt-14 lg:pt-0">
       <div
         role="img"
         aria-label={`AC load of 1,000 simulated homes from 5 PM to 2 AM. Without ThandaGrid it peaks at ${without.peak.kw} kilowatts at ${clockLabel(without.peak.at)}. With ThandaGrid it peaks at ${tg.peak.kw} kilowatts.`}
         onPointerMove={read}
         onPointerDown={read}
         onPointerLeave={() => setAt(null)}
-        className="relative h-[min(62vw,27rem)] min-h-64 cursor-crosshair touch-pan-y select-none"
+        className="relative mx-[1.125rem] h-[min(62vw,27rem)] min-h-56 md:mx-0 md:min-h-64 cursor-crosshair touch-pan-y select-none"
       >
         <svg viewBox={`0 0 ${N - 1} ${TOP}`} preserveAspectRatio="none" className="chart-draw absolute inset-0 h-full w-full" aria-hidden>
           <defs>
@@ -51,7 +51,7 @@ export function EveningChart() {
 
         {at === null ? (
           <>
-            <p className="chart-label absolute m-0 pl-3 leading-tight" style={{ left: `${pct(without.peak.at)}%`, bottom: `${up(without.peak.kw) + 1}%` }}>
+            <p className="chart-label absolute m-0 leading-tight whitespace-nowrap max-md:-translate-x-1/2 max-md:text-center md:pl-3" style={{ left: `${pct(without.peak.at)}%`, bottom: `${up(without.peak.kw) + 1}%` }}>
               <b className="block text-3xl font-semibold sm:text-4xl">{without.peak.kw} kW</b>
               <span className="text-base">without ThandaGrid</span>
             </p>
@@ -78,7 +78,11 @@ export function EveningChart() {
         )}
       </div>
 
-      <div className="relative h-14 bg-[var(--axis)] text-white" aria-hidden>
+      <div className="bg-[var(--axis)] text-white" aria-hidden>
+        <div className="relative mx-[1.125rem] h-14 md:mx-0">
+        {/* on a phone the whole evening sits inside the page, so its two ends are named */}
+        <span className="absolute top-3 left-0 text-base md:hidden">5 PM</span>
+        <span className="absolute top-3 right-0 text-base md:hidden">{clockLabel(END).replace(":00", "")}</span>
         <span className="absolute top-0 h-1 bg-dusk dark:bg-dusk-ink" style={{ left: `${pct(120)}%`, width: `${pct(240)}%` }} />
         {[120, 360].map((m) => (
           <span key={m} className="absolute top-3 -translate-x-1/2 text-base" style={{ left: `${pct(m)}%` }}>
@@ -88,6 +92,7 @@ export function EveningChart() {
         <span className="absolute top-3 -translate-x-1/2 text-base font-semibold whitespace-nowrap" style={{ left: `${pct(240)}%` }}>
           Grid peak
         </span>
+        </div>
       </div>
     </div>
   );

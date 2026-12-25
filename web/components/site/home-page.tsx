@@ -30,20 +30,22 @@ export function HomePage() {
       <SiteHeader />
       <main>
         <section className="bg-dusk text-dusk-ink">
-          <div className="wrap relative z-10 pt-10 pb-8 md:pt-16 lg:pointer-events-none lg:-mb-28 lg:pb-0">
+          <div className="wrap relative z-10 pt-7 pb-5 md:pt-16 md:pb-8 lg:pointer-events-none lg:-mb-28 lg:pb-0">
             <h1 className="m-0 text-[2.6rem] leading-[1.02] font-semibold sm:text-6xl lg:text-7xl">
               <span className="block">Less evening load.</span> <span className="block">Same cool room.</span>
             </h1>
-            <p className="mt-5 mb-0 max-w-[33rem] text-lg leading-normal md:text-xl lg:max-w-[27rem] xl:max-w-[33rem]">
+            <p className="mt-4 mb-0 max-w-[33rem] md:mt-5 text-lg leading-normal md:text-xl lg:max-w-[27rem] xl:max-w-[33rem]">
               ThandaGrid runs the AC you already own a little warmer, with the fan on, during the hours when India’s grid is under
               the most strain.
             </p>
-            <div className="mt-7 flex flex-wrap gap-3 lg:pointer-events-auto lg:w-fit">
+            <div className="mt-5 flex flex-wrap gap-3 md:mt-7 lg:pointer-events-auto lg:w-fit">
               <Link href="/home" className="btn btn-go border-dusk-ink bg-dusk-ink text-dusk">
-                Try the family app
+                <span className="max-sm:hidden">Try the family app</span>
+                <span className="sm:hidden">Family app</span>
               </Link>
               <Link href="/discom" className="btn border-dusk-ink text-dusk-ink hover:bg-dusk-ink hover:text-dusk">
-                Open the DISCOM dashboard
+                <span className="max-sm:hidden">Open the DISCOM dashboard</span>
+                <span className="sm:hidden">DISCOM view</span>
               </Link>
             </div>
           </div>

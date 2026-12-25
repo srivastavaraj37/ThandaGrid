@@ -3,9 +3,13 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Defs, LinearGradient, Path, Stop } from 'react-native-svg';
 import { useColors } from '@/theme';
 import { haptic } from '@/lib/haptics';
+import { T } from '@/components/ui/T';
 
 const HEIGHT = 180;
 const PADDING_Y = 16;
+/** room at both ends, so the first and last month and their names are fully visible */
+const PADDING_X = 20;
+const LABELS = 24;
 
 interface Point {
   x: number;
@@ -43,13 +47,12 @@ export function SavingsChart({ values, labels, selected, onSelect, accessibility
   const [width, setWidth] = useState(320);
 
   const { points, step, line, area } = useMemo(() => {
-    const min = Math.min(...values);
-    const max = Math.max(...values);
-    const range = max - min || 1;
-    const gap = width / Math.max(1, values.length - 1);
+    // from zero, so a small month looks small, not empty
+    const max = Math.max(...values, 1);
+    const gap = Math.max(1, width - PADDING_X * 2) / Math.max(1, values.length - 1);
     const mapped = values.map((value, index) => ({
-      x: index * gap,
-      y: PADDING_Y + (1 - (value - min) / range) * (HEIGHT - PADDING_Y * 2),
+      x: PADDING_X + index * gap,
+      y: PADDING_Y + (1 - value / max) * (HEIGHT - PADDING_Y),
     }));
     const path = smoothLine(mapped);
     const last = mapped[mapped.length - 1];
@@ -57,7 +60,7 @@ export function SavingsChart({ values, labels, selected, onSelect, accessibility
       points: mapped,
       step: gap,
       line: path,
-      area: last ? `${path} L ${last.x} ${HEIGHT} L 0 ${HEIGHT} Z` : '',
+      area: last ? `${path} L ${last.x} ${HEIGHT} L ${PADDING_X} ${HEIGHT} Z` : '',
     };
   }, [values, width]);
 
@@ -112,12 +115,23 @@ export function SavingsChart({ values, labels, selected, onSelect, accessibility
             />
           );
         })}
+        {points.map((point, index) => (
+          <T
+            key={`name-${labels[index]}-${index}`}
+            variant="caption"
+            tone={index === selected ? 'blue' : 'muted'}
+            numberOfLines={1}
+            style={[styles.label, { left: point.x - step / 2, width: step }]}>
+            {labels[index]}
+          </T>
+        ))}
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  chart: { height: HEIGHT },
-  hitTarget: { position: 'absolute', top: 0, height: HEIGHT },
+  chart: { height: HEIGHT + LABELS },
+  hitTarget: { position: 'absolute', top: 0, height: HEIGHT + LABELS },
+  label: { position: 'absolute', top: HEIGHT + 4, textAlign: 'center', pointerEvents: 'none' },
 });

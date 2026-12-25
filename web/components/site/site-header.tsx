@@ -1,12 +1,13 @@
 "use client";
 
-import { ArrowLeft, Info, Menu, X } from "lucide-react";
+import { ArrowLeft, Info, Keyboard, Menu, X } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { isDiscomApp } from "@/lib/config";
+import { SHORTCUTS_OPEN } from "@/lib/shortcuts";
 import { cn } from "@/lib/format";
 import { PAGES } from "./pages";
 
@@ -52,6 +53,17 @@ export function SiteHeader({ className }: { className?: string }) {
             <Link href="/about-data" aria-label="About ThandaGrid and its data" className="flex h-11 w-11 items-center justify-center rounded-md hover:bg-surface-2">
               <Info size={20} aria-hidden />
             </Link>
+          )}
+          {!isDiscomApp && (
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new Event(SHORTCUTS_OPEN))}
+              aria-label="Keyboard shortcuts"
+              title="Keyboard shortcuts (?)"
+              className="hidden h-11 w-11 items-center justify-center rounded-md text-ink transition-colors hover:bg-surface-2 lg:flex"
+            >
+              <Keyboard size={20} aria-hidden />
+            </button>
           )}
           <ThemeToggle />
           {!isDiscomApp && (
