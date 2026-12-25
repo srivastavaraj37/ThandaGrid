@@ -1,6 +1,10 @@
 {
   "english": [
     {
+      "at": "5:20 PM",
+      "text": "AC at 27 °C with the fan on. Comfortable, and it saves power."
+    },
+    {
       "at": "5:30 PM",
       "text": "Cooling the room a little before the evening peak."
     },
@@ -13,19 +17,27 @@
       "text": "The power company asks for help."
     },
     {
-      "at": "11:13 PM",
-      "text": "After the peak your home goes back to 27 °C at 11:13 PM."
+      "at": "Saathi",
+      "text": "What happens tonight?"
     },
     {
-      "at": "11:15 PM",
-      "text": "AC at 27 °C with the fan on. Comfortable, and it saves power."
+      "at": "Saathi",
+      "text": "How much did I save this month?"
     },
     {
-      "at": "8:30 PM",
-      "text": "Peak save: AC at 28 °C with the fan on until 11:13 PM."
+      "at": "282 kWh",
+      "text": "energy saved"
+    },
+    {
+      "at": "201 kg",
+      "text": "CO2 avoided"
     }
   ],
   "hindi": [
+    {
+      "at": "5:20 PM",
+      "text": "एसी 27 °C पर पंखे के साथ। आरामदायक, और बिजली की बचत।"
+    },
     {
       "at": "5:30 PM",
       "text": "शाम के पीक से पहले कमरे को थोड़ा ठंडा कर रहा है।"
@@ -39,19 +51,27 @@
       "text": "बिजली कंपनी मदद माँगती है।"
     },
     {
-      "at": "11:13 PM",
-      "text": "पीक के बाद आपका घर 11:13 PM पर 27 °C पर लौटता है।"
+      "at": "साथी",
+      "text": "आज रात क्या होगा?"
     },
     {
-      "at": "11:15 PM",
-      "text": "एसी 27 °C पर पंखे के साथ। आरामदायक, और बिजली की बचत।"
+      "at": "साथी",
+      "text": "इस महीने मैंने कितना बचाया?"
     },
     {
-      "at": "8:30 PM",
-      "text": "पीक बचत: 11:13 PM तक एसी 28 °C पर पंखे के साथ।"
+      "at": "282 kWh",
+      "text": "ऊर्जा बचत"
+    },
+    {
+      "at": "201 kg",
+      "text": "CO2 बचाया"
     }
   ],
   "tamil": [
+    {
+      "at": "5:20 PM",
+      "text": "மின்விசிறியுடன் AC 27 °C இல். வசதியாகவும் மின்சாரச் சேமிப்பாகவும்."
+    },
     {
       "at": "5:30 PM",
       "text": "மாலை உச்ச நேரத்திற்கு முன் அறையைச் சற்று குளிர்விக்கிறது."
@@ -65,16 +85,20 @@
       "text": "மின் நிறுவனம் உதவி கேட்கிறது."
     },
     {
-      "at": "11:13 PM",
-      "text": "உச்ச நேரத்திற்குப் பிறகு உங்கள் வீடு 11:13 PM இல் 27 °C க்குத் திரும்பும்."
+      "at": "சாத்தி",
+      "text": "இன்றிரவு என்ன நடக்கும்?"
     },
     {
-      "at": "11:15 PM",
-      "text": "மின்விசிறியுடன் AC 27 °C இல். வசதியாகவும் மின்சாரச் சேமிப்பாகவும்."
+      "at": "சாத்தி",
+      "text": "இந்த மாதம் எவ்வளவு சேமித்தேன்?"
     },
     {
-      "at": "8:30 PM",
-      "text": "உச்ச சேமிப்பு: 11:13 PM வரை மின்விசிறியுடன் AC 28 °C இல்."
+      "at": "282 kWh",
+      "text": "மின்சாரம் சேமிப்பு"
+    },
+    {
+      "at": "201 kg",
+      "text": "CO2 தவிர்க்கப்பட்டது"
     }
   ]
 }

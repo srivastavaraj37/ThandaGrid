@@ -2,85 +2,85 @@ import { router } from 'expo-router';
 import { ChevronLeft } from 'lucide-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { radii, spacing, typeScale, type Palette, useThemedStyles, useColors } from '@/theme';
+import { useTranslation } from '@/i18n';
+import { LOCALES } from '@/i18n/translate';
 import { useApp } from '@/state/AppProvider';
 import { Screen } from '@/components/layout/Screen';
 import { T } from '@/components/ui/T';
 
-function formatHistoryDate(ts: number): string {
-  return new Date(ts).toLocaleDateString('en-IN', {
+function formatHistoryDate(ts: number, locale: string): string {
+  return new Date(ts).toLocaleDateString(locale, {
     day: 'numeric',
     month: 'short',
   });
 }
 
-function formatDuration(minutes?: number): string {
-  const total = minutes ?? 60;
-  if (total < 60) return `${total} min`;
-  const hours = Math.floor(total / 60);
-  const rest = total % 60;
-  const hourLabel = `${hours} ${hours === 1 ? 'hour' : 'hours'}`;
-  return rest === 0 ? hourLabel : `${hourLabel} ${rest} min`;
-}
-
 export default function GridRequestsScreen() {
   const colors = useColors();
   const styles = useThemedStyles(makeStyles);
+  const { t, language } = useTranslation();
   const { gridEvents, totalCredits, activeGridHelp, settings } = useApp();
   const history = gridEvents.filter((event) => event.status === 'accepted');
+  const duration = (minutes = 60) => {
+    const h = Math.floor(minutes / 60);
+    const m = minutes % 60;
+    if (h === 0) return t('gridAsk.minutes', { m });
+    return m === 0 ? t('gridAsk.hours', { h }) : t('gridAsk.hoursMinutes', { h, m });
+  };
 
   return (
     <Screen scroll tabBar={false}>
       <Pressable
         onPress={() => router.back()}
-        accessibilityLabel="Go back"
+        accessibilityLabel={t('common.back')}
         hitSlop={12}
         style={styles.back}>
         <ChevronLeft size={22} strokeWidth={1.75} color={colors.blueDeep} />
         <T variant="caption" tone="blue">
-          Back
+          {t('common.back')}
         </T>
       </Pressable>
 
       <View style={styles.titleBlock}>
-        <T variant="title">Grid help</T>
+        <T variant="title">{t('placeholders.gridRequestsTitle')}</T>
         <T variant="body" tone="muted">
-          Credits earned when you help ease peak demand.
+          {t('gridAsk.intro')}
         </T>
         {settings.mockMode ? (
           <T variant="caption" tone="peach">
-            Demo puck: this history is sample data.
+            {t('gridAsk.sample')}
           </T>
         ) : null}
       </View>
 
       <View style={styles.totalBlock}>
-        <T variant="display" style={styles.total} accessibilityLabel={`${totalCredits} credits earned`}>
+        <T variant="display" style={styles.total} accessibilityLabel={t('gridAsk.creditsA11y', { n: totalCredits })}>
           {totalCredits}
         </T>
         <T variant="body" tone="muted">
-          credits earned
+          {t('gridAsk.creditsEarned')}
         </T>
       </View>
 
       {activeGridHelp ? (
         <View style={styles.activeBanner}>
           <T variant="body" style={styles.activeText}>
-            Helping tonight until {activeGridHelp.untilLabel}
+            {t('gridAsk.helping', { until: activeGridHelp.untilLabel })}
           </T>
           <T variant="caption" tone="muted">
-            +{activeGridHelp.credits} credits when it finishes
+            {t('gridAsk.whenDone', { n: activeGridHelp.credits })}
           </T>
         </View>
       ) : null}
 
       <View style={styles.section}>
         <T variant="section" style={styles.sectionTitle}>
-          History
+          {t('gridAsk.history')}
         </T>
         {history.length === 0 ? (
           <View style={styles.emptyCard}>
             <T variant="body" tone="muted">
-              No grid help sessions yet.
+              {t('gridAsk.none')}
             </T>
           </View>
         ) : (
@@ -90,13 +90,13 @@ export default function GridRequestsScreen() {
                 key={event.id}
                 style={[styles.row, index > 0 && styles.rowDivider]}>
                 <View style={styles.rowLeft}>
-                  <T variant="body">{formatHistoryDate(event.createdAt)}</T>
+                  <T variant="body">{formatHistoryDate(event.createdAt, LOCALES[language])}</T>
                   <T variant="caption" tone="muted">
-                    {formatDuration(event.durationMinutes)}
+                    {duration(event.durationMinutes)}
                   </T>
                 </View>
                 <T variant="section" tone="blue">
-                  +{event.credits} credits
+                  {t('gridAsk.credits', { n: event.credits })}
                 </T>
               </View>
             ))}

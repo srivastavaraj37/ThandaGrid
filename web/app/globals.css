@@ -334,7 +334,8 @@ body {
   }
   .dark .story,
   .story[data-step="1"],
-  .dark .story[data-step="2"] {
+  .story[data-step="2"],
+  .dark .story[data-step="3"] {
     --bg: #08090a;
     --fg: #f4f5f5;
     --card: #15181a;
@@ -349,17 +350,32 @@ body {
   }
   .story[data-step="1"],
   .dark .story[data-step="1"] {
-    --glow: #1c5c8c;
+    --bg: #140a08;
+    --card: #2a1812;
+    --card-line: #4a2c21;
+    --glow: #c2452a;
   }
-  .story[data-step="2"] {
+  .story[data-step="2"],
+  .dark .story[data-step="2"] {
+    --bg: #060c14;
+    --card: #101c29;
+    --card-line: #24384b;
+    --glow: #2272b4;
+  }
+  .story[data-step="3"] {
     --bg: #0e5e45;
     --fg: #ffffff;
     --glow: #2c9a70;
     --card: #ffffff;
     --card-ink: #17211d;
     --rim: 0.35;
+    --rest: 0.12;
   }
-  .dark .story[data-step="2"] {
+  .dark .story[data-step="3"] {
+    --rest: 0.22;
+  }
+  .dark .story[data-step="3"] {
+    --bg: #07100c;
     --glow: #13764f;
   }
   .site-header {
@@ -391,7 +407,14 @@ body {
   .dark .hand-photo {
     filter: brightness(0.82);
   }
-  .story[data-step="1"] .hand-photo {
+  html[data-night="1"] .site-header {
+    --canvas: #140a08;
+  }
+  html[data-night="2"] .site-header {
+    --canvas: #060c14;
+  }
+  .story[data-step="1"] .hand-photo,
+  .story[data-step="2"] .hand-photo {
     filter: brightness(0.68) saturate(0.9);
   }
   .hand-rim {
@@ -420,12 +443,63 @@ body {
     transition: opacity 0.45s, translate 0.55s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.6s, color 0.6s, border-color 0.6s;
   }
   .story-card[data-on="false"] {
-    opacity: 0.22;
+    opacity: var(--rest, 0.22);
     translate: calc(var(--side) * -16px) 0;
     box-shadow: none;
   }
+  /* A new app screen comes in from the right, over the one before it. */
   .story-screen {
-    transition: opacity 0.4s, transform 0.55s cubic-bezier(0.2, 0.8, 0.2, 1);
+    position: absolute;
+    inset: 0;
+    transition: transform 0.65s cubic-bezier(0.22, 0.8, 0.2, 1), filter 0.65s, visibility 0s;
+  }
+  .story-screen[data-at="past"] {
+    transform: translateX(-28%);
+    filter: brightness(0.6);
+    visibility: hidden;
+    transition-delay: 0s, 0s, 0.65s;
+  }
+  .story-screen[data-at="next"] {
+    transform: translateX(101%);
+    visibility: hidden;
+    transition-delay: 0s, 0s, 0.65s;
+  }
+  /* Inside a screen the scroll itself moves things: --s0 to --s3 go from 0 to 1 while their step is on. */
+  .story-cool {
+    opacity: clamp(0, (var(--s0, 1) - 0.4) * 8, 1);
+  }
+  /* points at the AC target when it drops from 27 to 25 */
+  .story-mark {
+    position: absolute;
+    inset: 55.6% 2% 36%;
+    border: 2px solid #3f86bd;
+    border-radius: 12px;
+    opacity: clamp(0, (var(--s0, 1) - 0.4) * 8, 1);
+    scale: calc(1.12 - clamp(0, (var(--s0, 1) - 0.4) * 6, 1) * 0.12);
+  }
+  .story-dim {
+    position: absolute;
+    inset: 0;
+    background: rgb(238 244 248 / 0.2);
+    opacity: clamp(0, (var(--s1, 1) - 0.2) * 4, 1);
+  }
+  .story-ask {
+    position: absolute;
+    inset: auto 0 0;
+    width: 100%;
+    height: auto;
+    border-radius: 8% 8% 0 0 / 9.5% 9.5% 0 0;
+    transform: translateY(calc((1 - clamp(0, (var(--s1, 1) - 0.2) * 3.4, 1)) * 101%));
+  }
+  .story-question {
+    opacity: clamp(0, (var(--s2, 1) - 0.18) * 10, 1);
+  }
+  .story-answer {
+    clip-path: inset(0 0 calc((1 - clamp(0, (var(--s2, 1) - 0.38) * 2.6, 1)) * 73%) 0);
+    opacity: clamp(0, (var(--s2, 1) - 0.36) * 20, 1);
+  }
+  .story-graph {
+    clip-path: inset(0 calc((1 - clamp(0, (var(--s3, 1) - 0.15) * 1.9, 1)) * 100%) 0 0);
   }
   .story-line {
     height: 2px;

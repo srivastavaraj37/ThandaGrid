@@ -28,6 +28,7 @@ import {
   MOCK_GRID_EVENTS,
   MOCK_TELEMETRY_BY_DEVICE,
 } from '@/data/mock';
+import { translate } from '@/i18n/translate';
 import { createPuckTransport, type PuckTransport } from '@/services/puckTransport';
 import { STORAGE_KEYS, readJson, writeJson } from '@/services/storage';
 import { fetchAccount, saveAccount, type AccountData } from '@/services/account';
@@ -642,9 +643,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const event = createMockGridRequest();
     setPendingGridEvent(event);
     if (settings.notifications) {
-      void notifyGridRequest(event);
+      void notifyGridRequest(
+        event,
+        translate(settings.language, 'placeholders.gridRequestsTitle'),
+        translate(settings.language, 'gridAsk.message'),
+      );
     }
-  }, [settings.notifications]);
+  }, [settings.notifications, settings.language]);
 
   const totalCredits = useMemo(
     () =>

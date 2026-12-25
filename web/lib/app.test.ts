@@ -11,6 +11,20 @@ import { currentReading, isFresh } from "./use-device";
 import { FEEDERS, forecastFeeder } from "./sim/fleet";
 import { runCity } from "./sim/room";
 import { savingsEstimate } from "../../family-app/src/lib/savingsModel";
+import { translate, type Language } from "../../family-app/src/i18n/translate";
+
+describe("Grid help request", () => {
+  const say = (l: Language) => (["message", "yes", "no"] as const).map((k) => translate(l, `gridAsk.${k}`));
+  it("is written in the family's own language, with the same 28 °C and 6:30", () => {
+    for (const l of ["hindi", "tamil"] as const) {
+      say(l).forEach((text, i) => expect(text).not.toBe(say("english")[i]));
+      expect(say(l)[0]).toMatch(/6:30.*28 °C/);
+    }
+  });
+  it("shows the English text the request carries word for word", () => {
+    expect(readFileSync(resolve(__dirname, "../../family-app/src/data/mock.ts"), "utf8")).toContain(say("english")[0]);
+  });
+});
 
 describe("Savings, one week of real weather", () => {
   const est = savingsEstimate();

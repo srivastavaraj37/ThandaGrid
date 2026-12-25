@@ -63,14 +63,14 @@ export function listenForGridRequests(callback: (event: GridEvent) => void) {
   return () => subscription.remove();
 }
 
-/** Sends a local push notification when a new grid help request arrives. */
-export async function notifyGridRequest(event: GridEvent): Promise<void> {
+/** Sends a local push notification when a new grid help request arrives. `title` and `body` are in the app's language. */
+export async function notifyGridRequest(event: GridEvent, title: string, body: string): Promise<void> {
   if (Platform.OS === 'web') return;
   try {
     await Notifications.scheduleNotificationAsync({
       content: {
-        title: event.title || 'Grid help',
-        body: event.message,
+        title,
+        body,
         data: {
           kind: 'grid-request',
           id: event.id,

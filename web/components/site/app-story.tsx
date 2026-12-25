@@ -15,29 +15,66 @@ const LANGS = [
 type Lang = (typeof LANGS)[number]["id"];
 
 const STEPS = [
-  { at: "5:30 PM", title: "The room cools early", text: "The AC goes to 25 °C before the rush, and the app tells you why." },
-  { at: "7 to 11 PM", title: "The grid is busy", text: "The AC holds 28 °C with the fan on. If the DISCOM asks for help, you say yes or no." },
+  { at: "5:30 PM", title: "The room cools early", text: "The AC goes from 27 °C to 25 °C before the rush, and the app tells you why." },
+  { at: "7 PM", title: "The grid asks for help", text: "On a hard evening the DISCOM can ask for help. The family always says yes or no." },
+  { at: "9 PM", title: "Ask Saathi why", text: "Ask in Hindi, Tamil or English. Saathi answers from the room’s own readings." },
   { at: "End of summer", title: "See what you saved", text: "Rs 1,977 for one home in Delhi. This is a simulated result, and the app says so." },
 ] as const;
 
 /** Where each message card sits, the step that lights it, its side of the phone, and how far it follows the cursor. */
 const CARDS = [
-  { step: 0, place: "right-[89%] top-[9%]", side: -1, depth: 9 },
+  { step: 0, place: "right-[89%] top-[2%]", side: -1, depth: 9 },
   { step: 0, place: "left-[61.5%] top-0", side: 1, depth: 14 },
-  { step: 1, place: "left-[66%] top-[28%]", side: 1, depth: 9 },
-  { step: 2, place: "right-[96%] top-[49%]", side: -1, depth: 14 },
-  { step: 2, place: "left-[76%] top-[46%]", side: 1, depth: 11 },
-  { step: 1, place: "right-[89%] top-[29%]", side: -1, depth: 12 },
+  { step: 1, place: "right-[91%] top-[23%]", side: -1, depth: 12 },
+  { step: 1, place: "left-[64%] top-[17%]", side: 1, depth: 9 },
+  { step: 2, place: "right-[95%] top-[49%]", side: -1, depth: 14 },
+  { step: 2, place: "left-[72%] top-[32%]", side: 1, depth: 11 },
+  { step: 3, place: "right-[92%] top-[64%]", side: -1, depth: 10 },
+  { step: 3, place: "left-[76%] top-[47%]", side: 1, depth: 13 },
 ] as const;
+
+/** What the phone shows at each step: real captures of the family app with the demo puck. Parts of them move with the scroll. */
+function PhoneScreen({ step, lang }: { step: number; lang: Lang }) {
+  const shot = (name: string, className?: string, alt = "") => (
+    <Image key={name + lang} src={`/site/app-${name}-${lang}.webp`} alt={alt} fill sizes="320px" unoptimized loading="eager" className={cn("object-cover", className)} />
+  );
+  const parts = [
+    <>
+      {shot("cool-0", undefined, "Family app: the AC aims for 27 °C")}
+      {shot("cool-1", "story-cool", "Family app: cooling the room to 25 °C before the evening peak")}
+      <span aria-hidden className="story-mark" style={lang === "tamil" ? { translate: "0 -24%" } : undefined} />
+    </>,
+    <>
+      {shot("grid-0", undefined, "Family app at the evening peak: AC at 28 °C with the fan on")}
+      <span aria-hidden className="story-dim" />
+      <Image key={`ask-${lang}`} src={`/site/app-grid-ask-${lang}.webp`} alt="A grid help request with two answers: Help, or Not tonight" width={546} height={lang === "tamil" ? 493 : 426} unoptimized loading="eager" className="story-ask" />
+    </>,
+    <>
+      {shot("saathi-0")}
+      {shot("saathi-1", "story-question")}
+      {shot("saathi-2", "story-answer", "Saathi explains why the AC is at 28 °C")}
+    </>,
+    <>
+      {shot("saved-0")}
+      {shot("saved-1", "story-graph", "Savings: Rs 1,977 in a summer, marked simulated, with a graph by month")}
+    </>,
+  ];
+  return parts.map((part, i) => (
+    <div key={i} aria-hidden={i !== step} className="story-screen" data-at={i === step ? "now" : i < step ? "past" : "next"}>
+      {part}
+    </div>
+  ));
+}
 
 const HEADER = 64;
 const clamp = (v: number) => Math.min(1, Math.max(0, v));
 
-/** A hand holds the family app. Scrolling moves the evening on: the screen, the messages and the light change. */
+/** A hand holds the family app. Scrolling moves the evening on: a new screen opens in the phone, and the page takes its colours. */
 export function AppStory() {
   const box = useRef<HTMLElement>(null);
   const [step, setStep] = useState(0);
   const [lang, setLang] = useState<Lang>("english");
+  const [near, setNear] = useState(false); // the screens load only when the section is close
 
   useEffect(() => {
     const el = box.current;
@@ -45,20 +82,22 @@ export function AppStory() {
     const root = document.documentElement;
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const mouse = !still && window.matchMedia("(hover: hover) and (pointer: fine)").matches;
-    const goal = { rise: 1, x: 0, y: 0 };
-    const now = { rise: still ? 1 : 0, x: 0, y: 0 };
+    const goal = { rise: 1, x: 0, y: 0, way: 0 };
+    const now = { rise: still ? 1 : 0, x: 0, y: 0, way: 0 };
     let frame = 0;
 
     // Moves the hand and cards a little closer to where they should be on every frame, so nothing jumps.
     const draw = () => {
       frame = 0;
       let moving = false;
-      for (const k of ["rise", "x", "y"] as const) {
+      for (const k of ["rise", "x", "y", "way"] as const) {
         const d = goal[k] - now[k];
-        now[k] = Math.abs(d) < 0.002 ? goal[k] : now[k] + d * (k === "rise" ? 0.16 : 0.08);
+        now[k] = Math.abs(d) < 0.002 ? goal[k] : now[k] + d * (k === "rise" || k === "way" ? 0.16 : 0.08);
         if (now[k] !== goal[k]) moving = true;
         el.style.setProperty(`--${k}`, now[k].toFixed(3));
       }
+      // how far each step has come, 0 to 1: the request, the answer and the graph follow these
+      STEPS.forEach((_, i) => el.style.setProperty(`--s${i}`, clamp(now.way - i).toFixed(3)));
       if (moving) frame = requestAnimationFrame(draw);
     };
     const wake = () => {
@@ -71,10 +110,13 @@ export function AppStory() {
       const p = clamp(way > 0 ? (HEADER - b.top) / way : 0) * STEPS.length;
       const i = Math.min(STEPS.length - 1, Math.floor(p));
       setStep(i);
-      el.style.setProperty("--fill", clamp(p - i).toFixed(3));
+      goal.way = p;
+      if (still) now.way = p;
+      if (b.top < window.innerHeight * 2) setNear(true);
       if (!still) goal.rise = clamp(1 - (b.top - HEADER) / (window.innerHeight * 0.8));
       // at night the top menu goes dark too
-      root.toggleAttribute("data-night", i === 1 && b.top <= HEADER && b.bottom > HEADER);
+      if ((i === 1 || i === 2) && b.top <= HEADER && b.bottom > HEADER) root.setAttribute("data-night", String(i));
+      else root.removeAttribute("data-night");
       wake();
     };
     const move = (e: PointerEvent) => {
@@ -109,11 +151,11 @@ export function AppStory() {
     if (!el) return;
     const way = el.offsetHeight - window.innerHeight + HEADER;
     const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    window.scrollTo({ top: window.scrollY + el.getBoundingClientRect().top - HEADER + (way * (i + 0.5)) / STEPS.length, behavior: calm ? "auto" : "smooth" });
+    window.scrollTo({ top: window.scrollY + el.getBoundingClientRect().top - HEADER + (way * (i + 0.85)) / STEPS.length, behavior: calm ? "auto" : "smooth" });
   };
 
   return (
-    <section ref={box} aria-labelledby="family" className="relative mt-20 h-[245vh] md:mt-28 [@media(max-height:560px)]:h-auto">
+    <section ref={box} aria-labelledby="family" className="relative mt-20 h-[420vh] md:mt-28 [@media(max-height:560px)]:h-auto">
       <div data-step={step} className="story sticky top-16 h-[calc(100svh-4rem)] min-h-[34rem] overflow-hidden [@media(max-height:560px)]:static [@media(max-height:560px)]:h-[44rem]">
         <div className="wrap grid h-full grid-rows-[auto_1fr] lg:grid-cols-[minmax(0,23rem)_1fr] lg:grid-rows-1 lg:gap-6">
           <div className="z-10 flex flex-col items-start gap-4 pt-6 lg:justify-center lg:gap-6 lg:py-6">
@@ -124,7 +166,7 @@ export function AppStory() {
             <ol className="m-0 flex w-full list-none gap-5 p-0 lg:flex-col lg:gap-0">
               {STEPS.map((s, i) => (
                 <li key={s.at}>
-                  <span aria-hidden className="story-line hidden lg:block" data-at={i === step ? "now" : i < step ? "past" : "next"} />
+                  <span aria-hidden className="story-line hidden lg:block" data-at={i === step ? "now" : i < step ? "past" : "next"} style={{ "--fill": `var(--s${i})` } as React.CSSProperties} />
                   <button
                     type="button"
                     onClick={() => goTo(i)}
@@ -135,7 +177,8 @@ export function AppStory() {
                     )}
                   >
                     <span className="block font-semibold lg:text-lg">
-                      {s.at}
+                      <span className={s.at.startsWith("End") ? "hidden lg:inline" : undefined}>{s.at}</span>
+                      {s.at.startsWith("End") ? <span className="lg:hidden">Savings</span> : null}
                       <span className="hidden font-normal lg:inline">, {s.title.charAt(0).toLowerCase() + s.title.slice(1)}</span>
                     </span>
                   </button>
@@ -181,19 +224,7 @@ export function AppStory() {
                 </ul>
               }
             >
-              {STEPS.map((_, s) => (
-                <Image
-                  key={s}
-                  src={`/site/app-${s}-${lang}.webp`}
-                  alt={s === step ? `The family app in ${lang} with a demo puck: ${STEPS[s].title.toLowerCase()}` : ""}
-                  aria-hidden={s !== step}
-                  fill
-                  sizes="320px"
-                  unoptimized
-                  className={cn("story-screen object-cover", s === step ? "opacity-100" : "opacity-0")}
-                  style={{ transform: s === step ? "none" : `translateY(${s > step ? 5 : -5}%)` }}
-                />
-              ))}
+              {near ? <PhoneScreen step={step} lang={lang} /> : null}
             </HandPhone>
 
             <div role="group" aria-label="Language of the app" className="story-langs absolute top-0 -left-3 z-10 flex lg:top-auto lg:bottom-6">

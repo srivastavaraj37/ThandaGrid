@@ -3,6 +3,7 @@ import { Wind } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useReducedMotion } from 'react-native-reanimated';
 import { radii, spacing, type Palette, useThemedStyles, useColors } from '@/theme';
+import { useTranslation } from '@/i18n';
 import type { GridEvent } from '@/lib/types';
 import { haptic } from '@/lib/haptics';
 import { PressableScale } from '@/components/ui/PressableScale';
@@ -20,6 +21,7 @@ export function GridRequestSheet({ event, onAccept, onDecline }: Props) {
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
+  const { t } = useTranslation();
 
   if (!event) return null;
 
@@ -36,7 +38,7 @@ export function GridRequestSheet({ event, onAccept, onDecline }: Props) {
             haptic.tap();
             onDecline(event.id);
           }}
-          accessibilityLabel="Dismiss grid request"
+          accessibilityLabel={t('gridAsk.close')}
         />
         <View
           style={[
@@ -47,11 +49,11 @@ export function GridRequestSheet({ event, onAccept, onDecline }: Props) {
             <View style={styles.badge}>
               <Wind size={18} strokeWidth={1.75} color={colors.ink} />
             </View>
-            <T variant="section">{event.title || 'Grid help'}</T>
+            <T variant="section">{t('placeholders.gridRequestsTitle')}</T>
           </View>
 
           <T variant="body" style={styles.message}>
-            {event.message}
+            {t('gridAsk.message')}
           </T>
 
           <View style={styles.actions}>
@@ -60,12 +62,12 @@ export function GridRequestSheet({ event, onAccept, onDecline }: Props) {
                 haptic.confirm();
                 onAccept(event.id);
               }}
-              accessibilityLabel="Help"
-              accessibilityHint="Keeps your AC at 28 degrees until about midnight and turns the fan up"
+              accessibilityLabel={t('gridAsk.yes')}
+              accessibilityHint={t('gridAsk.hintYes')}
               style={styles.primaryTouch}>
               <View style={styles.primaryButton}>
                 <T variant="button" style={styles.primaryLabel}>
-                  Help
+                  {t('gridAsk.yes')}
                 </T>
               </View>
             </PressableScale>
@@ -76,11 +78,11 @@ export function GridRequestSheet({ event, onAccept, onDecline }: Props) {
                 onDecline(event.id);
               }}
               accessibilityRole="button"
-              accessibilityLabel="Not tonight"
+              accessibilityLabel={t('gridAsk.no')}
               hitSlop={8}
               style={styles.textButton}>
               <T variant="button" tone="muted">
-                Not tonight
+                {t('gridAsk.no')}
               </T>
             </Pressable>
           </View>
