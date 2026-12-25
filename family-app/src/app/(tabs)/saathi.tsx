@@ -25,6 +25,8 @@ import { formatClock, toDisplayTemp } from '@/lib/format';
 import { savingsEstimate } from '@/lib/savingsModel';
 import { useNow } from '@/lib/useNow';
 import { useMic } from '@/lib/useMic';
+import { TalkAudio } from '@/lib/talkAudio';
+import { useLiveTalk } from '@/lib/useLiveTalk';
 import { useTalk } from '@/lib/useTalk';
 import { languageOf } from '@/lib/voiceTurn';
 import { transcribeRecording } from '@/services/transcribe';
@@ -33,6 +35,9 @@ import { DictationBar } from '@/components/saathi/DictationBar';
 import { TalkPanel } from '@/components/saathi/TalkPanel';
 import { T } from '@/components/ui/T';
 import { readAction, timerClock, timerMinutes, type SaathiAction } from '@/lib/saathiAction';
+
+/** The mic stays open while Saathi speaks where the phone can do that; a browser takes turns. */
+const useConversation = TalkAudio ? useLiveTalk : useTalk;
 
 interface Msg {
   role: 'user' | 'saathi';
@@ -148,6 +153,16 @@ export default function SaathiScreen() {
         : 'No timer is set.',
     ];
     if (!noReading) lines.push(...readings);
+    // said outright, so an answer never mixes up the room with the AC's setting, or the morning with the evening peak
+    const minute = new Date(now).getHours() * 60 + new Date(now).getMinutes();
+    const peak = minute >= plan.peakStart && minute < plan.peakEnd;
+    lines.push(peak ? 'It IS the evening peak now.' : 'It is NOT the evening peak now: never give the peak as the reason for something now.');
+    if (!noReading && telemetry.acOn) {
+      const own = telemetry.overrideUntil && telemetry.overrideUntil > now;
+      lines.push(
+        `The room is at ${toDisplayTemp(telemetry.temp, settings.unit)}, the AC is set to ${toDisplayTemp(telemetry.setTemp, settings.unit)}: two different things.${own ? ` Why the AC is at ${toDisplayTemp(telemetry.setTemp, settings.unit)}: the family chose it themselves.` : ''}`,
+      );
+    }
     lines.push(
       `Tonight: pre-cool from ${formatClock(plan.precoolAt)}, peak ${formatClock(plan.peakStart)} to ${formatClock(plan.peakEnd)}; this home returns to 27 °C at ${formatClock(23 * 60 + (telemetry.slot ?? 0))}`,
       `DISCOM grid help now: ${activeGridHelp ? `yes, until ${activeGridHelp.untilLabel}` : 'no'}. Grid credits earned so far: ${totalCredits}`,
@@ -164,7 +179,7 @@ export default function SaathiScreen() {
   /** Asks Saathi and writes both sides into the chat. Gives the answer back for the voice; null if there is none. */
   const ask = async (question: string, spoken = false): Promise<Msg | null> => {
     const q = question.trim();
-    if (!q || busy) return null;
+    if (!q || (busy && !spoken)) return null;
     setMicNote(null);
     if (!spoken) setInput('');
     setMsgs((m) => [...m, { role: 'user', text: q }]);
@@ -220,9 +235,9 @@ export default function SaathiScreen() {
     return null;
   };
 
-  const talk = useTalk(mic, locale, talkStyle, async (question) => {
+  const talk = useConversation(mic, locale, talkStyle, async (question) => {
     const reply = await ask(question, true);
-    return reply ? { text: reply.say ?? reply.text, needsTap: reply.action !== undefined } : null;
+    return reply ? { text: reply.say ?? reply.text, written: reply.text, needsTap: reply.action !== undefined } : null;
   });
   const talking = talk.phase !== 'off';
 
@@ -298,7 +313,7 @@ export default function SaathiScreen() {
     }
     setMsgs((all) => all.map((x, i) => (i === index ? { ...x, actionState: state } : x)));
     // the card was what the conversation waited for: go on listening
-    if (talk.phase === 'paused' && talk.note === 'answer') talk.tap();
+    if (talk.note === 'answer') talk.answered();
   };
 
   /** The card speaks the language of Saathi's answer, so "tap हाँ" and the button say the same */

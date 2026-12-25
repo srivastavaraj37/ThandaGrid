@@ -13,6 +13,8 @@ export type TalkNote = 'none' | 'quiet' | 'denied' | 'text' | 'error' | 'answer'
 export interface SpokenReply {
   /** in letters the voice reads well */
   text: string;
+  /** as it stands in the chat */
+  written: string;
   /** the reply has a Yes / No card: only a tap can answer it, so Saathi does not listen on by itself */
   needsTap: boolean;
 }
@@ -113,5 +115,10 @@ export function useTalk(mic: Mic, appLocale: string, style: 'mix' | 'pure', ask:
     else if (phase === 'speaking' || phase === 'paused') void listen();
   }, [finish, listen, phase]);
 
-  return useMemo(() => ({ phase, note, begin, end, tap }), [phase, note, begin, end, tap]);
+  /** Yes or No was tapped: the conversation goes on. */
+  const answered = useCallback(() => {
+    if (phase === 'paused') void listen();
+  }, [listen, phase]);
+
+  return useMemo(() => ({ phase, note, begin, end, tap, answered }), [phase, note, begin, end, tap, answered]);
 }

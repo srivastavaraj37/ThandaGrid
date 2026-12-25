@@ -60,6 +60,18 @@ export function useMic() {
 
   const cancel = useCallback(async () => deleteRecording(await stop()), [stop]);
 
+  /** Asks for the microphone, if the family has not said yes before. */
+  const allow = useCallback(async (): Promise<boolean> => {
+    asking.current = true;
+    try {
+      return (await requestRecordingPermissionsAsync()).granted;
+    } catch {
+      return false;
+    } finally {
+      asking.current = false;
+    }
+  }, []);
+
   const start = useCallback(
     async (onTick?: (level: number | undefined, ms: number) => void): Promise<MicStart> => {
       const id = ++run.current;
@@ -100,7 +112,7 @@ export function useMic() {
     [],
   );
 
-  return useMemo(() => ({ start, stop, cancel, levels, asking }), [start, stop, cancel, levels]);
+  return useMemo(() => ({ allow, start, stop, cancel, levels, asking }), [allow, start, stop, cancel, levels]);
 }
 
 export type Mic = ReturnType<typeof useMic>;

@@ -4,6 +4,7 @@ import { Mic, Volume2, X } from 'lucide-react-native';
 import { radii, spacing, type Palette, useColors, useThemedStyles } from '@/theme';
 import { useTranslation } from '@/i18n';
 import { LEVEL_BARS } from '@/lib/useMic';
+import { TalkAudio } from '@/lib/talkAudio';
 import type { TalkNote, TalkPhase } from '@/lib/useTalk';
 import { T } from '@/components/ui/T';
 
@@ -31,7 +32,9 @@ export function TalkPanel({ phase, note, levels, onTap, onEnd, bottomSpace }: Pr
 
   const title =
     phase === 'listening'
-      ? t('saathi.listening')
+      ? note === 'answer'
+        ? t('saathi.talkAnswer')
+        : t('saathi.listening')
       : phase === 'writing'
         ? t('saathi.writing')
         : phase === 'thinking'
@@ -49,9 +52,13 @@ export function TalkPanel({ phase, note, levels, onTap, onEnd, bottomSpace }: Pr
                   : t('saathi.talkQuiet');
   const hint =
     phase === 'listening'
-      ? t('saathi.hintListening')
+      ? note === 'answer'
+        ? t('saathi.hintAnswer')
+        : t('saathi.hintListening')
       : phase === 'speaking'
-        ? t('saathi.hintSpeaking')
+        ? TalkAudio
+          ? t('saathi.hintCutIn')
+          : t('saathi.hintSpeaking')
         : phase === 'paused' && note !== 'denied'
           ? t('saathi.hintPaused')
           : ' ';

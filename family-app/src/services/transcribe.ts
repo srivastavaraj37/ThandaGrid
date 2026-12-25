@@ -18,6 +18,11 @@ export async function transcribeRecording(uri: string, style: 'mix' | 'pure'): P
       deleteRecording(uri);
     }
   }
+  return transcribeAudio(audio, mime, style);
+}
+
+/** The words in a sound (base64), in the language they were said. */
+export async function transcribeAudio(audio: string, mime: string, style: 'mix' | 'pure'): Promise<string> {
   const url = apiUrl('/api/saathi/transcribe');
   if (!url) throw new Error('no server');
   const body = JSON.stringify({ audio, mime, style });

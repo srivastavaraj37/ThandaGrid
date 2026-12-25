@@ -592,6 +592,8 @@ export const en = {
     hintListening: 'Just talk. I answer when you stop, or tap the circle.',
     textError: 'I heard you, but could not turn it into text. Please try again.',
     hintSpeaking: 'Tap to interrupt',
+    hintCutIn: 'Just talk to interrupt, or tap',
+    hintAnswer: 'I am still listening, if you want something else.',
     hintPaused: 'Tap the mic to talk',
     talkQuiet: 'I did not hear anything.',
     talkAnswer: 'Please tap Yes or No above.',

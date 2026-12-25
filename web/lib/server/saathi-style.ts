@@ -95,10 +95,10 @@ const PURE_TAMIL =
   "Use clear, polite Tamil using Tamil letters only, as an older family member likes it, with Tamil words wherever a common one exists (வெப்பநிலை, நேரம், அணைக்க). Never Tanglish and never English letters for Tamil.";
 
 const HINGLISH =
-  'Hinglish using English letters, never in plain English and never in Devanagari: relaxed everyday Hinglish, the mix of Hindi and English a friend uses ("Haan, AC 26 pe set kar deta hoon, bas Yes tap kar do."). Never bookish Hindi words such as taapmaan, kripya, pushti, vartamaan: say temperature, please, confirm, abhi.';
+  'Hinglish using English letters, never in plain English and never in Devanagari: relaxed everyday Hinglish, the mix of Hindi and English a friend uses ("Haan, abhi AC 26 pe hai aur fan slow chal raha hai."). Never bookish Hindi words such as taapmaan, kripya, pushti, vartamaan: say temperature, please, confirm, abhi.';
 
 const TANGLISH =
-  'Tanglish using English letters, never in plain English and never in Tamil script: relaxed everyday Tanglish, the mix of Tamil and English a friend uses ("Seri, AC 26 la set panren, Yes tap pannunga."). Never bookish Tamil words: say temperature, set, timer, confirm.';
+  'Tanglish using English letters, never in plain English and never in Tamil script: relaxed everyday Tanglish, the mix of Tamil and English a friend uses ("Seri, AC ippo 26 la irukku, fan slow ah odudhu."). Never bookish Tamil words: say temperature, set, timer, confirm.';
 
 /**
  * The language-and-script instruction for the system prompt. `chat` is the text that holds the earlier "Family:" lines.
