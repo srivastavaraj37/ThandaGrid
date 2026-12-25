@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { apiUrl, config } from '@/lib/config';
 import { puckOf, roomId, roomOf, samePuck } from '@/lib/rooms';
 import { gridHelpTiming } from '@/lib/gridWindow';
@@ -784,6 +784,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setPendingGridEvent(null);
         answeredRef.current.add(id);
         void writeJson(STORAGE_KEYS.gridAnswered, [...answeredRef.current].slice(-20));
+        // the website copy is not a paired phone: the puck would not take its answer, so nothing is sent or shown as helping
+        if (Platform.OS === 'web' && !settings.mockMode) return;
         // The puck does the rest: it holds 28 °C from 6:30 PM to midnight (its own slot), with the fan turned up.
         // shown as helping at once only inside the evening window; outside it the puck waits (home says until when)
         const dr0 = drRef.current;

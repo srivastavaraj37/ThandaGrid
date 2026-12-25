@@ -51,6 +51,7 @@ const nextConfig: NextConfig = {
       }
     : {}),
   poweredByHeader: false,
+  serverExternalPackages: ["mqtt"],
   // The family app (built from family-app into public/family) is a single-page app:
   // any /family/... path that is not a file loads its index.html.
   async rewrites() {

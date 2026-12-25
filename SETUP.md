@@ -19,12 +19,13 @@ equal and never share them.
 1. cloud.emqx.com -> create a Serverless deployment (region close to India, e.g. Singapore).
 2. Overview -> Connection information: note the address (`<deployment>.ala.<region>.emqxsl.com`) and download the
    CA certificate (already saved as `firmware/ThandaPuck/emqxsl-ca.crt`, built into `ca_cert.h`).
-3. Access Control -> Authentication: the three users
+3. Access Control -> Authentication: the four users
 
    | Username | Goes in |
    |---|---|
    | `thandapuck-device` | `secrets.h`: `MQTT_USER`, `MQTT_PASSWORD` |
    | `thandagrid-web` | `web/.env.local`: `NEXT_PUBLIC_MQTT_USERNAME`, `NEXT_PUBLIC_MQTT_PASSWORD` |
+   | `thandagrid-server` | `web/.env.local` and Vercel: `MQTT_SERVER_USERNAME`, `MQTT_SERVER_PASSWORD` (server only) |
    | `thandagrid-family` | `family-app/.env.local`: `EXPO_PUBLIC_MQTT_USERNAME`, `EXPO_PUBLIC_MQTT_PASSWORD` |
 
 4. Access Control -> Authorization. First choose the mode for topics that no rule matches:
@@ -38,7 +39,8 @@ equal and never share them.
    | Username | Subscribe | Publish |
    |---|---|---|
    | `thandagrid-family` | `thandagrid/v1/#` | `thandagrid/v1/+/cmd` only |
-   | `thandagrid-web` | `thandagrid/v1/#` | `thandagrid/v1/+/cmd` and `thandagrid/v1/feeder/+/dr` |
+   | `thandagrid-web` | `thandagrid/v1/#` | `thandagrid/v1/+/cmd` only |
+   | `thandagrid-server` | nothing | `thandagrid/v1/feeder/+/dr` only |
    | `thandapuck-device` | `thandagrid/v1/#` | `thandagrid/v1/#` (telemetry, events, status) |
 
    `npm run check` measures the real ACL of each account (it logs in and tries each topic) and compares it with
@@ -65,6 +67,24 @@ The family app's settings live in `family-app/.env.local` (copy `family-app/.env
    - Project URL -> `NEXT_PUBLIC_SUPABASE_URL`
    - `anon` `public` key -> `NEXT_PUBLIC_SUPABASE_ANON_KEY` (read only, safe in the browser)
    - `service_role` key -> `SUPABASE_SERVICE_ROLE_KEY` (server only: never in the app or the firmware)
+
+### DISCOM accounts
+
+1. SQL Editor -> paste all of `web/supabase/discom.sql` -> Run. These tables are separate from the family data and only
+   the website's server can reach them.
+2. In your own terminal: `cd web`, then `npm run discom:account`. Choose 1 for the admin and type the password (it is not
+   shown, and only its hash is stored). Run it again with 2 for the shared master account for reviewers.
+3. The admin adds everyone else at `/discom/team`. Each person gets a temporary password and must change it.
+
+| Account | Can do |
+|---|---|
+| Admin | manage staff, ask homes for help |
+| Operator | ask homes for help |
+| Viewer | look only |
+| Master | see everything and ask homes for help, but not change accounts |
+
+Every sign-in, request and account change is in the activity log with the name and time. The optional Android DISCOM app
+(step 8) has no sign-in yet, so it can only show the dashboard.
 
 ## 3. Gemini (Saathi and the AI feeder brief)
 
@@ -174,7 +194,7 @@ The family app can also set up Wi-Fi over Bluetooth (QR -> Bluetooth -> Wi-Fi) o
 1. Puck on, `/device` shows LIVE DEVICE with the DHT11 reading.
 2. Family app Home shows Live · Puck online and the same reading. Press I feel hot: the puck's serial log
    shows `FEEL_HOT`, and within 5 minutes the AC setting drops 2 °C.
-3. On `/discom`, move the simulated clock into 7 to 11 PM and press Ask for help on Feeder 1: the family app
+3. Sign in on `/discom`, move the simulated clock into 7 to 11 PM and press Ask for help on Feeder 1: the family app
    shows the request (on screen and as a push), the puck's mode becomes GRID HELP, and the DISCOM banner shows the
    real puck's mode.
 4. Ask Saathi "AC 28 pe kyun hai?" in the app and on the website.

@@ -64,14 +64,14 @@ else {
   else bad(`anon read failed (${anon?.status ?? "network"})`, "check the URL and anon key");
   if (!web.SUPABASE_SERVICE_ROLE_KEY) bad("SUPABASE_SERVICE_ROLE_KEY is empty", "Supabase -> Project settings -> API -> service_role (server only)");
   else {
-    for (const t of ["events", "push_tokens"]) {
+    for (const t of ["events", "push_tokens", "discom_users", "discom_sessions", "discom_log"]) {
       const r = await fetch(`${sb}/rest/v1/${t}?select=*&limit=1`, {
         headers: sbHeaders(web.SUPABASE_SERVICE_ROLE_KEY),
       }).catch(() => null);
       const body = r && !r.ok ? await r.text() : "";
       if (r?.ok) ok(`table ${t} reachable (service key)`);
       else if (body.includes("42501")) bad(`table ${t}: permission denied`, "run the updated web/supabase/schema.sql again (GRANT statements)");
-      else bad(`table ${t} not reachable (${r?.status ?? "network"})`, "run web/supabase/schema.sql");
+      else bad(`table ${t} not reachable (${r?.status ?? "network"})`, t.startsWith("discom") ? "run web/supabase/discom.sql" : "run web/supabase/schema.sql");
     }
   }
 }
@@ -116,7 +116,7 @@ const PROBES = {
 };
 const EXPECTED = {
   "thandagrid-family": { subscribeAll: true, cmd: true, dr: false, telemetry: false },
-  "thandagrid-web": { subscribeAll: true, cmd: true, dr: true, telemetry: false },
+  "thandagrid-web": { subscribeAll: true, cmd: true, dr: false, telemetry: false }, // grid help goes through the server
   "thandapuck-device": { subscribeAll: true, cmd: true, dr: true, telemetry: true }, // documented plan: thandagrid/v1/#
 };
 
@@ -162,7 +162,35 @@ async function aclTest(label, url, username, password) {
   else bad(`${label}: ACL differs from the plan for ${wrong.join(", ")}`, `expected ${describe(want)}`);
 }
 
+/** The server account may not subscribe, so EMQX's own answer to each message is read (MQTT 5: 135 = not authorized). */
+async function serverAclTest(url, username, password) {
+  const label = "website server (grid help requests)";
+  if (!url || !username || !password) return bad(`${label}: MQTT_SERVER_USERNAME or MQTT_SERVER_PASSWORD is empty`, "see SETUP.md step 1");
+  const u = new URL(url);
+  if (!(await reachable(u.hostname, Number(u.port)))) return bad(`${label}: port ${u.port} is not reachable from this network`, "run the check on another network (e.g. phone hotspot)");
+  const c = mqtt.connect(url, { username, password, protocolVersion: 5, connectTimeout: 12_000, reconnectPeriod: 0, clientId: `tg-acl-${Math.random().toString(16).slice(2, 8)}` });
+  const failed = await new Promise((done) => {
+    c.once("connect", () => done(null));
+    c.once("error", (e) => done(e.message));
+    setTimeout(() => done("no answer"), 13_000);
+  });
+  if (failed) {
+    c.end(true);
+    return bad(`${label}: login failed (${failed})`, `check the ${username} user in EMQX -> Access Control -> Authentication`);
+  }
+  const may = {};
+  for (const [name, topic] of Object.entries(PROBES))
+    may[name] = await new Promise((done) => {
+      c.publish(topic, JSON.stringify({ type: "ACL_TEST" }), { qos: 1 }, (err) => done(!err));
+      setTimeout(() => done(false), 6000);
+    });
+  c.end(true);
+  if (may.dr && !may.cmd && !may.telemetry) ok(`${label}: may send grid help requests and nothing else`);
+  else bad(`${label}: grid help ${may.dr ? "allowed" : "denied"}, cmd ${may.cmd ? "allowed" : "denied"}, telemetry ${may.telemetry ? "allowed" : "denied"}`, "allow publish only on thandagrid/v1/feeder/+/dr");
+}
+
 const fw = readFirmwareSecrets();
+await serverAclTest(web.NEXT_PUBLIC_MQTT_URL, web.MQTT_SERVER_USERNAME, web.MQTT_SERVER_PASSWORD);
 await aclTest("website (thandagrid-web)", web.NEXT_PUBLIC_MQTT_URL, web.NEXT_PUBLIC_MQTT_USERNAME, web.NEXT_PUBLIC_MQTT_PASSWORD);
 if (app) await aclTest("family app (thandagrid-family)", app.EXPO_PUBLIC_MQTT_URL, app.EXPO_PUBLIC_MQTT_USERNAME, app.EXPO_PUBLIC_MQTT_PASSWORD);
 else skip("family app: family-app/.env.local not found (Demo puck until you add it)");

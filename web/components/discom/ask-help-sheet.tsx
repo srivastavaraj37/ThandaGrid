@@ -11,6 +11,8 @@ export function AskHelpSheet({
   fromIdx,
   toIdx,
   liveDevice,
+  sending,
+  problem,
   onConfirm,
   onClose,
 }: {
@@ -21,6 +23,9 @@ export function AskHelpSheet({
   toIdx: number;
   /** the real ThandaPuck (and its family app) is on this feeder */
   liveDevice: boolean;
+  sending: boolean;
+  /** why the last try did not go out */
+  problem: string | null;
   onConfirm: () => void;
   onClose: () => void;
 }) {
@@ -82,12 +87,17 @@ export function AskHelpSheet({
           You will see the simulated kW once the request is sent.
         </p>
 
+        {problem && (
+          <p role="alert" className="m-0 rounded-md bg-warm-soft px-4 py-3 text-warm-ink">
+            {problem}
+          </p>
+        )}
         <div className="mt-1 grid grid-cols-2 gap-3">
           <button type="button" onClick={onClose} className="btn">
             Cancel
           </button>
-          <button type="button" onClick={onConfirm} className="btn border-warm bg-warm text-white hover:border-warm hover:brightness-90 dark:text-[#2a1205]">
-            Send request
+          <button type="button" onClick={onConfirm} disabled={sending} className="btn border-warm disabled:opacity-60 bg-warm text-white hover:border-warm hover:brightness-90 dark:text-[#2a1205]">
+            {sending ? "Sending…" : "Send request"}
           </button>
         </div>
       </div>

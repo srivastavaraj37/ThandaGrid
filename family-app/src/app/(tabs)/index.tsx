@@ -70,8 +70,8 @@ export default function HomeScreen() {
   // The last real reading never disappears: when the puck is away it stays, clearly marked as the last one.
   const hasLast = !settings.mockMode && device.id !== 'none' && !!telemetry.live && !!telemetry.receivedAt;
   const saved = view === 'saved'; // online, seen through the cloud copy: readings yes, commands no
-  // the website copy asks about grid help only when the answer can reach the puck; else it is answered on the phone
-  const canAnswerGrid = Platform.OS !== 'web' || settings.mockMode || connection === 'online';
+  // the website copy shows the request too, and says that only the family's phone can answer for the home
+  const webCopy = Platform.OS === 'web' && !settings.mockMode;
   const stale = hasLast && view !== 'live' && !saved;
   const showReading = view === 'live' || view === 'demo' || hasLast;
   const targetBlend = showReading ? warmth(telemetry.temp) : 0;
@@ -292,7 +292,8 @@ export default function HomeScreen() {
         </ScrollView>
       </SafeAreaView>
       <GridRequestSheet
-        event={canAnswerGrid ? pendingGridEvent : null}
+        event={pendingGridEvent}
+        note={webCopy ? t('gridAsk.webCopy') : undefined}
         onAccept={(id) => respondToGrid(id, true)}
         onDecline={(id) => respondToGrid(id, false)}
       />

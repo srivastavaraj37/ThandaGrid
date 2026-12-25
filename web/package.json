@@ -12,6 +12,7 @@
     "sim": "tsx scripts/sim-report.ts",
     "build:app": "node scripts/build-app.mjs",
     "icons": "node scripts/make-icons.mjs",
+    "discom:account": "tsx scripts/discom-account.ts",
     "check": "node scripts/check-setup.mjs"
   },
   "dependencies": {

@@ -11,8 +11,8 @@ import { SHORTCUTS_OPEN } from "@/lib/shortcuts";
 import { cn } from "@/lib/format";
 import { PAGES } from "./pages";
 
-/** The same top menu on every page. The DISCOM phone app gets a small bar with a back arrow instead. */
-export function SiteHeader({ className }: { className?: string }) {
+/** The same top menu on every page; `account` is the signed-in DISCOM user's menu. The DISCOM phone app gets a small bar with a back arrow instead. */
+export function SiteHeader({ className, account }: { className?: string; account?: React.ReactNode }) {
   const path = (usePathname() || "/").replace(/(.)\/$/, "$1");
   const [open, setOpen] = useState(false);
   const inner = path !== "/" && path !== "/discom";
@@ -66,15 +66,18 @@ export function SiteHeader({ className }: { className?: string }) {
             </button>
           )}
           <ThemeToggle />
+          {account}
           {!isDiscomApp && (
             <button
               type="button"
               onClick={() => setOpen(!open)}
               aria-expanded={open}
               aria-controls="site-menu"
-              className="-mr-2 flex h-11 items-center gap-2 rounded-md px-2 font-semibold hover:bg-surface-2 lg:hidden"
+              aria-label="Menu"
+              className="-mr-2 flex h-11 min-w-11 items-center justify-center gap-2 rounded-md px-2 font-semibold hover:bg-surface-2 lg:hidden"
             >
-              {open ? <X size={20} aria-hidden /> : <Menu size={20} aria-hidden />} Menu
+              {open ? <X size={20} aria-hidden /> : <Menu size={20} aria-hidden />}
+              <span className={cn(!!account && "max-sm:hidden")}>Menu</span>
             </button>
           )}
         </div>

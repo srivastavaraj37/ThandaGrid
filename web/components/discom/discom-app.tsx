@@ -1,13 +1,14 @@
 "use client";
 
 import { AlertTriangle, Pause, Play } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AppRuntime } from "@/components/app-runtime";
 import { SimBadge } from "@/components/ui/badges";
 import { SiteFooter } from "@/components/site/site-footer";
 import { SiteHeader } from "@/components/site/site-header";
 import { apiUrl, config } from "@/lib/config";
-import type { DrMessage } from "@/lib/contract";
+import { discomCall } from "@/lib/discom-client";
+import { canAsk, type DiscomUser } from "@/lib/discom-roles";
 import { useShortcuts } from "@/lib/shortcuts";
 import { useDevice } from "@/lib/use-device";
 import { BriefCard } from "./brief-card";
@@ -15,6 +16,7 @@ import { ForecastCard } from "./forecast-card";
 import { clockLabel, cn, fmtInt } from "@/lib/format";
 import { ASK_UNTIL, EVENT_FROM, EVENT_TO, FEEDERS, type FeederResult, loadingPct, PEAK_FROM, PEAK_TO } from "@/lib/sim/fleet";
 import { CLOCK_MAX, type FeederEvent, useFleet, useSimClock } from "@/lib/use-fleet";
+import { AccountMenu } from "./account-menu";
 import { AskHelpSheet } from "./ask-help-sheet";
 import { FeederCard } from "./feeder-card";
 import { LoadChart } from "./load-chart";
@@ -33,26 +35,25 @@ function maxLoading(r: FeederResult, series: Float64Array): number {
   return m;
 }
 
-/** The grid help request saved on the website too, read over HTTPS by pucks and phones without MQTT. */
-function postDr(feeder: string, msg: DrMessage): Promise<boolean> {
-  return fetch(apiUrl("/api/dr"), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ feeder, ...msg }),
-  }).then(
-    (r) => r.ok,
-    () => false,
-  );
+/** What to say when the server did not take a request. */
+function whyNot(status: number): string {
+  if (status === 401) return "You were signed out. Sign in again.";
+  if (status === 403) return "Your account may not send requests.";
+  if (status === 429) return "Too many requests. Wait a minute.";
+  if (status === 502) return "The request did not reach the homes. Try again.";
+  return "Could not reach the server. Nothing was sent. Check the internet and try again.";
 }
 
-export function DiscomApp() {
+export function DiscomApp({ user }: { user: DiscomUser | null }) {
   const { feeders, ready, events, startEvent, endEvent, forecast, runForecast } = useFleet("f2");
   const device = useDevice();
   const clock = useSimClock();
   const [selectedId, setSelectedId] = useState("f2");
   const [stagger, setStagger] = useState(true);
   const [askOpen, setAskOpen] = useState(false);
-  const [liveSend, setLiveSend] = useState<"sent" | "failed" | null>(null);
+  const [liveSend, setLiveSend] = useState<"sent" | "saved">("sent");
+  const [sending, setSending] = useState(false);
+  const [sendProblem, setSendProblem] = useState<string | null>(null);
 
   // a push notification opens /discom?feeder=f2
   useEffect(() => {
@@ -64,7 +65,7 @@ export function DiscomApp() {
   const sel = feeders[selectedId];
   const selDef = FEEDERS.find((f) => f.id === selectedId)!;
   const selEvent = events[selectedId];
-  const canAsk = idx >= EVENT_FROM && idx < ASK_UNTIL;
+  const inWindow = idx >= EVENT_FROM && idx < ASK_UNTIL;
 
   const alerts = useMemo(() => {
     const list: { id: string; tone: "warm" | "info"; text: string }[] = [];
@@ -85,47 +86,39 @@ export function DiscomApp() {
     return list;
   }, [feeders, idx, stagger, events]);
 
-  const confirmAsk = () => {
-    startEvent(selectedId, idx, EVENT_TO);
-    setAskOpen(false);
-    // real devices on this feeder get the retained DR message (only Feeder 1 has the real puck)
+  const mayAsk = !!user && canAsk(user.role);
+
+  const confirmAsk = async () => {
+    if (sending) return;
+    const feederId = selectedId;
+    const from = idx;
     const now = Math.floor(Date.now() / 1000);
-    const msg = {
-      active: true,
-      start: now,
-      end: now + (EVENT_TO - idx) * 60,
-      reason: `${selDef.name}: DISCOM asks for help in the evening peak`,
-    };
-    // two ways: MQTT (instant) and the website (HTTPS, for pucks and phones whose network blocks the MQTT ports)
-    const viaMqtt = device.publishDr(selectedId, msg).catch(() => false);
-    const viaWeb = postDr(selectedId, msg);
-    // say plainly when the request for the real puck reached neither (it is never shown as sent)
-    if (selDef.hasLiveDevice) {
-      setLiveSend(null);
-      void Promise.all([viaMqtt, viaWeb]).then(([a, b]) => setLiveSend(a || b ? "sent" : "failed"));
-    }
-    void fetch(apiUrl("/api/notify"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ type: "dr-request", feeder: selectedId, start: now }),
-    }).catch(() => {});
+    setSending(true);
+    setSendProblem(null);
+    // the server checks who is signed in, writes it down and passes it to the pucks and phones on this feeder
+    const r = await discomCall<{ live: boolean }>("request", { feeder: feederId, active: true, start: now, end: now + (EVENT_TO - from) * 60 });
+    setSending(false);
+    if (!r.ok) return setSendProblem(whyNot(r.status));
+    startEvent(feederId, from, EVENT_TO);
+    setLiveSend(r.data.live ? "sent" : "saved");
+    setAskOpen(false);
   };
 
-  const { publishDr } = device;
-  const stopEvent = useCallback(
-    (feederId: string) => {
-      endEvent(feederId);
-      const now = Math.floor(Date.now() / 1000);
-      const msg = { active: false, start: now, end: now, reason: "ended by DISCOM" };
-      void publishDr(feederId, msg).catch(() => false);
-      void postDr(feederId, msg);
-    },
-    [endEvent, publishDr],
-  );
+  const stopEvent = async (feederId: string) => {
+    if (sending) return;
+    const now = Math.floor(Date.now() / 1000);
+    setSending(true);
+    setSendProblem(null);
+    const r = await discomCall("request", { feeder: feederId, active: false, start: now, end: now });
+    setSending(false);
+    if (!r.ok) return setSendProblem(whyNot(r.status));
+    endEvent(feederId);
+  };
 
   // push "Feeder N above 90% loading" to DISCOM phones, once per feeder per session
   const alerted = useRef(new Set<string>());
   useEffect(() => {
+    if (!mayAsk) return;
     for (const def of FEEDERS) {
       const r = feeders[def.id];
       if (!r || alerted.current.has(def.id)) continue;
@@ -139,7 +132,7 @@ export function DiscomApp() {
         }).catch(() => {});
       }
     }
-  }, [feeders, idx, stagger, events]);
+  }, [feeders, idx, stagger, events, mayAsk]);
 
   const briefNumbers = useMemo(() => {
     if (!sel) return null;
@@ -164,8 +157,12 @@ export function DiscomApp() {
     };
   }, [sel, selDef, events, selectedId, stagger, idx]);
 
-  const askDisabledReason = !sel ? "Simulation is loading" : !canAsk ? "Grid help can be asked from 6:30 PM to midnight" : null;
+  const askDisabledReason = !mayAsk ? (user ? "Your account can only view" : "Sign in on the website to ask for help") : !sel ? "Simulation is loading" : !inWindow ? "Grid help can be asked from 6:30 PM to midnight" : null;
 
+  const openAsk = () => {
+    setSendProblem(null);
+    setAskOpen(true);
+  };
   const moveTime = (minutes: number) => clock.setIndex(Math.min(CLOCK_MAX, Math.max(0, idx + minutes)));
   useShortcuts({
     " ": () => clock.setPlaying(!clock.playing),
@@ -173,13 +170,13 @@ export function DiscomApp() {
     ArrowRight: () => moveTime(10),
     ...Object.fromEntries(FEEDERS.map((f, i) => [String(i + 1), () => setSelectedId(f.id)])),
     // opens the question only; the request is sent by its own button
-    a: () => !askDisabledReason && !selEvent && setAskOpen(true),
+    a: () => !askDisabledReason && !selEvent && openAsk(),
   });
 
   return (
     <div className="min-h-dvh bg-canvas pb-32 lg:pb-0">
       <AppRuntime role="discom" />
-      <SiteHeader />
+      <SiteHeader account={user && <AccountMenu user={user} />} />
 
       {/* The simulated clock drives everything on the page, so it stays in view */}
       <section aria-label="Simulated time" className="sticky top-16 z-20 border-b border-line bg-surface-2">
@@ -287,11 +284,17 @@ export function DiscomApp() {
                 className="hidden lg:flex"
                 eventActive={!!selEvent}
                 disabledReason={askDisabledReason}
-                onAsk={() => setAskOpen(true)}
-                onEnd={() => stopEvent(selectedId)}
+                onAsk={openAsk}
+                onEnd={() => void stopEvent(selectedId)}
+                canEnd={mayAsk && !sending}
               />
             </div>
 
+            {sendProblem && !askOpen && (
+              <p role="alert" className="m-0 rounded-md bg-warm-soft px-4 py-3 text-warm-ink">
+                {sendProblem}
+              </p>
+            )}
             {sel ? (
               <>
                 {selEvent && (
@@ -307,8 +310,8 @@ export function DiscomApp() {
                     {selDef.hasLiveDevice && (
                       <span className="mt-1 block">
                         Real ThandaPuck:{" "}
-                        {liveSend === "failed"
-                          ? "the request did not reach the cloud. Check the internet and send it again."
+                        {liveSend === "saved"
+                          ? "the request is saved. The puck reads it within about a minute."
                           : device.online && device.telemetry
                             ? `mode ${device.telemetry.mode.replace("_", " ").toLowerCase()}, fan ${["off", "low", "medium"][device.telemetry.fan]}, AC ${device.telemetry.setC} °C.`
                             : device.configured
@@ -393,8 +396,9 @@ export function DiscomApp() {
           className="w-full"
           eventActive={!!selEvent}
           disabledReason={askDisabledReason}
-          onAsk={() => setAskOpen(true)}
-          onEnd={() => stopEvent(selectedId)}
+          onAsk={openAsk}
+          onEnd={() => void stopEvent(selectedId)}
+          canEnd={mayAsk && !sending}
           label={`Ask ${selDef.name} for help`}
         />
       </div>
@@ -406,7 +410,9 @@ export function DiscomApp() {
         fromIdx={idx}
         toIdx={EVENT_TO}
         liveDevice={selDef.hasLiveDevice}
-        onConfirm={confirmAsk}
+        sending={sending}
+        problem={sendProblem}
+        onConfirm={() => void confirmAsk()}
         onClose={() => setAskOpen(false)}
       />
     </div>
@@ -441,6 +447,7 @@ function AskButton({
   disabledReason,
   onAsk,
   onEnd,
+  canEnd,
   className,
   label = "Ask for help",
 }: {
@@ -448,6 +455,7 @@ function AskButton({
   disabledReason: string | null;
   onAsk: () => void;
   onEnd: () => void;
+  canEnd: boolean;
   className?: string;
   label?: string;
 }) {
@@ -456,7 +464,8 @@ function AskButton({
       <button
         type="button"
         onClick={onEnd}
-        className={cn("flex h-12 items-center justify-center rounded-md border border-warm px-5 font-semibold text-warm hover:bg-warm-soft", className)}
+        disabled={!canEnd}
+        className={cn("disabled:opacity-60 flex h-12 items-center justify-center rounded-md border border-warm px-5 font-semibold text-warm hover:bg-warm-soft", className)}
       >
         End grid help
       </button>

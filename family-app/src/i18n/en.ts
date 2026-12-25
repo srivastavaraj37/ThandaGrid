@@ -285,6 +285,7 @@ export const en = {
     cannotRemoveLast: 'Keep at least one room in your home.',
   },
   gridAsk: {
+    webCopy: 'You are looking at the website copy. Your answer stays here: only the family’s own phone can answer for the home.',
     message: 'The grid is under pressure tonight. Your AC stays at 28 °C from 6:30 PM to about midnight and the fan goes up. Never warmer.',
     yes: 'Help',
     no: 'Not tonight',

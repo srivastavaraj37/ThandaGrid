@@ -1,6 +1,7 @@
 // AI feeder brief for the DISCOM: a plain-English summary generated ONLY from the numbers on screen.
 
 import { generate, geminiConfigured, unknownNumbers } from "@/lib/server/gemini";
+import { gate } from "@/lib/server/discom";
 import { json, preflight, rateLimited } from "@/lib/server/http";
 
 export const runtime = "nodejs";
@@ -9,6 +10,9 @@ export const dynamic = "force-dynamic";
 export async function POST(req: Request) {
   if (!geminiConfigured()) return json(req, { error: "not-configured" }, 503);
   if (rateLimited(req, "brief", 10, 60_000)) return json(req, { error: "Too many requests, please wait a minute." }, 429);
+
+  const user = await gate(req);
+  if (user instanceof Response) return user;
 
   let body: { numbers?: Record<string, unknown> };
   try {

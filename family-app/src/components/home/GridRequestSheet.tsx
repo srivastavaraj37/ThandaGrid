@@ -11,12 +11,14 @@ import { T } from '@/components/ui/T';
 
 interface Props {
   event: GridEvent | null;
+  /** a line under the request, for example that this copy cannot answer for the home */
+  note?: string;
   onAccept: (id: string) => void;
   onDecline: (id: string) => void;
 }
 
 /** Peach-toned bottom sheet inviting the user to help ease grid peak load. */
-export function GridRequestSheet({ event, onAccept, onDecline }: Props) {
+export function GridRequestSheet({ event, note, onAccept, onDecline }: Props) {
   const colors = useColors();
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
@@ -55,6 +57,11 @@ export function GridRequestSheet({ event, onAccept, onDecline }: Props) {
           <T variant="body" style={styles.message}>
             {t('gridAsk.message')}
           </T>
+          {note ? (
+            <T variant="caption" tone="muted">
+              {note}
+            </T>
+          ) : null}
 
           <View style={styles.actions}>
             <PressableScale

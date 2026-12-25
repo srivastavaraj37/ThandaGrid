@@ -18,17 +18,22 @@ const FAMILY = "public/family";
 const FAMILY_ASIDE = ".family-aside";
 const HOME = "app/home";
 const HOME_ASIDE = ".home-aside";
+// DISCOM sign-in pages need the server, so they exist on the website only.
+const STAFF = "app/discom/(staff)";
+const STAFF_ASIDE = ".staff-aside";
 let status;
 renameSync(API, ASIDE);
 const hadFamily = existsSync(FAMILY);
 if (hadFamily) renameSync(FAMILY, FAMILY_ASIDE);
 renameSync(HOME, HOME_ASIDE);
+renameSync(STAFF, STAFF_ASIDE);
 try {
   status = run("npx", ["next", "build"], { BUILD_TARGET: "capacitor" });
 } finally {
   renameSync(ASIDE, API);
   if (hadFamily) renameSync(FAMILY_ASIDE, FAMILY);
   renameSync(HOME_ASIDE, HOME);
+  renameSync(STAFF_ASIDE, STAFF);
 }
 if (status !== 0 || !existsSync("out/index.html")) {
   console.error("static export failed");

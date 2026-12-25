@@ -136,14 +136,7 @@ export function useDevice() {
     return true;
   }, []);
 
-  const publishDr = useCallback(async (feederId: string, msg: DrMessage | null) => {
-    if (!client || state.connection !== "connected") return false;
-    // retained, so devices that reconnect still see the request; an empty retained message clears it
-    await client.publishAsync(topics.dr(feederId), msg ? JSON.stringify(msg) : "", { qos: 1, retain: true });
-    return true;
-  }, []);
-
-  return { ...s, telemetry: reading.telemetry, receivedAt: reading.at, online: reading.online, via: reading.via, now, sendCommand, publishDr, configured: mqttConfigured() };
+  return { ...s, telemetry: reading.telemetry, receivedAt: reading.at, online: reading.online, via: reading.via, now, sendCommand, configured: mqttConfigured() };
 }
 
 /** The DISCOM request is live for this device right now. */
