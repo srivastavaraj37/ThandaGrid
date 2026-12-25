@@ -34,52 +34,52 @@ export default function LabCharts({
   const tempTop = 18 + 4 * Math.max(4, Math.ceil((hottest - 18) / 4));
   const tempTicks = Array.from({ length: (tempTop - 18) / 4 + 1 }, (_, k) => 18 + 4 * k);
   return (
-        <div className="grid gap-4 lg:grid-cols-2">
-          <section className="flex flex-col gap-3 rounded-[24px] bg-surface p-4 md:p-5">
+        <div className="grid gap-12 lg:grid-cols-2">
+          <section className="min-w-0">
             <figure className="m-0 flex flex-col gap-2">
               <figcaption className="flex flex-col">
-                <span className="text-base font-bold">AC energy per month, {city}</span>
-                <span className="text-[0.8125rem] text-ink-soft">kWh. Old habit {habit} °C without fan vs ThandaGrid.</span>
+                <span className="text-xl font-semibold">AC energy per month, {city}</span>
+                <span className="text-ink-soft">kWh. Old habit {habit} °C without fan vs ThandaGrid.</span>
               </figcaption>
-              <div className="h-[260px]">
+              <div className="h-80">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={monthly} margin={{ top: 8, right: 8, bottom: 22, left: 0 }}>
                     <CartesianGrid stroke={c.line} vertical={false} />
-                    <XAxis dataKey="m" tick={{ fill: c["ink-soft"], fontSize: 12 }} stroke={c.line}>
-                      <Label value="Month" position="insideBottom" offset={-14} fill={c["ink-soft"]} fontSize={12} />
+                    <XAxis dataKey="m" tick={{ fill: c["ink-soft"], fontSize: 14 }} stroke={c.line}>
+                      <Label value="Month" position="insideBottom" offset={-14} fill={c["ink-soft"]} fontSize={14} />
                     </XAxis>
-                    <YAxis tick={{ fill: c["ink-soft"], fontSize: 12 }} stroke={c.line} width={44}>
-                      <Label value="kWh" angle={-90} position="insideLeft" offset={12} fill={c["ink-soft"]} fontSize={12} />
+                    <YAxis tick={{ fill: c["ink-soft"], fontSize: 14 }} stroke={c.line} width={44}>
+                      <Label value="kWh" angle={-90} position="insideLeft" offset={12} fill={c["ink-soft"]} fontSize={14} />
                     </YAxis>
-                    <Tooltip formatter={(v, n) => [`${v} kWh`, String(n)]} contentStyle={{ background: c.surface, border: `1px solid ${c.line}`, borderRadius: 12, color: c.ink }} />
-                    <Legend wrapperStyle={{ fontSize: 13, paddingTop: 18 }} />
-                    <Bar name={`Old habit ${habit} °C`} dataKey="base" fill={c["chart-base"]} radius={[6, 6, 0, 0]} isAnimationActive={false} />
-                    <Bar name="ThandaGrid" dataKey="tg" fill={c["chart-tg"]} radius={[6, 6, 0, 0]} isAnimationActive={false} />
+                    <Tooltip formatter={(v, n) => [`${v} kWh`, String(n)]} contentStyle={{ background: c.surface, border: `1px solid ${c.line}`, borderRadius: 6, color: c.ink }} />
+                    <Legend wrapperStyle={{ fontSize: 15, paddingTop: 18 }} />
+                    <Bar name={`Old habit ${habit} °C`} dataKey="base" fill={c["chart-base"]} isAnimationActive={false} />
+                    <Bar name="ThandaGrid" dataKey="tg" fill={c["chart-tg"]} isAnimationActive={false} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
             </figure>
           </section>
-          <section className="flex flex-col gap-3 rounded-[24px] bg-surface p-4 md:p-5">
+          <section className="min-w-0">
             <figure className="m-0 flex flex-col gap-2">
               <figcaption className="flex flex-col">
-                <span className="text-base font-bold">Room temperature, a May night in {city}</span>
-                <span className="text-[0.8125rem] text-ink-soft">°C, 5 PM to 7 AM. Shaded: the 7 to 11 PM grid peak.</span>
+                <span className="text-xl font-semibold">Room temperature, a May night in {city}</span>
+                <span className="text-ink-soft">°C, 5 PM to 7 AM. Shaded: the 7 to 11 PM grid peak.</span>
               </figcaption>
-              <div className="h-[260px]">
+              <div className="h-80">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={night} margin={{ top: 8, right: 8, bottom: 22, left: 0 }}>
                     <CartesianGrid stroke={c.line} vertical={false} />
                     <ReferenceArea x1={120} x2={360} fill={c["chart-peak"]} fillOpacity={1} />
-                    <XAxis dataKey="i" type="number" domain={[0, 840]} ticks={[0, 120, 240, 360, 480, 600, 720, 840]} tickFormatter={hourLabel} tick={{ fill: c["ink-soft"], fontSize: 12 }} stroke={c.line}>
-                      <Label value="Time of day" position="insideBottom" offset={-14} fill={c["ink-soft"]} fontSize={12} />
+                    <XAxis dataKey="i" type="number" domain={[0, 840]} ticks={[0, 120, 240, 360, 480, 600, 720, 840]} tickFormatter={hourLabel} tick={{ fill: c["ink-soft"], fontSize: 14 }} stroke={c.line}>
+                      <Label value="Time of day" position="insideBottom" offset={-14} fill={c["ink-soft"]} fontSize={14} />
                     </XAxis>
-                    <YAxis domain={[18, tempTop]} ticks={tempTicks} tick={{ fill: c["ink-soft"], fontSize: 12 }} stroke={c.line} width={44}>
-                      <Label value="°C" angle={-90} position="insideLeft" offset={12} fill={c["ink-soft"]} fontSize={12} />
+                    <YAxis domain={[18, tempTop]} ticks={tempTicks} tick={{ fill: c["ink-soft"], fontSize: 14 }} stroke={c.line} width={44}>
+                      <Label value="°C" angle={-90} position="insideLeft" offset={12} fill={c["ink-soft"]} fontSize={14} />
                     </YAxis>
-                    <Tooltip labelFormatter={(v) => hourLabel(Number(v))} formatter={(v, n) => [`${Number(v).toFixed(1)} °C`, String(n)]} contentStyle={{ background: c.surface, border: `1px solid ${c.line}`, borderRadius: 12, color: c.ink }} />
-                    <Legend wrapperStyle={{ fontSize: 13, paddingTop: 18 }} />
-                    <Line name={`Old habit ${habit} °C, no fan`} dataKey="base" stroke={c["chart-base"]} strokeWidth={2.2} strokeDasharray="6 4" dot={false} isAnimationActive={false} />
+                    <Tooltip labelFormatter={(v) => hourLabel(Number(v))} formatter={(v, n) => [`${Number(v).toFixed(1)} °C`, String(n)]} contentStyle={{ background: c.surface, border: `1px solid ${c.line}`, borderRadius: 6, color: c.ink }} />
+                    <Legend wrapperStyle={{ fontSize: 15, paddingTop: 18 }} />
+                    <Line name={`Old habit ${habit} °C, no fan`} dataKey="base" stroke={c["chart-base"]} strokeWidth={2.2} dot={false} isAnimationActive={false} />
                     <Line name="ThandaGrid, 27 to 28 °C with fan" dataKey="tg" stroke={c["chart-tg"]} strokeWidth={2.6} dot={false} isAnimationActive={false} />
                   </LineChart>
                 </ResponsiveContainer>

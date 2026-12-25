@@ -1,6 +1,6 @@
 // ThandaGrid service worker: offline shell. Pages are cached as you visit them; the simulation runs in the
 // browser, so the DISCOM dashboard and Lab keep working offline. Live data (MQTT, API) is never cached.
-const CACHE = "tg-shell-v1";
+const CACHE = "tg-shell-v2";
 const SHELL = ["/", "/home", "/discom", "/lab", "/about-data", "/device", "/manifest.webmanifest", "/icons/icon-192.png"];
 
 self.addEventListener("install", (e) => {

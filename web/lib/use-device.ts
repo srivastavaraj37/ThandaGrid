@@ -1,11 +1,15 @@
 "use client";
 
-// Live data from the one real ThandaPuck over MQTT (EMQX Cloud Serverless, WebSockets + TLS on port 8084).
+// Live data from the one real ThandaPuck, two ways:
+//  1. MQTT (EMQX Cloud Serverless, WebSockets + TLS on port 8084): every 5 s.
+//  2. The readings the puck saves over HTTPS once a minute. Many Wi-Fi networks block the MQTT ports, for the puck
+//     or for this browser; the puck is still online then, so its newest saved reading counts.
 // Never invents values: if there is no message, the UI shows "offline" with the last time seen.
 
 import type { MqttClient } from "mqtt";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { config, mqttConfigured } from "./config";
+import { fetchLatestTelemetry, rowToTelemetry } from "./supabase";
 import { type Command, type DeviceEvent, type DrMessage, isTelemetry, type Telemetry, topics } from "./contract";
 
 export type Connection = "unconfigured" | "connecting" | "connected" | "error";
@@ -16,10 +20,11 @@ interface DeviceState {
   receivedAt: number | null; // ms, browser clock, when the last telemetry arrived
   status: "online" | "offline" | null; // retained status topic (last will = offline)
   events: DeviceEvent[];
+  saved: Telemetry | null; // newest reading saved over HTTPS, with its own time in ts
   dr: DrMessage | null; // retained DISCOM message for the device's feeder
 }
 
-let state: DeviceState = { connection: "unconfigured", telemetry: null, receivedAt: null, status: null, events: [], dr: null };
+let state: DeviceState = { connection: "unconfigured", telemetry: null, receivedAt: null, status: null, events: [], saved: null, dr: null };
 const listeners = new Set<() => void>();
 const set = (patch: Partial<DeviceState>) => {
   state = { ...state, ...patch };
@@ -70,10 +75,28 @@ async function start() {
   starting = false;
 }
 
+const SAVED_EVERY = 15_000;
+let savedTimer: ReturnType<typeof setInterval> | null = null;
+async function loadSaved() {
+  if (isFresh(state.telemetry, state.receivedAt, Date.now()) && state.status !== "offline") return; // MQTT is newer
+  const row = await fetchLatestTelemetry(config.deviceId).catch(() => null); // no internet: keep the last one, it gets old
+  if (row && !row.demo) set({ saved: rowToTelemetry(row) });
+}
+
 function subscribe(l: () => void) {
   listeners.add(l);
   void start();
-  return () => listeners.delete(l);
+  if (!savedTimer) {
+    void loadSaved();
+    savedTimer = setInterval(() => void loadSaved(), SAVED_EVERY);
+  }
+  return () => {
+    listeners.delete(l);
+    if (!listeners.size && savedTimer) {
+      clearInterval(savedTimer);
+      savedTimer = null;
+    }
+  };
 }
 const serverState: DeviceState = state;
 
@@ -84,6 +107,20 @@ export function isFresh(t: Telemetry | null, receivedAt: number | null, now: num
   return now - receivedAt < interval * 3 + 5_000;
 }
 
+/** One reading a minute, and the upload can take over a minute on a slow network. Older than this is offline. */
+export const SAVED_FRESH_MS = 4 * 60_000;
+
+/** The reading to show: MQTT while it is fresh, else the newest saved one. `at` is when it was received or measured. */
+export function currentReading(
+  s: { telemetry: Telemetry | null; receivedAt: number | null; status: "online" | "offline" | null; saved: Telemetry | null },
+  now: number,
+): { telemetry: Telemetry | null; at: number | null; online: boolean; via: "mqtt" | "saved" | null } {
+  if (s.status !== "offline" && isFresh(s.telemetry, s.receivedAt, now)) return { telemetry: s.telemetry, at: s.receivedAt, online: true, via: "mqtt" };
+  const savedAt = s.saved ? s.saved.ts * 1000 : 0;
+  if (s.saved && savedAt > (s.receivedAt ?? 0)) return { telemetry: s.saved, at: savedAt, online: now - savedAt < SAVED_FRESH_MS, via: "saved" };
+  return { telemetry: s.telemetry, at: s.receivedAt, online: false, via: s.telemetry ? "mqtt" : null };
+}
+
 export function useDevice() {
   const s = useSyncExternalStore(subscribe, () => state, () => serverState);
   const [now, setNow] = useState(() => Date.now());
@@ -91,7 +128,7 @@ export function useDevice() {
     const t = setInterval(() => setNow(Date.now()), 5000);
     return () => clearInterval(t);
   }, []);
-  const online = s.status !== "offline" && isFresh(s.telemetry, s.receivedAt, now);
+  const reading = currentReading(s, now);
 
   const sendCommand = useCallback(async (cmd: Command) => {
     if (!client || state.connection !== "connected") return false;
@@ -106,7 +143,7 @@ export function useDevice() {
     return true;
   }, []);
 
-  return { ...s, online, now, sendCommand, publishDr, configured: mqttConfigured() };
+  return { ...s, telemetry: reading.telemetry, receivedAt: reading.at, online: reading.online, via: reading.via, now, sendCommand, publishDr, configured: mqttConfigured() };
 }
 
 /** The DISCOM request is live for this device right now. */

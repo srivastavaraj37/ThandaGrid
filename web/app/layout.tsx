@@ -1,9 +1,10 @@
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
+import { Anek_Latin } from "next/font/google";
 import "./globals.css";
 import { AppRuntime } from "@/components/app-runtime";
+import { CursorLight } from "@/components/site/cursor-light";
 
-const inter = Inter({ variable: "--font-inter", subsets: ["latin"], display: "swap" });
+const anek = Anek_Latin({ variable: "--font-anek", subsets: ["latin"], display: "swap" });
 
 export const metadata: Metadata = {
   title: { default: "ThandaGrid", template: "%s · ThandaGrid" },
@@ -24,8 +25,8 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f4f7f5" },
-    { media: "(prefers-color-scheme: dark)", color: "#0b1210" },
+    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
+    { media: "(prefers-color-scheme: dark)", color: "#08090a" },
   ],
 };
 
@@ -34,12 +35,13 @@ const themeScript = `try{if(localStorage.getItem('tg-theme')==='dark')document.d
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" className={anek.variable} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
-      <body className={`${inter.variable} antialiased`}>
+      <body className="antialiased">
         <AppRuntime />
+        <CursorLight />
         {children}
       </body>
     </html>

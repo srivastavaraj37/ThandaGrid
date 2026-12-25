@@ -1,15 +1,17 @@
 "use client";
 
-import { ArrowLeft } from "lucide-react";
-import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { HandPhone } from "@/components/site/hand-phone";
+import { SiteHeader } from "@/components/site/site-header";
 
 /** The family app is built from family-app and served at /family. */
 const APP_URL = "/family/";
+const APP_WIDTH = 390;
+const NOTCH = 34;
 
 /**
- * On a phone the family app opens full screen. On a laptop it is shown inside a phone frame, at phone size,
- * exactly as a family sees it.
+ * On a phone the family app opens full screen. On a laptop the real app runs inside the phone in the hand,
+ * at phone size, exactly as a family sees it.
  */
 export function FamilyFrame() {
   const [wide, setWide] = useState<boolean | null>(null);
@@ -29,22 +31,73 @@ export function FamilyFrame() {
   if (!wide) return <div className="min-h-dvh bg-[#f4f0e2]" aria-hidden />;
 
   return (
-    <div className="relative flex min-h-dvh items-center justify-center bg-[radial-gradient(circle_at_50%_30%,#dceaf4,#f4f0e2_70%)] py-8">
-      <Link
-        href="/"
-        aria-label="Back to the ThandaGrid overview"
-        className="absolute top-5 left-5 flex h-11 w-11 items-center justify-center rounded-full bg-white/70 text-[#1f3547] hover:bg-white"
-      >
-        <ArrowLeft size={22} aria-hidden />
-      </Link>
-      <div className="h-[844px] max-h-[calc(100dvh-4rem)] w-[390px] overflow-hidden rounded-[48px] border-[10px] border-[#1f3547] bg-[#f4f0e2] shadow-[0_30px_80px_rgba(31,53,71,0.35)]">
+    <div className="flex h-dvh min-h-[40rem] flex-col bg-canvas">
+      <SiteHeader />
+      <main data-step={0} className="story relative min-h-0 flex-1 overflow-hidden">
+        <div className="wrap grid h-full grid-rows-[auto_1fr] items-center gap-6 pt-8 lg:grid-rows-1 lg:pt-0 lg:grid-cols-[minmax(0,23rem)_1fr]">
+          <div className="z-10 flex max-w-xl flex-col items-start gap-3 lg:gap-4">
+            <h1 className="m-0 text-3xl leading-tight font-semibold lg:text-5xl">The family app</h1>
+            <p className="m-0 lg:text-lg">Tap through it as you would on a phone. Choose the demo puck to look around without a device.</p>
+            <p className="m-0 opacity-80">With the demo puck the room is simulated, and the app says so.</p>
+            <a href={APP_URL} className="story-btn btn btn-go mt-2 border-0">
+              Open it full screen
+            </a>
+          </div>
+          <div className="relative h-full min-h-0 w-full">
+            <HandPhone className="top-[3%] left-1/2 h-[112%] -translate-x-[36%]">
+              <LiveApp />
+            </HandPhone>
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+}
+
+/** The app itself, scaled to the phone's screen. The strip beside the notch takes the colour of the app's own page. */
+function LiveApp() {
+  const box = useRef<HTMLDivElement>(null);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [size, setSize] = useState({ scale: 0, height: 0 });
+  const [strip, setStrip] = useState("#f4f0e2");
+
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const measure = () => {
+      const scale = el.offsetWidth / APP_WIDTH;
+      setSize({ scale, height: el.offsetHeight / scale - NOTCH });
+    };
+    measure();
+    const seen = new ResizeObserver(measure);
+    seen.observe(el);
+    const colour = setInterval(() => {
+      const doc = frame.current?.contentDocument;
+      let at: Element | null | undefined = doc?.elementFromPoint(3, 3);
+      while (at) {
+        const bg = getComputedStyle(at).backgroundColor;
+        if (bg.startsWith("rgb(")) return setStrip(bg);
+        at = at.parentElement;
+      }
+    }, 600);
+    return () => {
+      seen.disconnect();
+      clearInterval(colour);
+    };
+  }, []);
+
+  return (
+    <div ref={box} className="absolute inset-0 transition-colors duration-500" style={{ background: strip }}>
+      {size.scale > 0 && (
         <iframe
+          ref={frame}
           src={APP_URL}
           title="ThandaGrid family app"
-          className="h-full w-full border-0"
           allow="microphone; camera; clipboard-write"
+          className="absolute left-0 origin-top-left border-0"
+          style={{ top: NOTCH * size.scale, width: APP_WIDTH, height: size.height, transform: `scale(${size.scale})` }}
         />
-      </div>
+      )}
     </div>
   );
 }

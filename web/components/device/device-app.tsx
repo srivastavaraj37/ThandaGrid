@@ -1,12 +1,12 @@
 "use client";
 
-import { ArrowLeft, Cpu, Droplet, Fan, Radio, Snowflake, Thermometer, WifiOff } from "lucide-react";
-import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { CartesianGrid, Label, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { LiveBadge, OfflineBadge } from "@/components/ui/badges";
-import { ThemeToggle, useCssColors } from "@/components/theme-toggle";
-import { config, supabaseConfigured, isDiscomApp } from "@/lib/config";
+import { SiteFooter } from "@/components/site/site-footer";
+import { SiteHeader } from "@/components/site/site-header";
+import { useCssColors } from "@/components/theme-toggle";
+import { config, supabaseConfigured } from "@/lib/config";
 import type { DeviceEvent, DeviceMode } from "@/lib/contract";
 import { cn } from "@/lib/format";
 import { type EventRow, fetchEvents, fetchTelemetry, type TelemetryRow } from "@/lib/supabase";
@@ -22,13 +22,13 @@ const MODE_LABEL: Record<DeviceMode, string> = {
   USER_HOLD: "Family setting",
 };
 const MODE_BG: Record<DeviceMode, string> = {
-  OFF: "#9aa3a0",
-  NORMAL: "#5fae8a",
-  PRE_COOL: "#7cc3e8",
-  PEAK: "#0e5e45",
-  EVENT: "#c2410c",
-  COMFORT_GUARD: "#0b6e99",
-  USER_HOLD: "#d97706",
+  OFF: "var(--mode-off)",
+  NORMAL: "var(--mode-normal)",
+  PRE_COOL: "var(--cool)",
+  PEAK: "var(--mode-peak)",
+  EVENT: "var(--mode-event)",
+  COMFORT_GUARD: "var(--mode-guard)",
+  USER_HOLD: "var(--mode-hold)",
 };
 const RANGES = [
   { id: "6h", label: "6 hours", ms: 6 * 3600_000 },
@@ -52,6 +52,7 @@ export function DeviceApp() {
   const [events, setEvents] = useState<EventRow[]>([]);
   const [dbError, setDbError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [allShown, setAllShown] = useState(false);
   const tel = dev.online ? dev.telemetry : null;
   const gotLive = dev.receivedAt !== null; // reload history once the first live reading arrives
 
@@ -97,29 +98,21 @@ export function DeviceApp() {
   const span = chart.length > 1 ? chart[chart.length - 1].t - chart[0].t : 0;
 
   return (
-    <div className="min-h-dvh bg-canvas pb-10">
-      <header className="sticky top-0 z-10 border-b border-line bg-canvas/90 backdrop-blur">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3">
-          <div className="flex items-center gap-2">
-            <Link href={isDiscomApp ? "/" : "/home"} aria-label={isDiscomApp ? "Back to the dashboard" : "Back to the family app"} className="flex h-11 w-11 items-center justify-center rounded-full hover:bg-surface">
-              <ArrowLeft size={22} aria-hidden />
-            </Link>
-            <div className="flex flex-col">
-              <span className="text-xs font-bold tracking-widest text-brand">THANDAGRID · REAL DEVICE</span>
-              <span className="text-xl font-extrabold tracking-tight">ThandaPuck {config.deviceId}</span>
-            </div>
-          </div>
-          <ThemeToggle />
+    <div className="min-h-dvh bg-canvas">
+      <SiteHeader />
+      <main className="wrap flex flex-col gap-10 pt-10">
+        <div className="max-w-2xl">
+          <h1 className="m-0 text-4xl leading-tight font-semibold">The real ThandaPuck</h1>
+          <p className="m-0 mt-2 text-lg text-ink-soft">
+            This is our breadboard prototype, {config.deviceId}, in a real room. Everything here comes from the device itself.
+          </p>
         </div>
-      </header>
-
-      <main className="mx-auto flex max-w-5xl flex-col gap-4 px-4 pt-4">
-        <section className="flex flex-col gap-4 rounded-[24px] bg-surface p-5">
+        <section className="flex flex-col gap-5 border-t border-line pt-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             {tel ? <LiveBadge /> : <OfflineBadge />}
-            <span className="text-sm text-ink-soft">
+            <span className="text-base text-ink-soft">
               {tel
-                ? `Last reading ${fmtTime(dev.receivedAt!)}`
+                ? `Reading from ${fmtTime(dev.receivedAt!)}, updates ${dev.via === "saved" ? "about once a minute" : "every few seconds"}`
                 : !dev.configured
                   ? "Live connection (MQTT) is not set up on this build"
                   : lastSeen
@@ -128,32 +121,31 @@ export function DeviceApp() {
             </span>
           </div>
           {tel?.test && (
-            <div className="rounded-2xl bg-amber/15 px-4 py-2.5 text-[0.9375rem] font-semibold text-amber-ink">
+            <div className="rounded-md bg-amber/15 px-4 py-2.5 text-base font-semibold text-amber-ink">
               TEST{typeof tel.minute === "number" ? `, test clock ${String(Math.floor(tel.minute / 60)).padStart(2, "0")}:${String(tel.minute % 60).padStart(2, "0")}` : ""}: the family is
               running a fast day on this device (one real minute is one hour). Mode and set temperature follow the test clock.
               {typeof tel.simC === "number" ? ` The rules use a SIMULATED room of ${tel.simC} °C; the room reading shown is real.` : " Sensor readings are real."} Nothing from a test is stored.
             </div>
           )}
           {tel?.demo && (
-            <div className="rounded-2xl bg-amber/15 px-4 py-2.5 text-[0.9375rem] font-semibold text-amber-ink">
+            <div className="rounded-md bg-amber/15 px-4 py-2.5 text-base font-semibold text-amber-ink">
               Demo time{typeof tel.minute === "number" ? ` ${String(Math.floor(tel.minute / 60)).padStart(2, "0")}:${String(tel.minute % 60).padStart(2, "0")}` : ""}: the device is running
               its simulated evening clock (DEMO_MODE). Sensor readings are still real.
             </div>
           )}
           {latest ? (
-            <div className="grid grid-cols-2 gap-2.5 md:grid-cols-4">
-              <Value icon={Thermometer} label="Room temperature" value={`${latest.roomC} °C`} sub={latest.sensor === "DHT11" ? "DHT11, 1 °C steps" : latest.sensor} />
-              <Value icon={Droplet} label="Humidity" value={`${Math.round(latest.roomRH)}%`} sub={latest.roomRH >= 70 ? "humid: setting 1 °C lower" : "relative humidity"} />
-              <Value icon={Snowflake} label="AC" value={latest.acOn ? `${latest.setC} °C` : "Off"} sub={latest.irSent ? "IR command just sent" : "set temperature"} />
-              <Value icon={Fan} label="Fan" value={["Off", "Low", "Medium"][latest.fan] ?? String(latest.fan)} sub={`Mode: ${MODE_LABEL[latest.mode]}`} />
+            <div className="grid grid-cols-2 gap-x-8 gap-y-6 md:grid-cols-4">
+              <Value label="Room temperature" value={`${latest.roomC} °C`} sub={latest.sensor === "DHT11" ? "DHT11, 1 °C steps" : latest.sensor} />
+              <Value label="Humidity" value={`${Math.round(latest.roomRH)}%`} sub={latest.roomRH >= 70 ? "humid: setting 1 °C lower" : "relative humidity"} />
+              <Value label="AC" value={latest.acOn ? `${latest.setC} °C` : "Off"} sub={latest.irSent && dev.via === "mqtt" ? "IR command just sent" : "set temperature"} />
+              <Value label="Fan" value={["Off", "Low", "Medium"][latest.fan] ?? String(latest.fan)} sub={`Mode: ${MODE_LABEL[latest.mode]}`} />
             </div>
           ) : (
-            <div className="flex items-center gap-3 rounded-2xl bg-surface-2 px-4 py-5 text-ink-soft">
-              <WifiOff size={24} aria-hidden /> No live values are shown while the device is offline. Nothing on this page is
-              estimated.
-            </div>
+            <p className="m-0 rounded-md bg-surface-2 px-4 py-5">
+              The device is offline, so there are no live values to show. We never fill the gap with an estimate.
+            </p>
           )}
-          <dl className="m-0 grid grid-cols-2 gap-x-6 gap-y-2 text-[0.9375rem] md:grid-cols-4">
+          <dl className="m-0 grid grid-cols-2 gap-x-6 gap-y-2 text-base md:grid-cols-4">
             <Info label="Firmware" value={dev.telemetry?.fw ?? rows.at(-1)?.fw ?? "–"} />
             <Info label="Sensor" value={dev.telemetry?.sensor ?? rows.at(-1)?.sensor ?? "–"} />
             <Info label="11 PM return slot" value={dev.telemetry ? `+${dev.telemetry.slot} min` : "–"} />
@@ -161,13 +153,13 @@ export function DeviceApp() {
           </dl>
         </section>
 
-        <section className="flex flex-col gap-4 rounded-[24px] bg-surface p-5">
+        <section className="flex flex-col gap-5 border-t border-line pt-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-col">
-              <h2 className="m-0 text-lg font-extrabold">Room and AC history</h2>
-              <span className="text-[0.8125rem] text-ink-soft">Real readings stored once a minute (Supabase). Not smoothed.</span>
+              <h2 className="m-0 text-2xl font-semibold">Room and AC history</h2>
+              <span className="text-base text-ink-soft">Real readings, saved once a minute. Not smoothed.</span>
             </div>
-            <div role="radiogroup" aria-label="Time range" className="flex rounded-xl bg-surface-2 p-1">
+            <div role="radiogroup" aria-label="Time range" className="flex rounded-md bg-surface-2 p-1">
               {RANGES.map((r) => (
                 <button
                   key={r.id}
@@ -175,7 +167,7 @@ export function DeviceApp() {
                   role="radio"
                   aria-checked={range === r.id}
                   onClick={() => setRange(r.id)}
-                  className={cn("min-h-10 rounded-lg px-3 text-sm", range === r.id ? "bg-surface font-bold shadow-sm" : "font-semibold text-ink-soft")}
+                  className={cn("min-h-10 rounded-lg px-3 text-base", range === r.id ? "bg-surface font-semibold dark:bg-[#2c3236] shadow-sm" : "font-semibold text-ink-soft")}
                 >
                   {r.label}
                 </button>
@@ -190,8 +182,8 @@ export function DeviceApp() {
             <Empty text={loading ? "Loading history…" : "No readings in this time range."} />
           ) : (
             <figure className="m-0 flex flex-col gap-2">
-              <figcaption className="text-sm font-bold">Room temperature and AC setting (°C)</figcaption>
-              <div className="h-[260px]">
+              <figcaption className="text-base font-semibold">Room temperature and AC setting (°C)</figcaption>
+              <div className="h-80">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={chart} margin={{ top: 8, right: 12, bottom: 22, left: 0 }}>
                     <CartesianGrid stroke={colors.line} vertical={false} />
@@ -200,32 +192,32 @@ export function DeviceApp() {
                       type="number"
                       domain={["dataMin", "dataMax"]}
                       tickFormatter={(v: number) => fmtTime(v, span > 36 * 3600_000)}
-                      tick={{ fill: colors["ink-soft"], fontSize: 12 }}
+                      tick={{ fill: colors["ink-soft"], fontSize: 14 }}
                       stroke={colors.line}
                     >
-                      <Label value="Time (IST)" position="insideBottom" offset={-14} fill={colors["ink-soft"]} fontSize={12} />
+                      <Label value="Time (IST)" position="insideBottom" offset={-14} fill={colors["ink-soft"]} fontSize={14} />
                     </XAxis>
-                    <YAxis domain={["dataMin - 1", "dataMax + 1"]} tick={{ fill: colors["ink-soft"], fontSize: 12 }} stroke={colors.line} width={44} allowDecimals={false}>
-                      <Label value="°C" angle={-90} position="insideLeft" offset={12} fill={colors["ink-soft"]} fontSize={12} />
+                    <YAxis domain={["dataMin - 1", "dataMax + 1"]} tick={{ fill: colors["ink-soft"], fontSize: 14 }} stroke={colors.line} width={44} allowDecimals={false}>
+                      <Label value="°C" angle={-90} position="insideLeft" offset={12} fill={colors["ink-soft"]} fontSize={14} />
                     </YAxis>
                     <Tooltip
                       labelFormatter={(v) => fmtTime(Number(v), true)}
                       formatter={(v, n) => [`${v} °C`, String(n)]}
-                      contentStyle={{ background: colors.surface, border: `1px solid ${colors.line}`, borderRadius: 12, color: colors.ink }}
+                      contentStyle={{ background: colors.surface, border: `1px solid ${colors.line}`, borderRadius: 6, color: colors.ink }}
                     />
-                    <Legend wrapperStyle={{ fontSize: 13, paddingTop: 18 }} />
+                    <Legend wrapperStyle={{ fontSize: 15, paddingTop: 18 }} />
                     <Line name="Room (sensor)" dataKey="room" type="stepAfter" stroke={colors["chart-tg"]} strokeWidth={2.5} dot={false} isAnimationActive={false} />
                     <Line name="AC set" dataKey="set" type="stepAfter" stroke={colors["chart-base"]} strokeWidth={2} strokeDasharray="5 4" dot={false} connectNulls={false} isAnimationActive={false} />
                   </LineChart>
                 </ResponsiveContainer>
               </div>
-              <span className="mt-3 text-sm font-bold">Mode</span>
+              <span className="mt-3 text-base font-semibold">Mode</span>
               <div className="flex h-5 overflow-hidden rounded-md" role="img" aria-label="Device mode over time">
                 {modeStrip.map((s, i) => (
                   <div key={i} title={`${MODE_LABEL[s.mode]}, ${fmtTime(s.from)} to ${fmtTime(s.to)}`} style={{ flex: Math.max(1, s.to - s.from), background: MODE_BG[s.mode] }} />
                 ))}
               </div>
-              <ul className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-xs text-ink-soft">
+              <ul className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-base text-ink-soft">
                 {[...new Set(modeStrip.map((s) => s.mode))].map((m) => (
                   <li key={m} className="flex items-center gap-1.5">
                     <span className="h-3 w-3 rounded-sm" style={{ background: MODE_BG[m] }} /> {MODE_LABEL[m]}
@@ -236,40 +228,41 @@ export function DeviceApp() {
           )}
         </section>
 
-        <section className="flex flex-col gap-3 rounded-[24px] bg-surface p-5">
-          <h2 className="m-0 text-lg font-extrabold">Event log</h2>
+        <section className="flex flex-col gap-3 border-t border-line pt-6">
+          <h2 className="m-0 text-2xl font-semibold">Event log</h2>
           {allEvents.length === 0 ? (
             <Empty text="No events yet. IR commands, family overrides, comfort guard and DISCOM events appear here." />
           ) : (
             <ol className="m-0 flex list-none flex-col p-0">
-              {allEvents.map((e, i) => (
+              {allEvents.slice(0, allShown ? undefined : 10).map((e, i) => (
                 <li key={i} className="flex items-start gap-3 border-b border-line py-2.5 last:border-0">
-                  <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-2">
-                    {e.type === "IR_SENT" ? <Radio size={16} aria-hidden /> : <Cpu size={16} aria-hidden />}
-                  </span>
                   <div className="flex min-w-0 flex-col">
-                    <span className="text-[0.9375rem] font-bold">{e.type.replaceAll("_", " ").toLowerCase().replace(/^\w/, (c) => c.toUpperCase())}</span>
-                    {e.detail && <span className="text-sm break-words text-ink-soft">{e.detail}</span>}
+                    <span className="text-base font-semibold">{e.type.replaceAll("_", " ").toLowerCase().replace(/^ir\b/, "IR").replace(/^\w/, (c) => c.toUpperCase())}</span>
+                    {e.detail && <span className="text-base break-words text-ink-soft">{e.detail.replace(/\s*\[y=[^\]]*\]/, "")}</span>}
                   </div>
-                  <span className="ml-auto shrink-0 text-xs text-ink-soft">{fmtTime(e.ms, true)}</span>
+                  <span className="ml-auto shrink-0 text-base text-ink-soft">{fmtTime(e.ms, true)}</span>
                 </li>
               ))}
             </ol>
           )}
+          {allEvents.length > 10 && !allShown && (
+            <button type="button" onClick={() => setAllShown(true)} className="btn self-start">
+              Show {allEvents.length - 10} more
+            </button>
+          )}
         </section>
       </main>
+      <SiteFooter />
     </div>
   );
 }
 
-function Value({ icon: Icon, label, value, sub }: { icon: typeof Fan; label: string; value: string; sub?: string }) {
+function Value({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
-    <div className="flex flex-col gap-1 rounded-2xl bg-surface-2 px-4 py-3.5">
-      <span className="flex items-center gap-1.5 text-[0.8125rem] font-semibold text-ink-soft">
-        <Icon size={16} aria-hidden /> {label}
-      </span>
-      <span className="text-[1.75rem] leading-tight font-extrabold tracking-tight">{value}</span>
-      {sub && <span className="text-xs text-ink-soft">{sub}</span>}
+    <div className="flex flex-col">
+      <span className="text-ink-soft">{label}</span>
+      <span className="text-4xl leading-tight font-semibold">{value}</span>
+      {sub && <span className="text-ink-soft">{sub}</span>}
     </div>
   );
 }
@@ -277,12 +270,12 @@ function Value({ icon: Icon, label, value, sub }: { icon: typeof Fan; label: str
 function Info({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex flex-col">
-      <dt className="text-xs text-ink-soft">{label}</dt>
+      <dt className=" text-ink-soft">{label}</dt>
       <dd className="m-0 font-semibold">{value}</dd>
     </div>
   );
 }
 
 function Empty({ text }: { text: string }) {
-  return <p className="m-0 rounded-2xl bg-surface-2 px-4 py-6 text-center text-[0.9375rem] text-ink-soft">{text}</p>;
+  return <p className="m-0 rounded-md bg-surface-2 px-4 py-6 text-center text-base text-ink-soft">{text}</p>;
 }

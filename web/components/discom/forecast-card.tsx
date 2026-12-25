@@ -1,6 +1,6 @@
 "use client";
 
-import { CloudSun, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { SimBadge } from "@/components/ui/badges";
 import { fmtInt } from "@/lib/format";
@@ -54,52 +54,53 @@ export function ForecastCard({
   const dateLabel = weather ? new Date(`${weather.date}T12:00:00+05:30`).toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "short" }) : "";
 
   return (
-    <section aria-labelledby="fc-title" className="flex flex-col gap-3 rounded-[24px] bg-surface p-4 md:p-5">
+    <section aria-labelledby="fc-title" className="mt-12 flex flex-col gap-4 border-t border-line pt-8">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <CloudSun size={22} className="text-brand" aria-hidden />
-          <h2 id="fc-title" className="m-0 text-lg font-extrabold">
-            Peak forecast for tomorrow
-          </h2>
-        </div>
-        <SimBadge label="FORECAST" />
+        <h2 id="fc-title" className="m-0 text-2xl font-semibold">
+          Tomorrow evening
+        </h2>
+        <SimBadge label="Forecast" />
       </div>
       {error ? (
-        <div className="flex items-center justify-between gap-3 rounded-2xl bg-surface-2 px-4 py-3 text-sm text-ink-soft">
+        <div className="flex items-center justify-between gap-3 rounded-md bg-surface-2 px-4 py-3 text-base text-ink-soft">
           Weather forecast unavailable ({error}).
-          <button type="button" onClick={() => void load()} className="flex min-h-11 items-center gap-1.5 font-bold text-brand">
+          <button type="button" onClick={() => void load()} className="flex min-h-11 items-center gap-1.5 font-semibold text-brand">
             <RefreshCw size={16} aria-hidden /> Retry
           </button>
         </div>
       ) : !weather ? (
-        <p className="m-0 text-sm text-ink-soft">Loading the Delhi weather forecast…</p>
+        <p className="m-0 text-base text-ink-soft">Loading the Delhi weather forecast…</p>
       ) : (
         <>
-          <p className="m-0 text-[0.9375rem]">
+          <p className="m-0 text-base">
             {dateLabel}, Delhi: <b>{weather.tmax.toFixed(1)} °C</b> max, <b>{weather.tmin.toFixed(1)} °C</b> min (Open-Meteo).
           </p>
           {f ? (
             <>
-              <div className="grid grid-cols-2 gap-2.5">
-                <div className="flex flex-col rounded-2xl bg-surface-2 px-3.5 py-3">
-                  <span className="text-xs font-semibold text-ink-soft">Evening AC peak, {feederName}</span>
-                  <span className="text-xl font-extrabold">{fmtInt(f.tgPeak)} kW</span>
-                  <span className="text-xs text-ink-soft">{fmtInt(f.basePeak)} kW without ThandaGrid</span>
+              <dl className="m-0 grid grid-cols-2 gap-x-8">
+                <div>
+                  <dt className="text-ink-soft">Evening AC peak on {feederName}</dt>
+                  <dd className="m-0">
+                    <span className="block text-2xl leading-tight font-semibold">{fmtInt(f.tgPeak)} kW</span>
+                    <span className="text-ink-soft">{fmtInt(f.basePeak)} kW without ThandaGrid</span>
+                  </dd>
                 </div>
-                <div className="flex flex-col rounded-2xl bg-surface-2 px-3.5 py-3">
-                  <span className="text-xs font-semibold text-ink-soft">Max loading</span>
-                  <span className="text-xl font-extrabold">{Math.round(f.maxLoadTg)}%</span>
-                  <span className="text-xs text-ink-soft">{Math.round(f.maxLoadBase)}% without</span>
+                <div>
+                  <dt className="text-ink-soft">Highest loading</dt>
+                  <dd className="m-0">
+                    <span className="block text-2xl leading-tight font-semibold">{Math.round(f.maxLoadTg)}%</span>
+                    <span className="text-ink-soft">{Math.round(f.maxLoadBase)}% without ThandaGrid</span>
+                  </dd>
                 </div>
-              </div>
-              <p className={rec!.tone === "warm" ? "m-0 rounded-2xl bg-warm-soft px-4 py-3 text-[0.9375rem] font-semibold text-warm-ink" : "m-0 rounded-2xl bg-brand-soft px-4 py-3 text-[0.9375rem] font-semibold text-brand-ink"}>
+              </dl>
+              <p className={rec!.tone === "warm" ? "m-0 rounded-md bg-warm-soft px-4 py-3 font-semibold text-warm-ink" : "m-0 text-lg font-semibold"}>
                 {rec!.text}
               </p>
             </>
           ) : (
-            <p className="m-0 text-sm text-ink-soft">Running the room model on tomorrow&apos;s weather…</p>
+            <p className="m-0 text-base text-ink-soft">Running the room model on tomorrow&apos;s weather…</p>
           )}
-          <p className="m-0 text-xs leading-relaxed text-ink-soft">
+          <p className="m-0 text-base leading-relaxed text-ink-soft">
             Forecast: the same simulated homes and room model, driven by tomorrow&apos;s forecast maximum and minimum temperature
             instead of a typical May day.
           </p>

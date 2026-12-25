@@ -6,7 +6,7 @@ import { asDemoReading, FIRST_READING_GRACE_MS, LIVE_READING_MAX_AGE_MS, puckVie
 import { authErrorKey } from "../../family-app/src/lib/authErrors";
 import { topics } from "./contract";
 import { unknownNumbers } from "./server/gemini";
-import { isFresh } from "./use-device";
+import { currentReading, isFresh } from "./use-device";
 import { FEEDERS, forecastFeeder } from "./sim/fleet";
 import { runCity } from "./sim/room";
 
@@ -42,6 +42,14 @@ describe("honesty guards", () => {
     expect(isFresh(t, 1_000_000, 1_000_000 + 60_000)).toBe(true);
     expect(isFresh(t, 1_000_000, 1_000_000 + 4 * 60_000)).toBe(false);
     expect(isFresh({ ...t, demo: true }, 1_000_000, 1_000_000 + 25_000)).toBe(false);
+    // MQTT blocked, but the puck saves a reading each minute: online, with the time of that reading
+    const none = { telemetry: null, receivedAt: null, status: "offline" as const };
+    const saved = { ...t, ts: 1_000 };
+    expect(currentReading({ ...none, saved }, 1_000_000 + 150_000)).toMatchObject({ online: true, via: "saved", at: 1_000_000 });
+    expect(currentReading({ ...none, saved }, 1_000_000 + 5 * 60_000).online).toBe(false);
+    expect(currentReading({ ...none, saved: null }, 1_000_000)).toMatchObject({ online: false, telemetry: null });
+    // a fresh MQTT reading wins
+    expect(currentReading({ telemetry: t, receivedAt: 1_100_000, status: "online", saved }, 1_101_000).via).toBe("mqtt");
   });
 });
 

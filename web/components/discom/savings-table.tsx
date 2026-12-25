@@ -72,36 +72,36 @@ export function SavingsTable({
     URL.revokeObjectURL(url);
   };
 
-  const th = "px-3 py-2.5 text-left text-xs font-bold tracking-wide text-ink-soft whitespace-nowrap";
-  const td = "px-3 py-2.5 text-sm whitespace-nowrap";
+  const th = "px-3 py-2.5 text-left font-semibold text-ink-soft whitespace-nowrap";
+  const td = "px-3 py-2.5 text-base whitespace-nowrap";
   const num = `${td} text-right`;
 
   return (
-    <section aria-labelledby="savings-title" className="flex flex-col gap-4 rounded-[24px] bg-surface p-4 md:p-5">
+    <section aria-labelledby="savings-title" className="mt-12 flex flex-col gap-5 border-t border-line pt-8">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-col gap-1">
           <div className="flex items-center gap-2">
-            <h2 id="savings-title" className="m-0 text-lg font-extrabold">
-              Verified savings per home
+            <h2 id="savings-title" className="m-0 text-2xl font-semibold">
+              Savings, home by home
             </h2>
             <SimBadge />
           </div>
-          <p className="m-0 text-[13px] text-ink-soft">
-            7 to 11 PM, each home against its own baseline. {fmtInt(rows.length)} homes: {fmtInt(totals.kw)} kW lower on
-            average over the 4 hours, {fmtInt(totals.kwh)} kWh saved, {fmtRs(totals.rs)} in rewards. A negative value means the
-            home used a little more than its own baseline (it already ran warm, and the fan adds load); it earns no reward.
+          <p className="m-0 max-w-3xl text-ink-soft">
+            From 7 to 11 PM, each home is compared with its own usual evening. Together the {fmtInt(rows.length)} homes used{" "}
+            {fmtInt(totals.kw)} kW less on average, saved {fmtInt(totals.kwh)} kWh and earned {fmtRs(totals.rs)}. A minus sign means a
+            home used slightly more: it already ran warm, and the fan adds a little. It earns no reward.
           </p>
         </div>
         <button
           type="button"
           onClick={exportCsv}
-          className="inline-flex h-11 items-center gap-2 rounded-[14px] border-2 border-line-strong px-4 text-sm font-bold hover:bg-surface-2"
+          className="btn"
         >
-          <Download size={18} aria-hidden /> Export CSV
+          <Download size={18} aria-hidden /> Download CSV
         </button>
       </div>
 
-      <label className="flex flex-wrap items-center gap-2 text-sm text-ink-soft">
+      <label className="flex flex-wrap items-center gap-2 text-base text-ink-soft">
         Reward rate, Rs per kWh saved
         <input
           type="number"
@@ -109,19 +109,19 @@ export function SavingsTable({
           step={0.5}
           value={rate}
           onChange={(e) => setRate(Math.max(0, Number(e.target.value) || 0))}
-          className="h-11 w-24 rounded-xl border border-line-strong bg-surface-2 px-3 text-base text-ink"
+          className="h-11 w-24 rounded-md border border-line-strong bg-surface-2 px-3 text-base text-ink"
         />
-        <span className="text-xs">(assumption, set by the DISCOM)</span>
+        <span className="text-base">(assumption, set by the DISCOM)</span>
       </label>
 
-      <div className="overflow-x-auto rounded-2xl border border-line">
+      <div className="overflow-x-auto rounded-md border border-line">
         <table className="w-full border-collapse">
           <caption className="sr-only">Savings per home on {feederName}, 7 to 11 PM</caption>
           <thead className="bg-surface-2">
             <tr>
               <th scope="col" className={th}>Home</th>
-              <th scope="col" className={`${th} text-right`}>Baseline kW (avg)</th>
-              <th scope="col" className={`${th} text-right`}>Actual kW (avg)</th>
+              <th scope="col" className={`${th} text-right`}>Usual kW</th>
+              <th scope="col" className={`${th} text-right`}>Actual kW</th>
               <th scope="col" className={`${th} text-right`}>kW reduced</th>
               <th scope="col" className={`${th} text-right`}>kWh saved</th>
               <th scope="col" className={`${th} text-right`}>Reward (Rs)</th>
@@ -130,7 +130,7 @@ export function SavingsTable({
           <tbody>
             {device && (
               <tr className="border-t border-line bg-brand-soft/40">
-                <th scope="row" className={`${td} text-left font-bold`}>
+                <th scope="row" className={`${td} text-left font-semibold`}>
                   <span className="flex items-center gap-2">
                     {device.id} {device.online ? <LiveBadge /> : <OfflineBadge />}
                   </span>
@@ -162,7 +162,7 @@ export function SavingsTable({
         <button
           type="button"
           onClick={() => setShown((s) => s + PAGE)}
-          className="h-12 self-center rounded-[14px] px-5 text-sm font-bold text-brand hover:bg-brand-soft"
+          className="btn self-start"
         >
           Show {Math.min(PAGE, rows.length - shown)} more homes
         </button>

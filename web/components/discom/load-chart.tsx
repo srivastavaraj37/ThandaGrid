@@ -53,10 +53,10 @@ export function LoadChart({ base, tg, tgNoStagger, stagger, eventDelta, eventFro
   return (
     <figure className="m-0 flex flex-col gap-3">
       <figcaption className="flex flex-col gap-0.5">
-        <span className="text-base font-bold">Feeder AC load, 5 PM to 2 AM</span>
-        <span className="text-[13px] text-ink-soft">kW, 9 minute average. Shaded: the 7 to 11 PM grid peak.</span>
+        <span className="text-xl font-semibold">AC load through the evening</span>
+        <span className="text-ink-soft">kW, 9 minute average. The shaded part is the grid peak, 7 to 11 PM.</span>
       </figcaption>
-      <div className="h-[280px] w-full md:h-[320px]">
+      <div className="h-72 w-full md:h-96">
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={data} margin={{ top: 8, right: 12, bottom: 22, left: 4 }}>
             <CartesianGrid stroke={c.line} vertical={false} />
@@ -67,24 +67,24 @@ export function LoadChart({ base, tg, tgNoStagger, stagger, eventDelta, eventFro
               domain={[0, CLOCK_MAX]}
               ticks={ticks}
               tickFormatter={hourLabel}
-              tick={{ fill: c["ink-soft"], fontSize: 12 }}
+              tick={{ fill: c["ink-soft"], fontSize: 14 }}
               stroke={c.line}
             >
-              <Label value="Time of day" position="insideBottom" offset={-14} fill={c["ink-soft"]} fontSize={12} />
+              <Label value="Time of day" position="insideBottom" offset={-14} fill={c["ink-soft"]} fontSize={14} />
             </XAxis>
             <YAxis
               domain={[0, yMax]}
-              tick={{ fill: c["ink-soft"], fontSize: 12 }}
+              tick={{ fill: c["ink-soft"], fontSize: 14 }}
               stroke={c.line}
-              width={52}
+              width={56}
               tickFormatter={(v: number) => fmtInt(v)}
             >
-              <Label value="AC load (kW)" angle={-90} position="insideLeft" offset={8} fill={c["ink-soft"]} fontSize={12} style={{ textAnchor: "middle" }} />
+              <Label value="AC load (kW)" angle={-90} position="insideLeft" offset={8} fill={c["ink-soft"]} fontSize={14} style={{ textAnchor: "middle" }} />
             </YAxis>
             <Tooltip
               labelFormatter={(i) => clockLabel(Number(i))}
               formatter={(v, name) => [`${fmtInt(Number(v))} kW`, String(name)]}
-              contentStyle={{ background: c.surface, border: `1px solid ${c.line}`, borderRadius: 12, color: c.ink }}
+              contentStyle={{ background: c.surface, border: `1px solid ${c.line}`, borderRadius: 6, color: c.ink }}
             />
             <ReferenceLine x={clockIdx} stroke={c.ink} strokeWidth={1.5} strokeDasharray="3 3" ifOverflow="hidden" />
             <Line
@@ -92,7 +92,6 @@ export function LoadChart({ base, tg, tgNoStagger, stagger, eventDelta, eventFro
               dataKey="base"
               stroke={c["chart-base"]}
               strokeWidth={2.5}
-              strokeDasharray="6 4"
               dot={false}
               isAnimationActive={false}
             />
@@ -118,9 +117,9 @@ export function LoadChart({ base, tg, tgNoStagger, stagger, eventDelta, eventFro
           </ComposedChart>
         </ResponsiveContainer>
       </div>
-      <ul className="m-0 flex list-none flex-wrap gap-x-5 gap-y-2 p-0 text-[13px] text-ink-soft">
+      <ul className="m-0 flex list-none flex-wrap gap-x-5 gap-y-2 p-0 text-base text-ink-soft">
         <li className="flex items-center gap-2">
-          <span aria-hidden className="w-5 border-t-[3px] border-dashed" style={{ borderColor: c["chart-base"] }} />
+          <span aria-hidden className="w-5 border-t-[3px]" style={{ borderColor: c["chart-base"] }} />
           Without ThandaGrid (each family on its own setting)
         </li>
         <li className="flex items-center gap-2">

@@ -1,0 +1,88 @@
+"use client";
+
+import { ArrowLeft, Info, Menu, X } from "lucide-react";
+import Image from "next/image";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useState } from "react";
+import { ThemeToggle } from "@/components/theme-toggle";
+import { isDiscomApp } from "@/lib/config";
+import { cn } from "@/lib/format";
+import { PAGES } from "./pages";
+
+/** The same top menu on every page. The DISCOM phone app gets a small bar with a back arrow instead. */
+export function SiteHeader({ className }: { className?: string }) {
+  const path = (usePathname() || "/").replace(/(.)\/$/, "$1");
+  const [open, setOpen] = useState(false);
+  const inner = path !== "/" && path !== "/discom";
+
+  return (
+    <header className={cn("site-header sticky top-0 z-30 border-b border-line bg-canvas", className)}>
+      <div className="wrap flex h-16 items-center gap-2 lg:gap-8">
+        {isDiscomApp && inner && (
+          <Link href="/" aria-label="Back to the dashboard" className="-ml-3 flex h-11 w-11 items-center justify-center rounded-md hover:bg-surface-2">
+            <ArrowLeft size={22} aria-hidden />
+          </Link>
+        )}
+        <Link href="/" className="flex min-h-11 items-center gap-2.5 text-ink no-underline">
+          <Image src="/icons/logo.svg" alt="" width={30} height={30} unoptimized priority />
+          <span className="text-xl font-semibold">{isDiscomApp ? "ThandaGrid for DISCOMs" : "ThandaGrid"}</span>
+        </Link>
+
+        {!isDiscomApp && (
+          <nav aria-label="Main" className="hidden h-full gap-7 lg:flex">
+            {PAGES.map((p) => (
+              <Link
+                key={p.href}
+                href={p.href}
+                aria-current={path === p.href ? "page" : undefined}
+                className={cn(
+                  "flex h-full items-center border-b-2 border-transparent pt-0.5 text-ink no-underline hover:border-line-strong",
+                  path === p.href && "border-brand font-semibold hover:border-brand",
+                )}
+              >
+                {p.label}
+              </Link>
+            ))}
+          </nav>
+        )}
+
+        <div className="ml-auto flex items-center">
+          {isDiscomApp && !inner && (
+            <Link href="/about-data" aria-label="About ThandaGrid and its data" className="flex h-11 w-11 items-center justify-center rounded-md hover:bg-surface-2">
+              <Info size={20} aria-hidden />
+            </Link>
+          )}
+          <ThemeToggle />
+          {!isDiscomApp && (
+            <button
+              type="button"
+              onClick={() => setOpen(!open)}
+              aria-expanded={open}
+              aria-controls="site-menu"
+              className="-mr-2 flex h-11 items-center gap-2 rounded-md px-2 font-semibold hover:bg-surface-2 lg:hidden"
+            >
+              {open ? <X size={20} aria-hidden /> : <Menu size={20} aria-hidden />} Menu
+            </button>
+          )}
+        </div>
+      </div>
+
+      {open && (
+        <nav id="site-menu" aria-label="Main" className="wrap absolute inset-x-0 top-full border-y border-line bg-canvas pb-3 shadow-lg lg:hidden">
+          {PAGES.map((p) => (
+            <Link
+              key={p.href}
+              href={p.href}
+              onClick={() => setOpen(false)}
+              aria-current={path === p.href ? "page" : undefined}
+              className={cn("flex min-h-13 items-center border-b border-line text-lg text-ink no-underline last:border-0", path === p.href && "font-semibold text-brand-ink")}
+            >
+              {p.label}
+            </Link>
+          ))}
+        </nav>
+      )}
+    </header>
+  );
+}

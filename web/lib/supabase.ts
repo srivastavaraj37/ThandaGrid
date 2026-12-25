@@ -55,6 +55,23 @@ export function telemetryToRow(deviceId: string, t: Telemetry): TelemetryRow {
   };
 }
 
+/** A stored row back to the reading the device sent. */
+export const rowToTelemetry = (r: TelemetryRow): Telemetry => ({
+  ts: Math.floor(new Date(r.ts).getTime() / 1000),
+  roomC: r.room_c,
+  roomRH: r.room_rh,
+  acOn: r.ac_on,
+  setC: r.set_c,
+  fan: r.fan,
+  mode: r.mode,
+  irSent: r.ir_sent,
+  slot: r.slot ?? 0,
+  fw: r.fw ?? "",
+  sensor: r.sensor ?? "",
+  demo: r.demo ?? undefined,
+  minute: r.minute ?? undefined,
+});
+
 async function read<T>(path: string): Promise<T[]> {
   if (!supabaseConfigured()) return [];
   const res = await fetch(`${config.supabase.url}/rest/v1/${path}`, {
