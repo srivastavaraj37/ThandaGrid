@@ -58,6 +58,15 @@
           "barcodeScannerEnabled": true
         }
       ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Allow ThandaGrid to use the microphone so you can speak to Saathi.",
+          "recordAudioAndroid": true,
+          "enableBackgroundRecording": false,
+          "enableBackgroundPlayback": false
+        }
+      ],
       "@react-native-firebase/app",
       "@react-native-firebase/auth",
       [

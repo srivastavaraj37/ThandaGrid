@@ -15,7 +15,7 @@ export async function POST(req: Request) {
   if (!geminiConfigured()) return json(req, { error: "not-configured" }, 503);
   if (rateLimited(req, "saathi", 20, 60_000)) return json(req, { error: "Too many questions, please wait a minute." }, 429);
 
-  let body: { question?: string; lang?: string; facts?: string; actions?: boolean };
+  let body: { question?: string; lang?: string; facts?: string; actions?: boolean; spoken?: boolean };
   try {
     body = await req.json();
   } catch {
@@ -30,7 +30,7 @@ export async function POST(req: Request) {
   const agent = body.actions === true;
   const system = `${SAATHI_PERSONA}
 ${replyStyle(question, lang)}
-Use at most 4 short sentences and everyday words, like talking to an elderly parent. No markdown, no lists.
+Use at most ${body.spoken === true ? "2 short sentences (the reply is read aloud, so no symbols or emoji)" : "4 short sentences"} and everyday words, like talking to an elderly parent. No markdown, no lists.
 Use ONLY the facts and rules below. Do not invent any number, time or reading. If the answer is not in the facts, say you do not know and suggest pressing "I feel hot" if they are uncomfortable.
 Readings marked LIVE come from the real device. Savings marked SIMULATED are model estimates: say "about" or "estimated" when you mention them.
 Never give medical, financial or electrical repair advice.

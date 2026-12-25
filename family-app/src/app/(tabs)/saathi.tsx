@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Platform,
+  AppState,
+  Keyboard,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,7 +12,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Speech from 'expo-speech';
-import { AlertTriangle, MessageCircle, Mic, Send, ShieldCheck, Volume2 } from 'lucide-react-native';
+import { useFocusEffect } from 'expo-router';
+import { AlertTriangle, AudioLines, MessageCircle, Mic, Send, ShieldCheck, Volume2 } from 'lucide-react-native';
 import { radii, spacing, type Palette, useThemedStyles, useColors } from '@/theme';
 import { useApp } from '@/state/AppProvider';
 import { puckView } from '@/lib/liveState';
@@ -23,6 +25,12 @@ import { apiUrl } from '@/lib/config';
 import { formatClock, toDisplayTemp } from '@/lib/format';
 import { savingsEstimate } from '@/lib/savingsModel';
 import { useNow } from '@/lib/useNow';
+import { useMic } from '@/lib/useMic';
+import { useTalk } from '@/lib/useTalk';
+import { voiceLocale } from '@/lib/voiceTurn';
+import { transcribeRecording } from '@/services/transcribe';
+import { DictationBar } from '@/components/saathi/DictationBar';
+import { TalkPanel } from '@/components/saathi/TalkPanel';
 import { T } from '@/components/ui/T';
 import { readAction, timerClock, timerMinutes, type SaathiAction } from '@/lib/saathiAction';
 
@@ -49,26 +57,11 @@ const MODE_WORDS: Record<string, string> = {
 
 const LANG_CODE = { english: 'en', hindi: 'hi', tamil: 'ta' } as const;
 
-// Web Speech API (browser only). The mic button only appears where speech recognition exists.
-interface WebRecognition {
-  lang: string;
-  interimResults: boolean;
-  start: () => void;
-  stop: () => void;
-  onresult: ((e: { results: { 0: { 0: { transcript: string } } } }) => void) | null;
-  onend: (() => void) | null;
-  onerror: (() => void) | null;
-}
-type RecognitionCtor = new () => WebRecognition;
-const webRecognition = (): RecognitionCtor | null => {
-  if (Platform.OS !== 'web' || typeof window === 'undefined') return null;
-  const w = window as unknown as { SpeechRecognition?: RecognitionCtor; webkitSpeechRecognition?: RecognitionCtor };
-  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
-};
-
-
 /** Room the server keeps for the facts (web/app/api/saathi/route.ts). */
 const FACTS_MAX = 2500;
+/** Longest question the server reads. */
+const QUESTION_MAX = 300;
+const DICTATION_MAX_MS = 45_000;
 
 /** The chat so far, so Saathi can follow up. Newest first choice, but the very first question is always kept. */
 function chatSoFar(msgs: Msg[], room: number): string {
@@ -119,10 +112,11 @@ export default function SaathiScreen() {
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [off, setOff] = useState(false);
-  const [listening, setListening] = useState(false);
-  const recRef = useRef<WebRecognition | null>(null);
+  const mic = useMic();
+  const [dictation, setDictation] = useState<'off' | 'listening' | 'writing'>('off');
+  const [micNote, setMicNote] = useState<string | null>(null);
+  const dictationRun = useRef(0);
   const scrollRef = useRef<ScrollViewInstance>(null);
-  const canListen = webRecognition() !== null;
   const locale = LOCALES[language];
   const now = useNow();
 
@@ -164,30 +158,26 @@ export default function SaathiScreen() {
     scrollRef.current?.scrollToEnd({ animated: true });
   }, [msgs, busy]);
 
-  useEffect(
-    () => () => {
-      void Speech.stop();
-    },
-    [],
-  );
-
-  const ask = async (question: string) => {
+  /** Asks Saathi and writes both sides into the chat. Gives the answer back for the voice; null if there is none. */
+  const ask = async (question: string, spoken = false): Promise<Msg | null> => {
     const q = question.trim();
-    if (!q || busy) return;
-    setInput('');
+    if (!q || busy) return null;
+    setMicNote(null);
+    if (!spoken) setInput('');
     setMsgs((m) => [...m, { role: 'user', text: q }]);
     setBusy(true);
     try {
       const url = apiUrl('/api/saathi');
       if (!url) {
         setMsgs((m) => [...m, { role: 'saathi', text: t('saathi.offline'), error: true }]);
-        return;
+        return null;
       }
       const body = JSON.stringify({
         question: q,
         lang: LANG_CODE[language],
         facts: facts + chatSoFar(msgs, FACTS_MAX - facts.length),
         actions: true,
+        spoken,
       });
       const post = () => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
       // a dropped connection or a server hiccup is tried once more before the family sees an error
@@ -207,41 +197,80 @@ export default function SaathiScreen() {
         setMsgs((m) => [...m, { role: 'saathi', text: t('saathi.error'), error: true }]);
       } else {
         const action = readAction(data.action) ?? undefined;
-        setMsgs((m) => [
-          ...m,
-          {
-            role: 'saathi',
-            text: String(data.answer),
-            unverified: (data.unverified?.length ?? 0) > 0,
-            action,
-            actionState: action ? 'ask' : undefined,
-          },
-        ]);
+        const reply: Msg = {
+          role: 'saathi',
+          text: String(data.answer),
+          unverified: (data.unverified?.length ?? 0) > 0,
+          action,
+          actionState: action ? 'ask' : undefined,
+        };
+        setMsgs((m) => [...m, reply]);
+        return reply;
       }
     } catch {
       setMsgs((m) => [...m, { role: 'saathi', text: t('saathi.error'), error: true }]);
     } finally {
       setBusy(false);
     }
+    return null;
   };
 
-  const listen = () => {
-    const Ctor = webRecognition();
-    if (!Ctor) return;
-    if (listening) {
-      recRef.current?.stop();
-      return;
-    }
-    const rec = new Ctor();
-    rec.lang = locale;
-    rec.interimResults = false;
-    rec.onresult = (e) => void ask(e.results[0][0].transcript);
-    rec.onend = () => setListening(false);
-    rec.onerror = () => setListening(false);
-    recRef.current = rec;
-    setListening(true);
-    rec.start();
+  const talk = useTalk(mic, locale, async (question) => {
+    const reply = await ask(question, true);
+    return reply ? { text: reply.text, needsTap: reply.action !== undefined } : null;
+  });
+  const talking = talk.phase !== 'off';
+
+  // The mic: what was said goes into the message box, to read (or fix) before sending
+  const startDictation = async () => {
+    void Speech.stop();
+    setMicNote(null);
+    setDictation('listening');
+    const started = await mic.start((_level, ms) => {
+      if (ms >= DICTATION_MAX_MS) void finishDictation();
+    });
+    if (started === 'ok' || started === 'cancelled') return;
+    setDictation('off');
+    setMicNote(started === 'denied' ? t('saathi.micDenied') : t('saathi.micError'));
   };
+  const cancelDictation = () => {
+    dictationRun.current++;
+    setDictation('off');
+    void mic.cancel();
+  };
+  const finishDictation = async () => {
+    const id = ++dictationRun.current;
+    setDictation('writing');
+    try {
+      const uri = await mic.stop();
+      const text = uri ? await transcribeRecording(uri) : '';
+      if (id !== dictationRun.current) return;
+      if (text) setInput((before) => `${before.trim()} ${text}`.trim().slice(0, QUESTION_MAX));
+      else setMicNote(t('saathi.talkQuiet'));
+    } catch (e) {
+      console.warn(`[saathi] mic: ${(e as Error).message}`);
+      if (id === dictationRun.current) setMicNote(t('saathi.textError'));
+    } finally {
+      if (id === dictationRun.current) setDictation('off');
+    }
+  };
+
+  // Leaving Saathi or the app always switches the mic and the voice off
+  const quietRef = useRef<() => void>(() => undefined);
+  useEffect(() => {
+    quietRef.current = () => {
+      if (talking) talk.end();
+      else if (dictation !== 'off') cancelDictation();
+      void Speech.stop();
+    };
+  });
+  useFocusEffect(useCallback(() => () => quietRef.current(), []));
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'background' && !mic.asking.current) quietRef.current();
+    });
+    return () => sub.remove();
+  }, [mic]);
 
   // The family said Yes: the same commands as the Home screen buttons, nothing else
   const answerAction = (index: number, yes: boolean) => {
@@ -263,6 +292,8 @@ export default function SaathiScreen() {
       }
     }
     setMsgs((all) => all.map((x, i) => (i === index ? { ...x, actionState: state } : x)));
+    // the card was what the conversation waited for: go on listening
+    if (talk.phase === 'paused' && talk.note === 'answer') talk.tap();
   };
 
   const actionText = (a: SaathiAction) => {
@@ -285,11 +316,10 @@ export default function SaathiScreen() {
 
   const speak = (text: string) => {
     void Speech.stop();
-    Speech.speak(text, { language: locale, rate: 0.95 });
+    Speech.speak(text, { language: voiceLocale(text, locale), rate: 0.95 });
   };
 
   const suggestions = [t('saathi.q1'), t('saathi.q2'), t('saathi.q3')];
-  const showMic = canListen && !input.trim();
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -374,7 +404,7 @@ export default function SaathiScreen() {
                     </T>
                   </View>
                 ) : null}
-                {!m.error ? (
+                {!m.error && !talking ? (
                   <Pressable
                     onPress={() => speak(m.text)}
                     accessibilityRole="button"
@@ -389,7 +419,7 @@ export default function SaathiScreen() {
               </View>
             ),
           )}
-          {busy ? (
+          {busy && !talking ? (
             <View style={[styles.bubble, styles.saathiBubble, styles.thinking]}>
               <ActivityIndicator size="small" color={colors.blue} />
               <T variant="caption" tone="muted">
@@ -398,7 +428,7 @@ export default function SaathiScreen() {
             </View>
           ) : null}
 
-          {msgs.length === 0 && !off ? (
+          {msgs.length === 0 && !off && !talking ? (
             <View style={styles.suggestions}>
               <T variant="caption" tone="muted">
                 {t('saathi.tryAsking')}
@@ -416,48 +446,92 @@ export default function SaathiScreen() {
                   </Pressable>
                 ))}
               </View>
+              <T variant="caption" tone="muted">
+                {t('saathi.voicePrivacy')}
+              </T>
             </View>
           ) : null}
         </ScrollView>
 
-        <View style={[styles.composer, { paddingBottom: keyboardOpen ? spacing.sm : tabBarSpace }]}>
-          <TextInput
-            value={input}
-            onChangeText={setInput}
-            placeholder={listening ? t('saathi.listening') : t('saathi.placeholder')}
-            placeholderTextColor={colors.ink40}
-            multiline
-            maxLength={300}
-            style={styles.input}
-            returnKeyType="send"
-            submitBehavior="blurAndSubmit"
-            onSubmitEditing={() => void ask(input)}
-            accessibilityLabel={t('saathi.placeholder')}
+        {micNote ? (
+          <T variant="caption" tone="peach" style={styles.micNote} accessibilityLiveRegion="polite">
+            {micNote}
+          </T>
+        ) : null}
+        {talking ? (
+          <TalkPanel
+            phase={talk.phase}
+            note={talk.note}
+            levels={mic.levels}
+            onTap={talk.tap}
+            onEnd={talk.end}
+            bottomSpace={tabBarSpace}
           />
-          {showMic ? (
-            <Pressable
-              onPress={listen}
-              accessibilityRole="button"
-              accessibilityLabel={t('saathi.speak')}
-              accessibilityState={{ selected: listening }}
-              style={({ pressed }) => [styles.sendBtn, listening && styles.listeningBtn, pressed && styles.pressed]}>
-              <Mic size={22} strokeWidth={1.75} color={colors.creamLight} />
-            </Pressable>
-          ) : (
-            <Pressable
-              onPress={() => void ask(input)}
-              accessibilityRole="button"
-              accessibilityLabel={t('saathi.send')}
-              disabled={!input.trim() || busy}
-              style={({ pressed }) => [
-                styles.sendBtn,
-                (!input.trim() || busy) && styles.sendBtnDisabled,
-                pressed && input.trim() && !busy && styles.pressed,
-              ]}>
-              <Send size={20} strokeWidth={1.75} color={colors.creamLight} />
-            </Pressable>
-          )}
-        </View>
+        ) : (
+          <View style={[styles.composer, { paddingBottom: keyboardOpen ? spacing.sm : tabBarSpace }]}>
+            {dictation !== 'off' ? (
+              <DictationBar
+                writing={dictation === 'writing'}
+                levels={mic.levels}
+                onCancel={cancelDictation}
+                onDone={() => void finishDictation()}
+              />
+            ) : (
+              <>
+                <View style={styles.inputWrap}>
+                  <TextInput
+                    value={input}
+                    onChangeText={setInput}
+                    placeholder={t('saathi.placeholder')}
+                    placeholderTextColor={colors.ink40}
+                    multiline
+                    maxLength={QUESTION_MAX}
+                    style={styles.input}
+                    returnKeyType="send"
+                    submitBehavior="blurAndSubmit"
+                    onSubmitEditing={() => void ask(input)}
+                    accessibilityLabel={t('saathi.placeholder')}
+                  />
+                  <Pressable
+                    onPress={() => void startDictation()}
+                    disabled={busy}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('saathi.speak')}
+                    style={({ pressed }) => [styles.micBtn, busy && styles.sendBtnDisabled, pressed && styles.pressed]}>
+                    <Mic size={22} strokeWidth={1.75} color={colors.blueDeep} />
+                  </Pressable>
+                </View>
+                {input.trim() ? (
+                  <Pressable
+                    onPress={() => void ask(input)}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('saathi.send')}
+                    disabled={busy}
+                    style={({ pressed }) => [styles.sendBtn, busy && styles.sendBtnDisabled, pressed && styles.pressed]}>
+                    <Send size={20} strokeWidth={1.75} color={colors.creamLight} />
+                  </Pressable>
+                ) : (
+                  <Pressable
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      setMicNote(null);
+                      talk.begin();
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('saathi.startTalk')}
+                    disabled={busy || off}
+                    style={({ pressed }) => [
+                      styles.sendBtn,
+                      (busy || off) && styles.sendBtnDisabled,
+                      pressed && styles.pressed,
+                    ]}>
+                    <AudioLines size={22} strokeWidth={1.75} color={colors.creamLight} />
+                  </Pressable>
+                )}
+              </>
+            )}
+          </View>
+        )}
       </KeyboardAvoid>
     </SafeAreaView>
   );
@@ -580,19 +654,27 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     borderTopColor: colors.ink08,
     backgroundColor: colors.cream,
   },
-  input: {
+  inputWrap: {
     flex: 1,
-    minHeight: 48,
-    maxHeight: 120,
+    flexDirection: 'row',
+    alignItems: 'flex-end',
     backgroundColor: colors.creamLight,
     borderRadius: 24,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    color: colors.ink,
-    fontSize: 16,
     borderWidth: 1,
     borderColor: colors.ink08,
   },
+  input: {
+    flex: 1,
+    minHeight: 46,
+    maxHeight: 120,
+    paddingLeft: spacing.md,
+    paddingRight: spacing.xxs,
+    paddingVertical: spacing.sm,
+    color: colors.ink,
+    fontSize: 16,
+  },
+  micBtn: { width: 46, height: 46, alignItems: 'center', justifyContent: 'center' },
+  micNote: { textAlign: 'center', paddingHorizontal: spacing.screen, paddingVertical: spacing.xs },
   sendBtn: {
     width: 48,
     height: 48,
@@ -601,6 +683,5 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  listeningBtn: { backgroundColor: colors.peachDeep },
   sendBtnDisabled: { opacity: 0.45 },
 });
