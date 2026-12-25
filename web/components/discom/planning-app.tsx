@@ -1,23 +1,21 @@
 "use client";
 
 import { AlertTriangle, Pause, Play } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { AppRuntime } from "@/components/app-runtime";
 import { SimBadge } from "@/components/ui/badges";
 import { SiteFooter } from "@/components/site/site-footer";
 import { SiteHeader } from "@/components/site/site-header";
-import { apiUrl, config } from "@/lib/config";
-import { discomCall } from "@/lib/discom-client";
-import { canAsk, type DiscomUser } from "@/lib/discom-roles";
+import { isDiscomApp } from "@/lib/config";
+import type { DiscomUser } from "@/lib/discom-roles";
 import { useShortcuts } from "@/lib/shortcuts";
-import { type FeederLive, useFeedersLive } from "@/lib/discom-live";
 import { BriefCard } from "./brief-card";
 import { ForecastCard } from "./forecast-card";
 import { clockLabel, cn, fmtInt } from "@/lib/format";
 import { ASK_UNTIL, EVENT_FROM, EVENT_TO, FEEDERS, type FeederResult, loadingPct, PEAK_FROM, PEAK_TO } from "@/lib/sim/fleet";
 import { CLOCK_MAX, type FeederEvent, useFleet, useSimClock } from "@/lib/use-fleet";
 import { AccountMenu } from "./account-menu";
-import { AskHelpSheet } from "./ask-help-sheet";
+import { DiscomTabs } from "./discom-tabs";
 import { FeederCard } from "./feeder-card";
 import { LoadChart } from "./load-chart";
 import { PeakBars } from "./peak-bars";
@@ -35,30 +33,11 @@ function maxLoading(r: FeederResult, series: Float64Array): number {
   return m;
 }
 
-/** What to say when the server did not take a request. */
-function whyNot(status: number): string {
-  if (status === 401) return "You were signed out. Sign in again.";
-  if (status === 403) return "Your account may not send requests.";
-  if (status === 429) return "Too many requests. Wait a minute.";
-  if (status === 502) return "The request did not reach the homes. Try again.";
-  return "Could not reach the server. Nothing was sent. Check the internet and try again.";
-}
-
-export function DiscomApp({ user }: { user: DiscomUser | null }) {
+export function PlanningApp({ user }: { user: DiscomUser | null }) {
   const { feeders, ready, events, startEvent, endEvent, forecast, runForecast } = useFleet("f2");
-  const { live, failed, refresh } = useFeedersLive(!!user);
   const clock = useSimClock();
   const [selectedId, setSelectedId] = useState("f2");
   const [stagger, setStagger] = useState(true);
-  const [askOpen, setAskOpen] = useState(false);
-  const [sending, setSending] = useState(false);
-  const [sendProblem, setSendProblem] = useState<string | null>(null);
-
-  // a push notification opens /discom?feeder=f2
-  useEffect(() => {
-    const f = new URLSearchParams(window.location.search).get("feeder");
-    if (f && FEEDERS.some((d) => d.id === f)) setSelectedId(f);
-  }, []);
 
   const idx = clock.index;
   const sel = feeders[selectedId];
@@ -80,72 +59,10 @@ export function DiscomApp({ user }: { user: DiscomUser | null }) {
           tone: "info",
           text: `${def.name} would reach ${Math.round(without)}% tonight without ThandaGrid. With it: ${Math.round(maxLoading(r, stagger ? r.tg : r.tgNoStagger))}%.`,
         });
-      if (events[def.id]) list.push({ id: `${def.id}-ev`, tone: "info", text: `Grid help on ${def.name} until ${clockLabel(events[def.id].endIdx)}` });
+      if (events[def.id]) list.push({ id: `${def.id}-ev`, tone: "info", text: `Trial request on ${def.name} until ${clockLabel(events[def.id].endIdx)}` });
     }
     return list;
   }, [feeders, idx, stagger, events]);
-
-  const mayAsk = !!user && canAsk(user.role);
-  const running = live?.[selectedId]?.request ?? null;
-
-  // The simulated homes follow the request that is really running, also after a reload or when a colleague ends it.
-  const shown = useRef<Record<string, number>>({});
-  useEffect(() => {
-    if (!live || !ready) return;
-    for (const { id } of FEEDERS) {
-      const req = live[id]?.request;
-      if ((shown.current[id] ?? 0) === (req?.start ?? 0)) continue;
-      shown.current[id] = req?.start ?? 0;
-      // a request lasts until 12:45 AM of the evening on the slider, so its length says when it began there
-      if (req) startEvent(id, Math.min(EVENT_TO - 1, Math.max(EVENT_FROM, EVENT_TO - Math.round((req.end - req.start) / 60))), EVENT_TO);
-      else endEvent(id);
-    }
-  }, [live, ready, startEvent, endEvent]);
-
-  const confirmAsk = async () => {
-    if (sending) return;
-    const feederId = selectedId;
-    const from = idx;
-    const now = Math.floor(Date.now() / 1000);
-    setSending(true);
-    setSendProblem(null);
-    // the server checks who is signed in, writes it down and passes it to the pucks and phones on this feeder
-    const r = await discomCall("request", { feeder: feederId, active: true, start: now, end: now + (EVENT_TO - from) * 60 });
-    setSending(false);
-    if (!r.ok) return setSendProblem(whyNot(r.status));
-    await refresh();
-    setAskOpen(false);
-  };
-
-  const stopEvent = async (feederId: string) => {
-    if (sending) return;
-    const now = Math.floor(Date.now() / 1000);
-    setSending(true);
-    setSendProblem(null);
-    const r = await discomCall("request", { feeder: feederId, active: false, start: now, end: now });
-    setSending(false);
-    if (!r.ok) return setSendProblem(whyNot(r.status));
-    await refresh();
-  };
-
-  // push "Feeder N above 90% loading" to DISCOM phones, once per feeder per session
-  const alerted = useRef(new Set<string>());
-  useEffect(() => {
-    if (!mayAsk) return;
-    for (const def of FEEDERS) {
-      const r = feeders[def.id];
-      if (!r || alerted.current.has(def.id)) continue;
-      const pct = loadingPct(def, acNow(r, idx, stagger, events[def.id]), idx);
-      if (pct >= 90) {
-        alerted.current.add(def.id);
-        void fetch(apiUrl("/api/notify"), {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ type: "feeder-alert", feeder: def.id, loading: pct }),
-        }).catch(() => {});
-      }
-    }
-  }, [feeders, idx, stagger, events, mayAsk]);
 
   const briefNumbers = useMemo(() => {
     if (!sel) return null;
@@ -163,33 +80,30 @@ export function DiscomApp({ user }: { user: DiscomUser | null }) {
       staggered_return: stagger ? "on, spread over 45 minutes" : "off",
       eleven_pm_to_midnight_peak_kW: Math.round(stagger ? sel.stats.reboundStagger : sel.stats.reboundNoStagger),
       homes_needing_comfort_guard: sel.comfortGuardHomes,
-      discom_help_event: ev ? `on from ${clockLabel(ev.startIdx)} to ${clockLabel(ev.endIdx)}` : "none",
+      discom_help_event: ev ? `trial on, from ${clockLabel(ev.startIdx)} to ${clockLabel(ev.endIdx)}` : "none",
       event_extra_fan_load_kW: ev?.delta ? Math.round(Math.max(...ev.delta)) : 0,
       homes_opted_out: "not modelled in the simulation",
       simulated_time_now: clockLabel(idx),
     };
   }, [sel, selDef, events, selectedId, stagger, idx]);
 
-  const askDisabledReason = !mayAsk ? (user ? "Your account can only view" : "Sign in on the website to ask for help") : !sel || !live ? "Loading" : !inWindow ? "Grid help can be asked from 6:30 PM to midnight" : null;
+  const cannotTry = !sel ? "Loading" : !inWindow ? "Move the time to between 6:30 PM and midnight" : null;
+  const trial = { on: !!selEvent, cannotTry, onTry: () => startEvent(selectedId, idx, EVENT_TO), onClear: () => endEvent(selectedId) };
 
-  const openAsk = () => {
-    setSendProblem(null);
-    setAskOpen(true);
-  };
   const moveTime = (minutes: number) => clock.setIndex(Math.min(CLOCK_MAX, Math.max(0, idx + minutes)));
   useShortcuts({
     " ": () => clock.setPlaying(!clock.playing),
     ArrowLeft: () => moveTime(-10),
     ArrowRight: () => moveTime(10),
     ...Object.fromEntries(FEEDERS.map((f, i) => [String(i + 1), () => setSelectedId(f.id)])),
-    // opens the question only; the request is sent by its own button
-    a: () => !askDisabledReason && !running && openAsk(),
   });
 
   return (
     <div className="min-h-dvh bg-canvas pb-32 lg:pb-0">
       <AppRuntime role="discom" />
       <SiteHeader account={user && <AccountMenu user={user} />} />
+
+      {!isDiscomApp && <DiscomTabs current="planning" />}
 
       {/* The simulated clock drives everything on the page, so it stays in view */}
       <section aria-label="Simulated time" className="sticky top-16 z-20 border-b border-line bg-surface-2">
@@ -235,7 +149,7 @@ export function DiscomApp({ user }: { user: DiscomUser | null }) {
         {/* Left: feeders, alerts */}
         <div className="flex flex-col gap-5">
           <div>
-            <h1 className="m-0 text-2xl font-semibold">Feeders in Delhi</h1>
+            <h1 className="m-0 text-2xl font-semibold">Simulated feeders</h1>
             <p className="m-0 text-ink-soft">Transformer loading at {clockLabel(idx).replace(" ", "\u00a0")}</p>
           </div>
           <div className="border-t border-line">
@@ -249,8 +163,7 @@ export function DiscomApp({ user }: { user: DiscomUser | null }) {
                   transformers={def.transformers}
                   loadingNow={r ? loadingPct(def, acNow(r, idx, stagger, events[def.id]), idx) : null}
                   loadingWithout={r ? loadingPct(def, r.base[idx], idx) : null}
-                  hasLiveDevice={def.hasLiveDevice}
-                  eventActive={!!live?.[def.id]?.request}
+                  eventActive={!!events[def.id]}
                   selected={def.id === selectedId}
                   onSelect={() => setSelectedId(def.id)}
                 />
@@ -290,36 +203,17 @@ export function DiscomApp({ user }: { user: DiscomUser | null }) {
                 </h2>
                 <span className="text-ink-soft">
                   {fmtInt(selDef.homes)} homes with an AC, {selDef.transformers}
-                  {selDef.hasLiveDevice ? ". The real ThandaPuck is on this feeder." : ""}
                 </span>
               </div>
-              <AskButton
-                className="hidden lg:flex"
-                eventActive={!!running}
-                disabledReason={askDisabledReason}
-                onAsk={openAsk}
-                onEnd={() => void stopEvent(selectedId)}
-                canEnd={mayAsk && !sending}
-              />
+              <TrialButton className="hidden lg:flex" {...trial} />
             </div>
 
-            {running && <RunningRequest request={running} live={live![selectedId]} />}
-            {failed && (
-              <p role="alert" className="m-0 rounded-md bg-warm-soft px-4 py-3 text-warm-ink">
-                Connection lost. A running request may not be shown. Trying again…
-              </p>
-            )}
-            {sendProblem && !askOpen && (
-              <p role="alert" className="m-0 rounded-md bg-warm-soft px-4 py-3 text-warm-ink">
-                {sendProblem}
-              </p>
-            )}
             {sel ? (
               <>
                 {selEvent && (
                   <div className="rounded-md bg-surface-2 px-4 py-3">
                     <b className="font-semibold">
-                      In the simulation, {clockLabel(selEvent.startIdx)} to {clockLabel(selEvent.endIdx)}.
+                      Trial request, {clockLabel(selEvent.startIdx)} to {clockLabel(selEvent.endIdx)}.
                     </b>{" "}
                     Homes hold 28 °C to midnight with the fan turned up.{" "}
                     {selEvent.delta ? eventEffect(selEvent.delta, selEvent.startIdx) : "Simulating homes…"}
@@ -381,12 +275,11 @@ export function DiscomApp({ user }: { user: DiscomUser | null }) {
               feederName={selDef.name}
               basePeakKwh={sel.basePeakKwh}
               tgPeakKwh={sel.tgPeakKwh}
-              device={selDef.hasLiveDevice && live ? { online: live[selectedId].online > 0, id: config.deviceId } : null}
             />
           )}
 
           <p className="mt-10 mb-0 max-w-3xl border-t border-line pt-5 text-ink-soft">
-            All feeders and homes on this page are simulated, on a hot May day in Delhi. Our room model is calibrated to a BEE 3 star
+            All feeders and homes in Planning are simulated, on a hot May day in Delhi. Our room model is calibrated to a BEE 3 star
             1.5 ton inverter AC. Feeder 1 is the same 1,000 home feeder we checked in OpenDSS. Loading includes normal house load at
             power factor 0.95.
           </p>
@@ -396,47 +289,9 @@ export function DiscomApp({ user }: { user: DiscomUser | null }) {
 
       {/* Phone: thumb-reach action bar */}
       <div className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] lg:hidden">
-        <AskButton
-          className="w-full"
-          eventActive={!!running}
-          disabledReason={askDisabledReason}
-          onAsk={openAsk}
-          onEnd={() => void stopEvent(selectedId)}
-          canEnd={mayAsk && !sending}
-          label={`Ask ${selDef.name} for help`}
-        />
+        <TrialButton className="w-full" {...trial} />
       </div>
 
-      <AskHelpSheet
-        open={askOpen}
-        feederName={selDef.name}
-        homes={selDef.homes}
-        fromIdx={idx}
-        toIdx={EVENT_TO}
-        liveDevice={selDef.hasLiveDevice}
-        sending={sending}
-        problem={sendProblem}
-        onConfirm={() => void confirmAsk()}
-        onClose={() => setAskOpen(false)}
-      />
-    </div>
-  );
-}
-
-const clock = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
-const at = (unix: number) => clock.format(new Date(unix * 1000)).toUpperCase();
-
-/** The request that is really out, in real time, with the answers of real homes. */
-function RunningRequest({ request, live }: { request: NonNullable<FeederLive["request"]>; live: FeederLive }) {
-  const waiting = live.homes - live.yes - live.no;
-  return (
-    <div role="status" className="rounded-md bg-warm-soft px-4 py-3 text-warm-ink">
-      <b className="font-semibold">Request running since {at(request.start)}.</b> {request.by ? `Sent by ${request.by}. ` : ""}It stops by itself at {at(request.end)}.
-      <span className="mt-1 block">
-        {live.homes === 0
-          ? "No real home is on this feeder, so no family app got it."
-          : `${live.homes} real ${live.homes === 1 ? "home" : "homes"}, ${live.online} online now. Answered yes: ${live.yes}. Said no: ${live.no}. No answer yet: ${waiting}.`}
-      </span>
     </div>
   );
 }
@@ -464,45 +319,14 @@ function Stat({ label, value, sub }: { label: string; value: string; sub?: strin
   );
 }
 
-function AskButton({
-  eventActive,
-  disabledReason,
-  onAsk,
-  onEnd,
-  canEnd,
-  className,
-  label = "Ask for help",
-}: {
-  eventActive: boolean;
-  disabledReason: string | null;
-  onAsk: () => void;
-  onEnd: () => void;
-  canEnd: boolean;
-  className?: string;
-  label?: string;
-}) {
-  if (eventActive)
-    return (
-      <button
-        type="button"
-        onClick={onEnd}
-        disabled={!canEnd}
-        className={cn("disabled:opacity-60 flex h-12 items-center justify-center rounded-md border border-warm px-5 font-semibold text-warm hover:bg-warm-soft", className)}
-      >
-        End grid help
-      </button>
-    );
+/** A request on the simulated feeder only. It never leaves this screen; real requests are sent from Live. */
+function TrialButton({ on, cannotTry, onTry, onClear, className }: { on: boolean; cannotTry: string | null; onTry: () => void; onClear: () => void; className?: string }) {
   return (
     <div className={cn("flex flex-col items-stretch gap-1", className)}>
-      <button
-        type="button"
-        onClick={onAsk}
-        disabled={!!disabledReason}
-        className="flex h-12 items-center justify-center rounded-md bg-warm px-5 font-semibold text-white hover:brightness-90 disabled:cursor-not-allowed disabled:bg-surface-2 disabled:text-ink-soft disabled:hover:brightness-100 dark:disabled:text-ink-soft dark:text-[#2a1205]"
-      >
-        {label}
+      <button type="button" onClick={on ? onClear : onTry} disabled={!on && !!cannotTry} className="btn h-12 disabled:cursor-not-allowed disabled:opacity-60">
+        {on ? "Clear the trial" : "Try a help request"}
       </button>
-      {disabledReason && <span className="text-center text-base text-ink-soft">{disabledReason}</span>}
+      <span className="text-center text-ink-soft">{on ? "Nothing was sent to any home" : (cannotTry ?? "Simulation only, nothing is sent")}</span>
     </div>
   );
 }

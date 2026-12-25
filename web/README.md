@@ -8,7 +8,8 @@ Capacitor (`android/`) and installable as a PWA.
 | `/` | Overview |
 | `/home` | Family app from `family-app` (full screen on a phone, phone frame on a laptop) |
 | `/family` | The family app's web build (`web/public/family`, rebuilt with `node scripts/build-family.mjs`) |
-| `/discom` | DISCOM dashboard: feeders, ask for help, forecast, AI brief, verified savings |
+| `/discom` | DISCOM dashboard, Live: real homes, ask for help, their answers, past requests |
+| `/discom/planning` | DISCOM dashboard, Planning: simulated feeders, trial request, forecast, AI brief, savings. Sends nothing |
 | `/device` | The real ThandaPuck: live values, history, event log |
 | `/lab` | Simulation lab and model validation |
 | `/about-data` | Every data source marked real, sample or simulated |

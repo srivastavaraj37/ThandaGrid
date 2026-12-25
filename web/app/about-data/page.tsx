@@ -14,7 +14,7 @@ const SOURCES: { name: string; kind: Kind; what: string; where: string }[] = [
     name: "ThandaPuck (our breadboard device)",
     kind: "real",
     what: "Room temperature and humidity from a real DHT11 sensor (1 °C steps), the AC setting and mode chosen by the firmware, events. Stored exactly as sent, never edited or smoothed. The website shows everyone only the latest reading; the history is private. If the device is offline, the app says so; it never fills the gap.",
-    where: "Family app, Device page, Feeder 1 row on the DISCOM dashboard",
+    where: "Family app, Device page, DISCOM dashboard, Live (counts only)",
   },
   {
     name: "Family app Demo puck",
@@ -44,7 +44,7 @@ const SOURCES: { name: string; kind: Kind; what: string; where: string }[] = [
     name: "Simulated feeders (simulation/feeder.py, ported)",
     kind: "simulated",
     what: "Feeder 1: 1,000 homes on a Delhi feeder, each with its own room size, preferred setting (18 to 24 °C) and switch-on time. Feeders 2 and 3: 640 and 320 homes built the same way with other random seeds. Seeded, so results repeat.",
-    where: "DISCOM dashboard",
+    where: "DISCOM dashboard, Planning",
   },
   {
     name: "OpenDSS power flow (simulation/dss_feeder.py)",

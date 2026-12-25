@@ -15,6 +15,7 @@ import { PAGES } from "./pages";
 export function SiteHeader({ className, account }: { className?: string; account?: React.ReactNode }) {
   const path = (usePathname() || "/").replace(/(.)\/$/, "$1");
   const [open, setOpen] = useState(false);
+  const on = (href: string) => path === href || (href === "/discom" && path.startsWith("/discom/"));
   const inner = path !== "/" && path !== "/discom";
 
   return (
@@ -36,10 +37,10 @@ export function SiteHeader({ className, account }: { className?: string; account
               <Link
                 key={p.href}
                 href={p.href}
-                aria-current={path === p.href ? "page" : undefined}
+                aria-current={on(p.href) ? "page" : undefined}
                 className={cn(
                   "flex h-full items-center border-b-2 border-transparent pt-0.5 text-ink no-underline hover:border-line-strong",
-                  path === p.href && "border-brand font-semibold hover:border-brand",
+                  on(p.href) && "border-brand font-semibold hover:border-brand",
                 )}
               >
                 {p.label}
@@ -90,8 +91,8 @@ export function SiteHeader({ className, account }: { className?: string; account
               key={p.href}
               href={p.href}
               onClick={() => setOpen(false)}
-              aria-current={path === p.href ? "page" : undefined}
-              className={cn("flex min-h-13 items-center border-b border-line text-lg text-ink no-underline last:border-0", path === p.href && "font-semibold text-brand-ink")}
+              aria-current={on(p.href) ? "page" : undefined}
+              className={cn("flex min-h-13 items-center border-b border-line text-lg text-ink no-underline last:border-0", on(p.href) && "font-semibold text-brand-ink")}
             >
               {p.label}
             </Link>

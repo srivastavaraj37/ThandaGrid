@@ -5,20 +5,32 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { discomCall } from "./discom-client";
 
+/** One grid help request, in unix seconds. */
+export interface HelpRequest {
+  start: number;
+  /** when it stopped, or will stop by itself */
+  end: number;
+  running: boolean;
+  by: string | null;
+  /** null when it ran to its end */
+  endedBy: string | null;
+  /** how many homes answered */
+  yes: number;
+  no: number;
+}
 export interface FeederLive {
-  request: { start: number; end: number; by: string | null } | null; // unix seconds
   /** real homes with a puck on this feeder */
   homes: number;
   online: number;
-  /** answers to the running request */
-  yes: number;
-  no: number;
+  request: HelpRequest | null;
+  /** newest first */
+  past: HelpRequest[];
 }
 export type AllLive = Record<string, FeederLive>;
 
 const EVERY_MS = 10_000;
 
-export function useFeedersLive(signedIn: boolean) {
+export function useFeedersLive() {
   const [live, setLive] = useState<AllLive | null>(null);
   const [failed, setFailed] = useState(false);
   const newest = useRef(0);
@@ -33,7 +45,6 @@ export function useFeedersLive(signedIn: boolean) {
   }, []);
 
   useEffect(() => {
-    if (!signedIn) return;
     void refresh();
     const tick = () => document.visibilityState === "visible" && void refresh();
     const t = setInterval(tick, EVERY_MS);
@@ -42,7 +53,7 @@ export function useFeedersLive(signedIn: boolean) {
       clearInterval(t);
       document.removeEventListener("visibilitychange", tick);
     };
-  }, [signedIn, refresh]);
+  }, [refresh]);
 
   return { live, failed, refresh };
 }

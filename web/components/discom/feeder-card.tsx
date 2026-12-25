@@ -15,7 +15,6 @@ export function FeederCard({
   transformers,
   loadingNow,
   loadingWithout,
-  hasLiveDevice,
   eventActive,
   selected,
   onSelect,
@@ -25,7 +24,6 @@ export function FeederCard({
   transformers: string;
   loadingNow: number | null;
   loadingWithout: number | null;
-  hasLiveDevice: boolean;
   eventActive: boolean;
   selected: boolean;
   onSelect: () => void;
@@ -53,12 +51,7 @@ export function FeederCard({
         </span>
         {loadingWithout !== null && <span>{Math.round(loadingWithout)}% without</span>}
       </span>
-      {(hasLiveDevice || eventActive) && (
-        <span className="flex flex-wrap gap-x-4 font-semibold">
-          {hasLiveDevice && <span className="text-brand-ink">Has the real ThandaPuck</span>}
-          {eventActive && <span className="text-warm-ink">Grid help on</span>}
-        </span>
-      )}
+      {eventActive && <span className="font-semibold text-warm-ink">Trial request on</span>}
     </button>
   );
 }

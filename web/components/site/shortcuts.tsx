@@ -16,10 +16,10 @@ const GO: Record<string, { href: string; label: string }> = {
   o: { href: "/about-data", label: "Our data" },
 };
 const DISCOM = [
-  { keys: ["Space"], label: "Play or pause the evening" },
-  { keys: ["←", "→"], label: "Move the time by 10 minutes" },
-  { keys: ["1", "2", "3"], label: "Choose a feeder" },
-  { keys: ["A"], label: "Open Ask for help. Nothing is sent until you confirm" },
+  { keys: ["Space"], label: "Planning: play or pause the evening" },
+  { keys: ["←", "→"], label: "Planning: move the time by 10 minutes" },
+  { keys: ["1", "2", "3"], label: "Planning: choose a feeder" },
+  { keys: ["A"], label: "Live: open Ask for help. Nothing is sent until you confirm" },
 ];
 const NEXT_KEY_MS = 1500;
 

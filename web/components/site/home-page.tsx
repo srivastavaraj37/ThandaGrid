@@ -165,8 +165,7 @@ export function HomePage() {
             </h2>
             <div className="flex flex-col items-start gap-4">
               <p className="m-0 text-lg">
-                Watch the load on each feeder, check tomorrow’s forecast, and send a request on a difficult evening. Every family can
-                say no.
+                Plan the evening on simulated feeders, check tomorrow’s forecast, then ask real homes for help. Every family can say no.
               </p>
               <Link href="/discom" className="btn btn-main btn-go">
                 Open the DISCOM dashboard
@@ -176,7 +175,7 @@ export function HomePage() {
           <Link href="/discom" className="lift-soft mt-10 block overflow-hidden rounded-lg border border-line">
             <Image
               src="/site/dashboard.webp"
-              alt="The DISCOM dashboard with three simulated feeders and the evening load of Feeder 2"
+              alt="The Planning area of the DISCOM dashboard, with three simulated feeders and the evening load of Feeder 2"
               width={2560}
               height={1590}
               unoptimized
@@ -184,7 +183,7 @@ export function HomePage() {
             />
             <Image
               src="/site/dashboard-dark.webp"
-              alt="The DISCOM dashboard with three simulated feeders and the evening load of Feeder 2"
+              alt="The Planning area of the DISCOM dashboard, with three simulated feeders and the evening load of Feeder 2"
               width={2560}
               height={1590}
               unoptimized

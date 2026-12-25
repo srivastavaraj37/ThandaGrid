@@ -1,28 +1,22 @@
 "use client";
 
 import { X } from "lucide-react";
-import { useEffect, useRef } from "react";
-import { clockLabel, fmtInt } from "@/lib/format";
+import { useEffect, useRef, useState } from "react";
+import { requestWindow } from "@/lib/dr-request";
+import { homesText, istTime as at } from "@/lib/format";
 
+/** The question before a real request goes out: how many homes, until when, and what the AC will do. */
 export function AskHelpSheet({
-  open,
   feederName,
   homes,
-  fromIdx,
-  toIdx,
-  liveDevice,
   sending,
   problem,
   onConfirm,
   onClose,
 }: {
-  open: boolean;
-  feederName: string;
+  /** null while closed */
+  feederName: string | null;
   homes: number;
-  fromIdx: number;
-  toIdx: number;
-  /** the real ThandaPuck (and its family app) is on this feeder */
-  liveDevice: boolean;
   sending: boolean;
   /** why the last try did not go out */
   problem: string | null;
@@ -30,12 +24,18 @@ export function AskHelpSheet({
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const [now, setNow] = useState(0);
+  const open = feederName !== null;
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
-    if (open && !d.open) d.showModal();
+    if (open && !d.open) {
+      setNow(Math.floor(Date.now() / 1000));
+      d.showModal();
+    }
     if (!open && d.open) d.close();
   }, [open]);
+  const { end, hold } = requestWindow(now);
 
   return (
     <dialog
@@ -49,11 +49,9 @@ export function AskHelpSheet({
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 id="ask-help-title" className="m-0 text-2xl leading-tight font-semibold">
-              Ask {feederName} homes for help?
+              Ask {feederName} for help?
             </h2>
-            <p className="m-0 mt-1 text-ink-soft">
-              {clockLabel(fromIdx)} to {clockLabel(toIdx)}
-            </p>
+            <p className="m-0 mt-1 text-ink-soft">Now until {at(end)}</p>
           </div>
           <button type="button" onClick={onClose} aria-label="Close" className="-mt-1 -mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-md hover:bg-surface-2">
             <X size={22} aria-hidden />
@@ -62,30 +60,26 @@ export function AskHelpSheet({
 
         <ul className="m-0 flex list-disc flex-col gap-2 pl-5">
           <li>
-            <b className="font-semibold">{fmtInt(homes)} homes</b> get the request, and any of them can say no.
+            <b className="font-semibold">{homesText(homes)}</b> will get this on the family app. The family can say no.
           </li>
-          <li>
-            Homes hold <b className="font-semibold">28 °C from 6:30 PM to midnight</b>, then finish in turns over 45 minutes.
-          </li>
-          <li>The AC is never set warmer than 28 °C. Only the fan goes up. A home that gets too warm cools down straight away.</li>
-        </ul>
-
-        <p className={`m-0 rounded-md px-4 py-3 ${liveDevice ? "bg-brand-soft text-brand-ink" : "bg-surface-2"}`}>
-          {liveDevice ? (
+          {hold ? (
             <>
-              <b className="font-semibold">This includes the real ThandaPuck.</b> Its family app gets the request and can accept or say no.
+              <li>
+                An AC that is on holds{" "}
+                <b className="font-semibold">
+                  28 °C from {hold.from <= now ? "now" : at(hold.from)} to {hold.midnight ? "midnight" : at(hold.to)}
+                </b>
+                {hold.midnight ? ", then homes finish in turns over 45 minutes." : "."}
+              </li>
+              <li>It is never set warmer than 28 °C. The fan goes up. A room that gets too warm is cooled straight away.</li>
             </>
           ) : (
-            <>
-              <b className="font-semibold">Simulated homes only.</b> The real ThandaPuck is on Feeder 1, so no family app gets this request.
-            </>
+            <li>
+              Homes help from 6:30 PM to midnight. This request ends before that, so <b className="font-semibold">no AC will change</b>. The family
+              still sees it and can answer.
+            </li>
           )}
-        </p>
-
-        <p className="m-0 text-ink-soft">
-          Expect a lower load before 7 PM and after 11 PM. From 7 to 11 PM homes are already at 28 °C, so the faster fan adds a little.
-          You will see the simulated kW once the request is sent.
-        </p>
+        </ul>
 
         {problem && (
           <p role="alert" className="m-0 rounded-md bg-warm-soft px-4 py-3 text-warm-ink">

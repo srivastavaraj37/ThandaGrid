@@ -6,17 +6,21 @@ export const DR_TYPE = "DR_REQUEST";
 export const drDeviceId = (feeder: string) => `feeder-${feeder}`;
 export const isFeederId = (f: unknown): f is string => typeof f === "string" && /^f[0-9]{1,2}$/.test(f);
 
-const MAX_LENGTH_S = 12 * 3600; // a request covers one evening at most
+const IST = 19_800;
+const DAY = 86_400;
 
-/** The request the DISCOM page sends, checked. null when anything is missing or out of range. `now` in unix seconds. */
-export function parseDrPost(body: unknown, now: number): { feeder: string; dr: DrMessage } | null {
-  const b = body as Partial<DrMessage> & { feeder?: unknown };
-  if (!b || !isFeederId(b.feeder) || typeof b.active !== "boolean") return null;
-  const start = Number(b.start), end = Number(b.end);
-  if (!Number.isInteger(start) || !Number.isInteger(end)) return null;
-  if (Math.abs(start - now) > 600 || end < start || end - start > MAX_LENGTH_S) return null;
-  const reason = typeof b.reason === "string" ? b.reason.slice(0, 120) : "";
-  return { feeder: b.feeder, dr: { active: b.active, start, end, reason } };
+/**
+ * The times of a request sent now, in unix seconds. It runs until 12:45 AM, so every home can finish its turn, or for 12
+ * hours, the longest the puck accepts. `hold` is when the puck really holds 28 °C (it does so from 6:30 PM to midnight
+ * only), or null when the request is over before that.
+ */
+export function requestWindow(now: number): { start: number; end: number; hold: { from: number; to: number; midnight: boolean } | null } {
+  const today = Math.floor((now + IST) / DAY) * DAY - IST;
+  const midnight = today + DAY;
+  const end = Math.min(midnight + 45 * 60, now + 12 * 3600);
+  const from = Math.max(now, today + 18.5 * 3600);
+  const to = Math.min(end, midnight);
+  return { start: now, end, hold: from < to ? { from, to, midnight: to === midnight } : null };
 }
 
 /** The latest stored request as the puck and the app read it: one that has ended is reported as not active. */

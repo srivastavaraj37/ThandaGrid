@@ -27,3 +27,8 @@ export function hourLabel(i: number): string {
   const h = Math.floor(((17 * 60 + i) % 1440) / 60);
   return `${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`;
 }
+
+const istClock = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
+/** Unix seconds as the time in India: "12:45 AM". */
+export const istTime = (unix: number) => istClock.format(new Date(unix * 1000)).toUpperCase();
+export const homesText = (n: number) => `${fmtInt(n)} ${n === 1 ? "home" : "homes"}`;

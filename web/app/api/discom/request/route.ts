@@ -3,24 +3,23 @@
 // networks that block MQTT. It is written to the activity log first, so no request leaves without a name on it.
 import { after } from "next/server";
 import { canAsk } from "@/lib/discom-roles";
-import { DR_TYPE, drDeviceId, parseDrPost } from "@/lib/dr-request";
+import { DR_TYPE, drDeviceId, isFeederId, requestWindow } from "@/lib/dr-request";
 import { gate, log, reply } from "@/lib/server/discom";
-import { feedersLive } from "@/lib/server/discom-live";
+import { feedersLive, hasHomes } from "@/lib/server/discom-live";
 import { publishDr } from "@/lib/server/dr-publish";
 import { rateLimited } from "@/lib/server/http";
 import { notifyFamilies } from "@/lib/server/notify";
 import { serverInsert } from "@/lib/server/supabaseAdmin";
-import { FEEDERS } from "@/lib/sim/fleet";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** The request running on each feeder now, who sent it and how many homes answered. Any signed-in account may see it. */
+/** The feeders with real homes: the request running now, the ones before it, and how many homes answered. Any signed-in account may see it. */
 export async function GET(req: Request) {
   const user = await gate(req);
   if (user instanceof Response) return user;
   try {
-    return reply({ feeders: await feedersLive(FEEDERS.map((f) => f.id)) });
+    return reply({ feeders: await feedersLive() });
   } catch {
     return reply({ error: "unavailable" }, 503);
   }
@@ -30,11 +29,15 @@ export async function POST(req: Request) {
   if (rateLimited(req, "discom-request", 10, 60_000)) return reply({ error: "slow-down" }, 429);
   const user = await gate(req, canAsk);
   if (user instanceof Response) return user;
-  const p = parseDrPost(await req.json().catch(() => null), Math.floor(Date.now() / 1000));
-  if (!p) return reply({ error: "not-valid" }, 400);
-  const { feeder } = p;
+  const body = (await req.json().catch(() => null)) as { feeder?: unknown; active?: unknown } | null;
+  const feeder = body?.feeder;
+  if (!isFeederId(feeder) || typeof body?.active !== "boolean") return reply({ error: "not-valid" }, 400);
+  if (body.active && !hasHomes(feeder)) return reply({ error: "no-homes" }, 400); // simulated feeders are for Planning only
+  // the server's clock sets the times, never the browser's
+  const now = Math.floor(Date.now() / 1000);
+  const { start, end } = body.active ? requestWindow(now) : { start: now, end: now };
   const name = `Feeder ${feeder.slice(1)}`;
-  const dr = { ...p.dr, reason: p.dr.active ? `${name}: DISCOM asks for help in the evening peak` : "ended by DISCOM" };
+  const dr = { active: body.active, start, end, reason: body.active ? `${name}: DISCOM asks for help in the evening peak` : "ended by DISCOM" };
 
   try {
     await log(user, dr.active ? "ask" : "end", { feeder });

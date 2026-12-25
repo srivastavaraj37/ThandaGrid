@@ -2,7 +2,7 @@
 
 import { Download } from "lucide-react";
 import { useMemo, useState } from "react";
-import { LiveBadge, OfflineBadge, SimBadge } from "@/components/ui/badges";
+import { SimBadge } from "@/components/ui/badges";
 import { cn, fmt1, fmt2, fmtInt, fmtRs } from "@/lib/format";
 
 const PAGE = 20;
@@ -23,13 +23,10 @@ export function SavingsTable({
   feederName,
   basePeakKwh,
   tgPeakKwh,
-  device,
 }: {
   feederName: string;
   basePeakKwh: Float64Array;
   tgPeakKwh: Float64Array;
-  /** the real ThandaPuck, only on the feeder it is assigned to */
-  device: { online: boolean; id: string } | null;
 }) {
   const [rate, setRate] = useState(DEFAULT_REWARD_RS_PER_KWH);
   const [shown, setShown] = useState(PAGE);
@@ -61,8 +58,7 @@ export function SavingsTable({
       (r) => `${r.id},simulated,${r.baseKw.toFixed(3)},${r.actualKw.toFixed(3)},${r.kwReduced.toFixed(3)},${r.kwhSaved.toFixed(3)},${r.reward.toFixed(2)}`,
     );
     const note = `# ThandaGrid verified savings, ${feederName}, one May evening. Simulated homes. Reward rate Rs ${rate} per kWh (assumption).`;
-    const deviceLine = device ? [`${device.id},live device (no power meter yet: kW not measured),,,,,`] : [];
-    const blob = new Blob([[note, head, ...deviceLine, ...lines].join("\n")], { type: "text/csv" });
+    const blob = new Blob([[note, head, ...lines].join("\n")], { type: "text/csv" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -127,18 +123,6 @@ export function SavingsTable({
             </tr>
           </thead>
           <tbody>
-            {device && (
-              <tr className="border-t border-line bg-brand-soft/40">
-                <th scope="row" className={`${td} text-left font-semibold`}>
-                  <span className="flex items-center gap-2">
-                    {device.id} {device.online ? <LiveBadge /> : <OfflineBadge />}
-                  </span>
-                </th>
-                <td colSpan={5} className={`${td} whitespace-normal text-ink-soft`}>
-                  Real home. Its room readings are private. kW is not shown: the puck has no power meter yet, and we do not estimate it.
-                </td>
-              </tr>
-            )}
             {rows.slice(0, shown).map((r) => (
               <tr key={r.id} className="border-t border-line">
                 <th scope="row" className={`${td} text-left font-semibold`}>{r.id}</th>

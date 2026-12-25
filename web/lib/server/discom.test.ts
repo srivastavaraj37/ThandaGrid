@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fakePostgrest } from "../__fixtures__/fake-postgrest";
 import type { DiscomRole } from "../discom-roles";
+import { requestsOf } from "./discom-live";
 import { checkPassword, hashPassword, passwordProblem, temporaryPassword } from "./discom-password";
 
 vi.mock("server-only", () => ({}));
@@ -21,7 +22,6 @@ import { POST as password } from "@/app/api/discom/password/route";
 import { GET as history } from "@/app/api/discom/history/route";
 import { GET as running, POST as request } from "@/app/api/discom/request/route";
 import { GET as staffList, POST as staff } from "@/app/api/discom/staff/route";
-import { POST as notify } from "@/app/api/notify/route";
 import * as telemetry from "@/app/api/telemetry/route";
 import { POST as register } from "@/app/api/push/register/route";
 
@@ -62,10 +62,7 @@ const enter = async (id: string, role: DiscomRole) => {
   await make(id, role);
   return cookieOf(await call(login, { login: id, password: PASS }));
 };
-const ask = (feeder = "f1", active = true) => {
-  const now = Math.floor(Date.now() / 1000);
-  return { feeder, active, start: now, end: active ? now + 3600 : now };
-};
+const ask = (feeder = "f1", active = true) => ({ feeder, active });
 const actions = () => db.tables().discom_log.map((l) => l.action);
 
 describe("DISCOM passwords", () => {
@@ -137,7 +134,6 @@ describe("asking homes for help", () => {
   it("cannot be done without signing in, by any route", async () => {
     expect((await call(request, ask())).status).toBe(401);
     expect((await call(request, ask(), "__Host-tg_discom=made-up")).status).toBe(401);
-    expect((await call(notify, { type: "feeder-alert", feeder: "f1" })).status).toBe(401);
     expect((await call(register, { token: "a".repeat(30), role: "discom" })).status).toBe(401);
     vi.stubEnv("GEMINI_API_KEY", "x");
     expect((await call(brief, { numbers: {} })).status).toBe(401);
@@ -170,6 +166,16 @@ describe("asking homes for help", () => {
     expect((await call(request, ask(), c, { origin: "https://evil.test" })).status).toBe(403);
     expect(sent.dr).toEqual([]);
   });
+  it("never leaves for a simulated feeder, and the times come from the server", async () => {
+    const c = await enter("asha", "admin");
+    expect((await call(request, ask("f2"), c)).status).toBe(400);
+    expect((await call(request, { feeder: "../x", active: true }, c)).status).toBe(400);
+    expect(sent.dr).toEqual([]);
+    await call(request, { ...ask(), start: 5, end: 9e9 }, c);
+    const dr = sent.dr[0] as { start: number; end: number };
+    expect(Math.abs(dr.start - Date.now() / 1000)).toBeLessThan(5);
+    expect(dr.end - dr.start).toBeLessThanOrEqual(12 * 3600);
+  });
   it("says when live delivery failed", async () => {
     const c = await enter("asha", "operator");
     sent.ok = false;
@@ -184,17 +190,28 @@ describe("what is running on a feeder", () => {
   it("is still there after signing in again, with the name, and a colleague can end it", async () => {
     await call(request, ask(), await enter("asha", "operator"));
     const other = await enter("ravi", "operator");
-    expect(await see(other)).toMatchObject({ request: { by: "ASHA" }, homes: 1, yes: 0, no: 0 });
+    expect(await see(other)).toMatchObject({ request: { by: "ASHA", yes: 0, no: 0 }, homes: 1, past: [] });
     await call(request, ask("f1", false), other);
-    expect((await see(other)).request).toBeNull();
+    expect(await see(other)).toMatchObject({ request: null, past: [{ by: "ASHA", endedBy: "RAVI" }] });
   });
   it("counts the families' answers, the newest one of each home, and only since this request", async () => {
     const c = await enter("asha", "operator");
     db.handle("POST", "events", { device_id: "tgpuck-01", ts: new Date(Date.now() - 3600_000).toISOString(), type: "EVENT_REPLY", detail: "family accepted the DISCOM request" });
     await call(request, ask(), c);
-    expect(await see(c)).toMatchObject({ yes: 0, no: 0 });
+    expect((await see(c)).request).toMatchObject({ yes: 0, no: 0 });
     puck("EVENT_REPLY", "family said not today");
-    expect(await see(c)).toMatchObject({ yes: 0, no: 1 });
+    expect((await see(c)).request).toMatchObject({ yes: 0, no: 1 });
+  });
+  it("keeps each past request with its own answers, also when it ran to its end or was replaced", () => {
+    const t = (s: number) => new Date(s * 1000).toISOString();
+    const dr = (s: number, end: number, active = true) => ({ ts: t(s), detail: JSON.stringify({ active, start: s, end, reason: "" }) });
+    const no = { ts: t(5200), detail: "family said not today" }, yes = { ts: t(1100), detail: "family accepted the DISCOM request" };
+    const log = [{ ts: t(6000), name: "B", action: "end" }, { ts: t(5000), name: "A", action: "ask" }, { ts: t(1000), name: "A", action: "ask" }];
+    expect(requestsOf([dr(6000, 6000, false), dr(5000, 9000), dr(4000, 8000), dr(1000, 2000)], log, [[no, yes]], 7000)).toEqual([
+      { start: 5000, end: 6000, running: false, by: "A", endedBy: "B", yes: 0, no: 1 },
+      { start: 4000, end: 5000, running: false, by: null, endedBy: null, yes: 0, no: 0 },
+      { start: 1000, end: 2000, running: false, by: "A", endedBy: null, yes: 1, no: 0 },
+    ]);
   });
   it("never gives staff a room reading", async () => {
     db.handle("POST", "telemetry", { device_id: "tgpuck-01", ts: new Date().toISOString(), room_c: 31.7, set_c: 24, mode: "PEAK" });

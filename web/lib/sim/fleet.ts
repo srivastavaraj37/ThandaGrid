@@ -12,13 +12,12 @@ export interface FeederDef {
   kva: number; // total distribution transformer rating
   transformers: string;
   idOffset: number; // device ID range for the comfort-rule controllers
-  hasLiveDevice: boolean;
 }
 
 export const FEEDERS: FeederDef[] = [
-  { id: "f1", name: "Feeder 1", homes: 1000, seed: 21, kva: 1600, transformers: "4 × 400 kVA", idOffset: 0, hasLiveDevice: true },
-  { id: "f2", name: "Feeder 2", homes: 640, seed: 22, kva: 800, transformers: "2 × 400 kVA", idOffset: 10000, hasLiveDevice: false },
-  { id: "f3", name: "Feeder 3", homes: 320, seed: 23, kva: 630, transformers: "1 × 630 kVA", idOffset: 20000, hasLiveDevice: false },
+  { id: "f1", name: "Feeder 1", homes: 1000, seed: 21, kva: 1600, transformers: "4 × 400 kVA", idOffset: 0 },
+  { id: "f2", name: "Feeder 2", homes: 640, seed: 22, kva: 800, transformers: "2 × 400 kVA", idOffset: 10000 },
+  { id: "f3", name: "Feeder 3", homes: 320, seed: 23, kva: 630, transformers: "1 × 630 kVA", idOffset: 20000 },
 ];
 
 export const POWER_FACTOR = 0.95;
