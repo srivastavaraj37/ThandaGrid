@@ -287,6 +287,7 @@ export const en = {
   gridAsk: {
     webCopy: 'You are looking at the website copy. Your answer stays here: only the family’s own phone can answer for the home.',
     message: 'The grid is under pressure tonight. Your AC stays at 28 °C from 6:30 PM to about midnight and the fan goes up. Never warmer.',
+    messageNever: 'The grid is under pressure. This request ends at {{time}}, before the evening peak, so your AC stays as it is.',
     yes: 'Help',
     no: 'Not tonight',
     hintYes: 'Keeps your AC at 28 degrees until about midnight and turns the fan up',

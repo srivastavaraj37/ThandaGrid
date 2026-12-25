@@ -324,19 +324,34 @@ void tlsProbe(const char* label, const char* host, uint16_t port, const char* ca
   probe.stop();
 }
 
-void postJson(const String& body) {
-  if (WiFi.status() != WL_CONNECTED) return;
+// A secure web connection needs two blocks of about 17 KB each. While the secure MQTT connection is open, the free memory
+// is in smaller pieces, so these two blocks are set aside before MQTT connects and lent to each web request.
+// Used by the cloud task only.
+static void* webMem[2] = {nullptr, nullptr};
+void lendWebMem() { for (void*& m : webMem) { free(m); m = nullptr; } }
+void keepWebMem() {
+  for (void*& m : webMem) if (!m) m = malloc(17000);
+  if (!webMem[0] || !webMem[1]) lendWebMem();   // both or none
+}
+uint32_t webSaved = 0, webFailed = 0;            // shown on the puck's /ir page
+int webLastCode = 0;
+
+// true when the website answered, also with a refusal: sending the same thing again would not help
+bool postJson(const String& body) {
+  if (WiFi.status() != WL_CONNECTED) return false;
 #ifdef USE_BLE_SETUP
-  if (bleOn) return;                  // not enough memory for TLS until Bluetooth setup is off
+  if (bleOn) return false;            // not enough memory for TLS until Bluetooth setup is off
 #endif
   WiFiClientSecure net;
   net.setCACert(HTTPS_ROOT_CA);   // Vercel
   HTTPClient http;
   http.setTimeout(6000);
-  if (!http.begin(net, API_TELEMETRY_URL)) return;
+  if (!http.begin(net, API_TELEMETRY_URL)) return false;
   http.addHeader("Content-Type", "application/json");
   http.addHeader("x-tg-secret", API_SECRET);
   int code = http.POST(body);
+  webLastCode = code;
+  if (code == 200) webSaved++; else webFailed++;
   if (code != 200) {
     char tlsError[100] = "";
     net.lastError(tlsError, sizeof tlsError);
@@ -353,6 +368,7 @@ void postJson(const String& body) {
     String host = url.substring(start, end < 0 ? url.length() : end);
     tlsProbe("https", host.c_str(), 443, HTTPS_ROOT_CA);
   }
+  return code > 0;
 }
 
 static void cloudPut(QueueHandle_t q, const char* topic, const String& body, bool retain) {
@@ -1573,6 +1589,7 @@ void pollDrOverHttps() {
   static String lastBody = "-";
   if (cloudUp || (lastAsk && millis() - lastAsk < 60000UL)) return;
   lastAsk = millis();
+  lendWebMem();
   String url = API_TELEMETRY_URL;
   const int at = url.indexOf("/api/");
   if (at < 0) return;
@@ -1606,6 +1623,26 @@ void pollDrOverHttps() {
   http.end();
 }
 
+// Saves one row on the website. If there is no memory for a second secure connection after all, MQTT is closed for the few
+// seconds this takes and opens again right after, at most once a minute, so nothing the family did is lost.
+void saveOnWebsite(const String& body) {
+  static uint32_t lastPause = 0;
+  lendWebMem();
+  bool answered = postJson(body);
+  if (!answered && cloudUp && (!lastPause || millis() - lastPause > 60000UL)) {
+    lastPause = millis();
+    Serial.println("[http] MQTT closed for a moment to save on the website");
+    mqtt.disconnect();
+    mqttNet.stop();
+    cloudUp = false;
+    postJson(body);
+    CloudOut m;
+    while (xQueueReceive(cloudPostQ, &m, 0) == pdTRUE) { postJson(String(m.body)); free(m.topic); free(m.body); }
+    lastMqttTry = millis() - 20000UL;            // connect again at once
+  }
+  if (cloudUp) keepWebMem();
+}
+
 // The cloud task: keeps the secure MQTT connection, publishes, and sends the web posts. It may block for seconds
 // when the internet is slow or missing; nothing else waits for it.
 void cloudTask(void*) {
@@ -1615,11 +1652,15 @@ void cloudTask(void*) {
     if (bleOn) ready = false;         // not enough memory for TLS until Bluetooth setup is off
 #endif
     if (!ready) {
+      lendWebMem();
       if (cloudUp) { mqtt.disconnect(); cloudUp = false; }
       CloudOut m;                     // MQTT messages are only useful live: drop them; web posts wait
       while (xQueueReceive(cloudOutQ, &m, 0) == pdTRUE) { free(m.topic); free(m.body); }
       vTaskDelay(pdMS_TO_TICKS(250));
       continue;
+    }
+    if (!mqtt.connected()) {          // set aside first; after a failed try MQTT gets all the memory
+      if (mqttFails) lendWebMem(); else keepWebMem();
     }
     ensureMqtt();
     cloudUp = mqtt.loop();
@@ -1633,7 +1674,7 @@ void cloudTask(void*) {
     if (xQueueReceive(cloudPostQ, &m, 0) == pdTRUE) {
       String body(m.body);
       free(m.topic); free(m.body);
-      postJson(body);
+      saveOnWebsite(body);
     }
     vTaskDelay(pdMS_TO_TICKS(20));
   }
@@ -2088,6 +2129,7 @@ void serveLocal() {
            (mqttLastError[0] ? String("\nlast cloud failure: ") + mqttLastError : String("")) +
            "\ngrid request: " + (drHeardMs ? (dr.active ? String("ACTIVE, start ") + dr.start + ", end " + dr.end : String("none")) +
            ", came by " + drVia + ", " + (millis() - drHeardMs) / 1000 + " s ago" : String("nothing heard yet"));
+      t += String("\nsaved on the website: ") + webSaved + ", failed: " + webFailed + ", last answer " + webLastCode + (webMem[0] ? ", memory set aside" : ", no memory set aside");
       t += String("\nmemory free ") + ESP.getFreeHeap() + ", largest block " + ESP.getMaxAllocHeap() + ", clock " + (timeKnown() ? "set" : "NOT set") + ", Wi-Fi signal " + WiFi.RSSI() + " dBm";
       t += String("\ncloud task: ") + (cloudTaskHandle ? String("running, least stack left ") + (unsigned)uxTaskGetStackHighWaterMark(cloudTaskHandle) + " bytes" : String("not started (Bluetooth setup is on)"));
       t += String("\nlast restart reason: ") + (int)esp_reset_reason() + " (1 power-on, 3 software, 4 crash, 5/6/7 watchdog, 9 brown-out)";

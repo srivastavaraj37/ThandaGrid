@@ -4,6 +4,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useReducedMotion } from 'react-native-reanimated';
 import { radii, spacing, type Palette, useThemedStyles, useColors } from '@/theme';
 import { useTranslation } from '@/i18n';
+import { formatClock } from '@/lib/format';
+import { gridHelpTiming } from '@/lib/gridWindow';
 import type { GridEvent } from '@/lib/types';
 import { haptic } from '@/lib/haptics';
 import { PressableScale } from '@/components/ui/PressableScale';
@@ -26,6 +28,10 @@ export function GridRequestSheet({ event, note, onAccept, onDecline }: Props) {
   const { t } = useTranslation();
 
   if (!event) return null;
+
+  // a real request can end before the evening (sent at night): then the AC does not change, and the sheet says so
+  const ends = event.id.startsWith('dr-') && event.durationMinutes ? new Date(event.createdAt + event.durationMinutes * 60_000) : null;
+  const never = !!ends && gridHelpTiming(event.createdAt, ends.getTime()).kind === 'never';
 
   return (
     <Modal
@@ -55,7 +61,7 @@ export function GridRequestSheet({ event, note, onAccept, onDecline }: Props) {
           </View>
 
           <T variant="body" style={styles.message}>
-            {t('gridAsk.message')}
+            {never ? t('gridAsk.messageNever', { time: formatClock(ends.getHours() * 60 + ends.getMinutes()) }) : t('gridAsk.message')}
           </T>
           {note ? (
             <T variant="caption" tone="muted">
@@ -70,7 +76,7 @@ export function GridRequestSheet({ event, note, onAccept, onDecline }: Props) {
                 onAccept(event.id);
               }}
               accessibilityLabel={t('gridAsk.yes')}
-              accessibilityHint={t('gridAsk.hintYes')}
+              accessibilityHint={never ? undefined : t('gridAsk.hintYes')}
               style={styles.primaryTouch}>
               <View style={styles.primaryButton}>
                 <T variant="button" style={styles.primaryLabel}>

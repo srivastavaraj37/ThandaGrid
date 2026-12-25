@@ -172,6 +172,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [dailyStats] = useState<DailyStat[]>(config.useMock ? MOCK_DAILY_STATS : []);
   const [allGridEvents, setGridEvents] = useState<GridEvent[]>(MOCK_GRID_EVENTS);
   const [pendingGridEvent, setPendingGridEvent] = useState<GridEvent | null>(null);
+  const completeRef = useRef<(running: string | null) => void>(() => {});
   const [anyGridHelp, setActiveGridHelp] = useState<ActiveGridHelp | null>(null);
   const transportRef = useRef<PuckTransport | null>(null);
   const overrideNotifIdRef = useRef<string | null>(null);
@@ -445,6 +446,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         onGridRequest: (dr) => {
           drRef.current = dr;
           const live = !!dr && dr.active && Date.now() < dr.end * 1000;
+          // the DISCOM ended the request the family accepted, or replaced it: it moves to the history
+          if (dr) completeRef.current(live ? `dr-${dr.start}` : null);
           if (!live) {
             setPendingGridEvent(null);
             return;
@@ -606,9 +609,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [activeDeviceId],
   );
 
-  const completeActiveGridHelp = useCallback(() => {
+  /** Finishes the accepted request. With `running`, only when that is not the request still running. */
+  const completeActiveGridHelp = useCallback((running?: string | null) => {
     setActiveGridHelp((current) => {
-      if (!current) return null;
+      if (!current || current.eventId === running) return current;
       const durationMinutes = Math.max(
         1,
         Math.round((Math.min(Date.now(), current.endsAt) - current.startedAt) / 60_000),
@@ -633,9 +637,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    completeRef.current = completeActiveGridHelp;
+  }, [completeActiveGridHelp]);
+
+  useEffect(() => {
     if (!activeGridHelp) return;
     const remaining = Math.max(0, activeGridHelp.endsAt - Date.now());
-    const timer = setTimeout(completeActiveGridHelp, remaining);
+    const timer = setTimeout(() => completeActiveGridHelp(), remaining);
     return () => clearTimeout(timer);
   }, [activeGridHelp, completeActiveGridHelp]);
 
