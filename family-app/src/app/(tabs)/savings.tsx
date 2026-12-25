@@ -20,19 +20,18 @@ export default function SavingsScreen() {
   const locale = LOCALES[language];
 
   const monthName = (i: number) =>
-    new Date(2026, 3 + i, 15).toLocaleDateString(locale, { month: range === 'season' ? 'short' : 'long' });
+    new Date(2026, 3 + i, 15).toLocaleDateString(locale, { month: 'short' });
 
-  // Season: one bar per month. Typical week: the same daily estimate for seven days of that month.
-  const week = Array.from({ length: 7 }, (_, i) => new Date(2026, 3 + est.weekMonthIndex, 4 + i));
-  const values =
-    range === 'season' ? est.monthlyRs : week.map(() => Math.round(est.weekDailyRs));
+  // Season: one point per month. One week: real Delhi weather, each day's saving from the model.
+  const week = est.week.map((d) => new Date(`${d.date}T12:00:00`));
+  const values = range === 'season' ? est.monthlyRs : est.week.map((d) => d.rs);
   const labels =
     range === 'season'
       ? est.months.map((_, i) => monthName(i))
       : week.map((d) => d.toLocaleDateString(locale, { weekday: 'short' }));
-  const total = range === 'season' ? est.seasonRs : Math.round(est.weekDailyRs * 7);
-  const energy = range === 'season' ? est.seasonKwhSaved : est.weekDailyKwh * 7;
-  const hours = range === 'season' ? est.hotHours : 0;
+  const total = range === 'season' ? est.seasonRs : est.weekRs;
+  const energy = range === 'season' ? est.seasonKwhSaved : est.weekKwhSaved;
+  const hours = range === 'season' ? est.hotHours : est.weekHotHours;
 
   return (
     <Screen scroll>
@@ -43,7 +42,7 @@ export default function SavingsScreen() {
             style={styles.total}
             accessibilityLabel={t('savings.totalA11y', {
               value: total,
-              period: range === 'season' ? t('savings.season') : t('savings.typicalWeek'),
+              period: range === 'season' ? t('savings.season') : t('savings.oneWeek'),
             })}>
             ₹{total}
           </T>
@@ -56,7 +55,7 @@ export default function SavingsScreen() {
         <T variant="body" tone="muted">
           {range === 'season'
             ? t('savings.savedThisSeason')
-            : t('savings.savedTypicalWeek', { month: new Date(2026, 3 + est.weekMonthIndex, 15).toLocaleDateString(locale, { month: 'long' }) })}
+            : t('savings.savedOneWeek')}
         </T>
       </View>
 
@@ -64,7 +63,7 @@ export default function SavingsScreen() {
         <SegmentedControl
           options={[
             { value: 'season', label: t('savings.season') },
-            { value: 'week', label: t('savings.typicalWeek') },
+            { value: 'week', label: t('savings.oneWeek') },
           ]}
           value={range}
           onChange={(next) => {
@@ -79,6 +78,9 @@ export default function SavingsScreen() {
         {selected !== null ? (
           <T variant="caption" tone="blue">
             {t('savings.dayValue', { value: values[selected], day: labels[selected] })}
+            {range === 'week'
+              ? ` · ${t('savings.dayTemps', { max: Math.round(est.week[selected].max), min: Math.round(est.week[selected].min) })}`
+              : ''}
           </T>
         ) : null}
       </View>
@@ -86,6 +88,7 @@ export default function SavingsScreen() {
       <SavingsChart
         values={values}
         labels={labels}
+        notes={range === 'week' ? est.week.map((d) => `${Math.round(d.max)}°`) : undefined}
         selected={selected}
         onSelect={setSelected}
         accessibilityLabelFor={(index) => t('savings.pointA11y', { day: labels[index], value: values[index] })}
@@ -113,6 +116,7 @@ export default function SavingsScreen() {
       </View>
 
       <T variant="caption" tone="faint" style={styles.note}>
+        {range === 'week' ? `${t('savings.weekNote')} ` : ''}
         {t('savings.modelNote')} {t('savings.co2Source')}
       </T>
     </Screen>

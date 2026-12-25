@@ -3,7 +3,8 @@
  * for a 1.5 ton inverter AC in Delhi, ThandaGrid against the old habit of 22 °C with the fan off.
  * Exact savings for this home need a power meter, which the puck does not have yet.
  */
-import { DAYS, MONTHS, runCity, TARIFF } from './sim/room';
+import { DELHI_DAYS_BEFORE, DELHI_WEEK, type WeatherDay } from '../data/delhiWeek';
+import { CITIES, type Habit, MONTHS, runCity, runDay, TARIFF } from './sim/room';
 
 /** Indian grid average emission factor, kg CO2 per kWh: CEA CO2 Baseline Database (Central Electricity Authority). */
 export const CO2_KG_PER_KWH = 0.71;
@@ -16,22 +17,48 @@ export interface SavingsEstimate {
   seasonRs: number;
   /** Hours above the comfort limit in a season with ThandaGrid. */
   hotHours: number;
-  /** Month shown for "a typical week": this month in season, otherwise May. */
-  weekMonthIndex: number;
-  weekDailyRs: number;
-  weekDailyKwh: number;
+  /** One real week of Delhi weather, each day run through the same model. */
+  week: WeekDay[];
+  weekRs: number;
+  weekKwhSaved: number;
+  weekHotHours: number;
+}
+
+export interface WeekDay extends WeatherDay {
+  kwhSaved: number;
+  rs: number;
+}
+
+/** The room keeps its warmth from one day to the next, so the days run in order. */
+function runWeek(mode: Habit): { kwh: number[]; hotHours: number } {
+  let ta = 30;
+  let tm = 31;
+  let hotMinutes = 0;
+  const kwh: number[] = [];
+  [...DELHI_DAYS_BEFORE, ...DELHI_WEEK].forEach((w, i) => {
+    const day = runDay(w.max, w.min, CITIES.Delhi.humid, mode, ta, tm);
+    ta = day.ta;
+    tm = day.tm;
+    if (i < DELHI_DAYS_BEFORE.length) return;
+    kwh.push(day.P.reduce((sum, watts) => sum + watts, 0) / 60 / 1000);
+    hotMinutes += day.unc;
+  });
+  return { kwh, hotHours: hotMinutes / 60 };
 }
 
 let cache: SavingsEstimate | null = null;
 
-export function savingsEstimate(date = new Date()): SavingsEstimate {
+export function savingsEstimate(): SavingsEstimate {
   if (cache) return cache;
   const base = runCity('Delhi', 'base');
   const tg = runCity('Delhi', 'tg');
   const monthlyKwhSaved = base.monthlyKwh.map((b, i) => b - tg.monthlyKwh[i]);
-  const m = date.getMonth() - 3; // April = 0
-  const weekMonthIndex = m >= 0 && m <= 5 ? m : 1;
-  const dailyKwh = monthlyKwhSaved[weekMonthIndex] / DAYS[weekMonthIndex];
+  const weekBase = runWeek('base');
+  const weekTg = runWeek('tg');
+  const week = DELHI_WEEK.map((w, i) => {
+    const kwhSaved = weekBase.kwh[i] - weekTg.kwh[i];
+    return { ...w, kwhSaved, rs: Math.round(kwhSaved * TARIFF) };
+  });
   cache = {
     months: MONTHS,
     monthlyKwhSaved,
@@ -39,9 +66,10 @@ export function savingsEstimate(date = new Date()): SavingsEstimate {
     seasonKwhSaved: base.kwh - tg.kwh,
     seasonRs: Math.round((base.kwh - tg.kwh) * TARIFF),
     hotHours: tg.uncHours,
-    weekMonthIndex,
-    weekDailyRs: dailyKwh * TARIFF,
-    weekDailyKwh: dailyKwh,
+    week,
+    weekRs: week.reduce((sum, d) => sum + d.rs, 0), // the same rupees the graph shows
+    weekKwhSaved: week.reduce((sum, d) => sum + d.kwhSaved, 0),
+    weekHotHours: weekTg.hotHours,
   };
   return cache;
 }

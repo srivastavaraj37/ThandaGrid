@@ -10,6 +10,22 @@ import { savedRoom } from "./supabase";
 import { currentReading, isFresh } from "./use-device";
 import { FEEDERS, forecastFeeder } from "./sim/fleet";
 import { runCity } from "./sim/room";
+import { savingsEstimate } from "../../family-app/src/lib/savingsModel";
+
+describe("Savings, one week of real weather", () => {
+  const est = savingsEstimate();
+  it("has seven days, Monday to Sunday, that add up to the total shown", () => {
+    expect(est.week.map((d) => new Date(d.date).getUTCDay())).toEqual([1, 2, 3, 4, 5, 6, 0]);
+    expect(est.week.reduce((s, d) => s + d.rs, 0)).toBe(est.weekRs);
+  });
+  it("follows the weather: the hot start saves more than the cooler end", () => {
+    expect(est.week.map((d) => d.rs)).toEqual([16, 15, 15, 13, 11, 10, 9]);
+  });
+  it("leaves the season estimate as it was", () => {
+    expect(est.seasonRs).toBe(1977);
+    expect(est.monthlyRs).toEqual([274, 367, 371, 338, 329, 298]);
+  });
+});
 
 describe("family app (family-app) shares the tested logic", () => {
   const read = (p: string) => readFileSync(resolve(__dirname, p), "utf8").replace(/\r/g, "");

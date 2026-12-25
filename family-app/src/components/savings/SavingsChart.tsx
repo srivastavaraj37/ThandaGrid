@@ -10,6 +10,7 @@ const PADDING_Y = 16;
 /** room at both ends, so the first and last month and their names are fully visible */
 const PADDING_X = 20;
 const LABELS = 24;
+const NOTES = 20;
 
 interface Point {
   x: number;
@@ -19,6 +20,8 @@ interface Point {
 interface Props {
   values: number[];
   labels: string[];
+  /** a second small line under each label, such as the day's highest temperature */
+  notes?: string[];
   selected: number | null;
   onSelect: (index: number) => void;
   accessibilityLabelFor?: (index: number) => string;
@@ -42,7 +45,7 @@ function smoothLine(points: Point[]): string {
   return path;
 }
 
-export function SavingsChart({ values, labels, selected, onSelect, accessibilityLabelFor }: Props) {
+export function SavingsChart({ values, labels, notes, selected, onSelect, accessibilityLabelFor }: Props) {
   const colors = useColors();
   const [width, setWidth] = useState(320);
 
@@ -66,7 +69,7 @@ export function SavingsChart({ values, labels, selected, onSelect, accessibility
 
   return (
     <View
-      style={styles.chart}
+      style={[styles.chart, notes && styles.chartWithNotes]}
       onLayout={(event) => setWidth(Math.max(1, event.nativeEvent.layout.width))}>
       <Svg width={width} height={HEIGHT} viewBox={`0 0 ${width} ${HEIGHT}`}>
         <Defs>
@@ -125,6 +128,18 @@ export function SavingsChart({ values, labels, selected, onSelect, accessibility
             {labels[index]}
           </T>
         ))}
+        {notes
+          ? points.map((point, index) => (
+              <T
+                key={`note-${index}`}
+                variant="caption"
+                tone={index === selected ? 'blue' : 'faint'}
+                numberOfLines={1}
+                style={[styles.label, styles.note, { left: point.x - step / 2, width: step }]}>
+                {notes[index]}
+              </T>
+            ))
+          : null}
       </View>
     </View>
   );
@@ -132,6 +147,8 @@ export function SavingsChart({ values, labels, selected, onSelect, accessibility
 
 const styles = StyleSheet.create({
   chart: { height: HEIGHT + LABELS },
+  chartWithNotes: { height: HEIGHT + LABELS + NOTES },
   hitTarget: { position: 'absolute', top: 0, height: HEIGHT + LABELS },
   label: { position: 'absolute', top: HEIGHT + 4, textAlign: 'center', pointerEvents: 'none' },
+  note: { top: HEIGHT + 4 + NOTES },
 });

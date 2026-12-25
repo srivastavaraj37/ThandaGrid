@@ -168,7 +168,7 @@ export default function SaathiScreen() {
     lines.push(
       `Tonight: pre-cool from ${formatClock(plan.precoolAt)}, peak ${formatClock(plan.peakStart)} to ${formatClock(plan.peakEnd)}; this home returns to 27 °C at ${formatClock(23 * 60 + (telemetry.slot ?? 0))}`,
       `DISCOM grid help now: ${activeGridHelp ? `yes, until ${activeGridHelp.untilLabel}` : 'no'}. Grid credits earned so far: ${totalCredits}`,
-      `SIMULATED savings estimate for a summer season: about Rs ${est.seasonRs} (${Math.round(est.seasonKwhSaved)} kWh), compared with 22 °C and the fan off. In a typical week of ${new Date(2026, 3 + est.weekMonthIndex, 15).toLocaleDateString('en-IN', { month: 'long' })}: about Rs ${Math.round(est.weekDailyRs * 7)}.`,
+      `SIMULATED savings estimate for a summer season: about Rs ${est.seasonRs} (${Math.round(est.seasonKwhSaved)} kWh), compared with 22 °C and the fan off. With the real Delhi weather of 25 to 31 May 2026: about Rs ${est.weekRs} in that week, Rs ${Math.max(...est.week.map((d) => d.rs))} on the best day and Rs ${Math.min(...est.week.map((d) => d.rs))} on the lowest.`,
       'There is no power meter yet, so exact savings for this home are not known.',
     );
     return lines.filter(Boolean).join('\n');

@@ -29,6 +29,12 @@ const SOURCES: { name: string; kind: Kind; what: string; where: string }[] = [
     where: "DISCOM peak forecast",
   },
   {
+    name: "Open-Meteo weather archive",
+    kind: "real",
+    what: "Highest and lowest temperature in Delhi for each day of 25 to 31 May 2026 (weather model history, not one station's thermometer). Only the weather is real: the savings worked out from it by our room model are simulated.",
+    where: "Family app, Savings, One week",
+  },
+  {
     name: "Room model (simulation/roomsim.py, ported to TypeScript)",
     kind: "simulated",
     what: "Two-node thermal model of a 12 × 12 ft bedroom with a 1.5 ton inverter split AC. Calibrated so the baseline uses about 1,000 kWh a season, the BEE label energy of a 3 star 1.5 ton inverter AC. The TypeScript port matches the Python to within 0.0001%.",
