@@ -1624,21 +1624,49 @@ void pollDrOverHttps() {
 }
 
 // Saves one row on the website. If there is no memory for a second secure connection after all, MQTT is closed for the few
-// seconds this takes and opens again right after, at most once a minute, so nothing the family did is lost.
+// seconds this takes and opens again right after, at most once a minute.
+// An event that could not be saved goes back to the front and is tried again: what the family did is not dropped. A reading
+// is not: the next one is a minute away. The family's answer to the DISCOM does not wait for the minute to pass.
+uint32_t keptMs = 0, keptWait = 0;              // no web posts until keptWait ms after keptMs
+bool postsWait() { return millis() - keptMs < keptWait; }
+void keepEvent(const String& body, uint32_t wait) {
+  CloudOut m{nullptr, strdup(body.c_str()), false};
+  if (!m.body || xQueueSendToFront(cloudPostQ, &m, 0) != pdTRUE) free(m.body);
+  keptMs = millis(); keptWait = wait;
+}
+bool isEventRow(const String& body) { return body.indexOf("\"kind\":\"event\"") >= 0; }
+
+void saveOrKeep(const String& body) {
+  if ((postJson(body) && webLastCode < 500) || !isEventRow(body)) return;
+  keepEvent(body, 5000);
+}
+
 void saveOnWebsite(const String& body) {
   static uint32_t lastPause = 0;
+  const bool answer = body.indexOf("EVENT_REPLY") >= 0;
+  const bool noRoom = cloudUp && !webMem[0];     // a second secure connection cannot open: do not lose time trying
   lendWebMem();
-  bool answered = postJson(body);
-  if (!answered && cloudUp && (!lastPause || millis() - lastPause > 60000UL)) {
+  if (!cloudUp) { saveOrKeep(body); return; }
+  if (!noRoom && postJson(body) && (webLastCode < 500 || !isEventRow(body))) { keepWebMem(); return; }
+  if (answer || !lastPause || millis() - lastPause > 60000UL) {
     lastPause = millis();
     Serial.println("[http] MQTT closed for a moment to save on the website");
+    CloudOut o;                                  // what is waiting to be published goes first
+    while (xQueueReceive(cloudOutQ, &o, 0) == pdTRUE) { mqtt.publish(o.topic, o.body, o.retain); free(o.topic); free(o.body); }
+    vTaskDelay(pdMS_TO_TICKS(60));
     mqtt.disconnect();
     mqttNet.stop();
     cloudUp = false;
-    postJson(body);
+    saveOrKeep(body);
     CloudOut m;
-    while (xQueueReceive(cloudPostQ, &m, 0) == pdTRUE) { postJson(String(m.body)); free(m.topic); free(m.body); }
+    for (int n = uxQueueMessagesWaiting(cloudPostQ); n > 0 && !postsWait(); n--) {
+      if (xQueueReceive(cloudPostQ, &m, 0) != pdTRUE) break;
+      saveOrKeep(String(m.body));
+      free(m.topic); free(m.body);
+    }
     lastMqttTry = millis() - 20000UL;            // connect again at once
+  } else if (isEventRow(body)) {                 // MQTT was closed less than a minute ago: this event waits its turn
+    keepEvent(body, 2000);
   }
   if (cloudUp) keepWebMem();
 }
@@ -1671,7 +1699,7 @@ void cloudTask(void*) {
       free(m.topic); free(m.body);
     }
     pollDrOverHttps();
-    if (xQueueReceive(cloudPostQ, &m, 0) == pdTRUE) {
+    if (!postsWait() && xQueueReceive(cloudPostQ, &m, 0) == pdTRUE) {
       String body(m.body);
       free(m.topic); free(m.body);
       saveOnWebsite(body);

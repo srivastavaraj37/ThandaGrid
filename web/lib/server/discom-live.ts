@@ -15,6 +15,12 @@ const ROWS = 60;
 
 export const hasHomes = (feeder: string) => !!PUCKS[feeder]?.length;
 
+/** The pucks that can still answer a request running now. */
+export const waitingPucks = (live: AllLive) =>
+  Object.entries(live).flatMap(([feeder, f]) =>
+    f.request && f.request.yes + f.request.no < f.homes ? (PUCKS[feeder] ?? []).map((puck) => ({ puck, start: f.request!.start })) : [],
+  );
+
 interface Saved {
   ts: string;
   detail: string | null;

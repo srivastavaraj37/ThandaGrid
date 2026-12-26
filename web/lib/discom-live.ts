@@ -33,6 +33,8 @@ const EVERY_MS = 10_000;
 const ANSWERS_MS = 1500;
 const LATE_ANSWERS_MS = 4000;
 const FRESH_S = 15 * 60;
+/** The server listens to the pucks for 50 s at a time; the next listener starts before the last one stops. */
+const LISTEN_MS = 45_000;
 
 export function nextLook(live: AllLive | null, now: number): number {
   const waiting = Object.values(live ?? {}).flatMap((f) => (f.request && f.request.yes + f.request.no < f.homes ? [f.request] : []));
@@ -40,10 +42,17 @@ export function nextLook(live: AllLive | null, now: number): number {
   return waiting.some((r) => now - r.start < FRESH_S) ? ANSWERS_MS : LATE_ANSWERS_MS;
 }
 
+/** Names the fresh requests that still wait for a home, "" when there is none. */
+export const waitingFor = (live: AllLive | null, now: number) =>
+  Object.entries(live ?? {})
+    .flatMap(([id, f]) => (f.request && f.request.yes + f.request.no < f.homes && now - f.request.start < FRESH_S ? [`${id}-${f.request.start}`] : []))
+    .join();
+
 export function useFeedersLive() {
   const [live, setLive] = useState<AllLive | null>(null);
   const [failed, setFailed] = useState(false);
   const [every, setEvery] = useState(EVERY_MS);
+  const [waiting, setWaiting] = useState("");
   const newest = useRef(0);
   const asking = useRef(false);
 
@@ -58,6 +67,7 @@ export function useFeedersLive() {
     if (!r.ok) return setEvery(EVERY_MS);
     setLive(r.data.feeders);
     setEvery(nextLook(r.data.feeders, Date.now() / 1000));
+    setWaiting(waitingFor(r.data.feeders, Date.now() / 1000));
   }, []);
 
   useEffect(() => void refresh(), [refresh]);
@@ -72,6 +82,23 @@ export function useFeedersLive() {
       document.removeEventListener("visibilitychange", tick);
     };
   }, [refresh, every]);
+
+  // an answer is on screen the moment the puck sends it, not when it has been saved
+  useEffect(() => {
+    if (!waiting) return;
+    const left = new AbortController();
+    const listen = async () => {
+      if (document.visibilityState !== "visible") return;
+      const r = await discomCall<{ heard: boolean }>("answers", undefined, left.signal);
+      if (!left.signal.aborted && r.ok && r.data.heard) void refresh();
+    };
+    void listen();
+    const t = setInterval(listen, LISTEN_MS);
+    return () => {
+      clearInterval(t);
+      left.abort();
+    };
+  }, [waiting, refresh]);
 
   return { live, failed, refresh };
 }

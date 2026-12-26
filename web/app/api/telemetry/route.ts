@@ -3,6 +3,7 @@
 
 import { config } from "@/lib/config";
 import { isTelemetry, type DeviceEvent } from "@/lib/contract";
+import { saveEventOnce } from "@/lib/server/answers";
 import { json, preflight, rateLimited } from "@/lib/server/http";
 import { serverInsert, serverSelect } from "@/lib/server/supabaseAdmin";
 import { rowToTelemetry, savedRoom, telemetryToRow, type TelemetryRow } from "@/lib/supabase";
@@ -31,7 +32,7 @@ export async function POST(req: Request) {
     if (body.kind === "event") {
       const e = body as unknown as DeviceEvent;
       if (!EVENT_TYPES.has(e.type)) return json(req, { error: "unknown event type" }, 400);
-      await serverInsert("events", {
+      await saveEventOnce({
         device_id: deviceId,
         ts: new Date((e.ts > 1e12 ? e.ts : e.ts * 1000) || Date.now()).toISOString(),
         type: e.type,
