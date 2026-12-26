@@ -2,20 +2,19 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { CartesianGrid, Label, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { LiveBadge, OfflineBadge } from "@/components/ui/badges";
 import { SiteFooter } from "@/components/site/site-footer";
 import { SiteHeader } from "@/components/site/site-header";
-import { useCssColors } from "@/components/theme-toggle";
+import { Plot } from "@/components/site/plot";
 import { config } from "@/lib/config";
 import type { DeviceEvent, DeviceMode } from "@/lib/contract";
 import { cn } from "@/lib/format";
 import type { EventRow, TelemetryRow } from "@/lib/supabase";
 import { useDevice } from "@/lib/use-device";
+import { RoomDial } from "./room-dial";
 
 const MODE_LABEL: Record<DeviceMode, string> = {
   OFF: "AC off",
-  NORMAL: "Normal 27 °C",
+  NORMAL: "Normal",
   PRE_COOL: "Pre-cool",
   PEAK: "Peak save",
   EVENT: "Grid help",
@@ -47,7 +46,6 @@ const fmtTime = (ms: number, withDay = false) =>
 
 export function DeviceApp() {
   const dev = useDevice();
-  const colors = useCssColors(["chart-tg", "chart-base", "ink-soft", "line", "surface", "ink"] as const);
   const [range, setRange] = useState<(typeof RANGES)[number]["id"]>("24h");
   const [rows, setRows] = useState<TelemetryRow[]>([]);
   const [events, setEvents] = useState<EventRow[]>([]);
@@ -99,31 +97,48 @@ export function DeviceApp() {
 
   const lastSeen = dev.receivedAt ?? (rows.length ? new Date(rows[rows.length - 1].ts).getTime() : null);
   const latest = tel ?? null;
-  const span = chart.length > 1 ? chart[chart.length - 1].t - chart[0].t : 0;
+  const sensor = dev.telemetry?.sensor ?? rows.at(-1)?.sensor;
 
   return (
     <div className="min-h-dvh bg-canvas">
       <SiteHeader />
-      <main className="wrap flex flex-col gap-10 pt-10">
-        <div className="max-w-2xl">
-          <h1 className="m-0 text-4xl leading-tight font-semibold">The real ThandaPuck</h1>
-          <p className="m-0 mt-2 text-lg text-ink-soft">
-            This is our breadboard prototype, {config.deviceId}, in a real room. Everything here comes from the device itself.
-          </p>
-        </div>
-        <section className="flex flex-col gap-5 border-t border-line pt-6">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            {tel ? <LiveBadge /> : <OfflineBadge />}
-            <span className="text-base text-ink-soft">
-              {tel
-                ? `Reading from ${fmtTime(dev.receivedAt!)}, updates ${dev.via === "saved" ? "about once a minute" : "every few seconds"}`
-                : !dev.configured
-                  ? "Live connection (MQTT) is not set up on this build"
-                  : lastSeen
-                    ? `Device offline, last seen at ${fmtTime(lastSeen, true)}`
-                    : "Device offline, no reading received yet"}
-            </span>
+      <main>
+        <section className={cn("device-band", tel && "device-live")}>
+          <div className={cn("wrap grid items-center gap-x-16 gap-y-10 py-10 md:py-14", latest ? "lg:grid-cols-[minmax(0,1fr)_25rem_minmax(0,15rem)]" : "lg:grid-cols-[minmax(0,1fr)_25rem] lg:pr-28")}>
+            <div className="flex flex-col gap-5">
+              <h1 className="m-0 text-5xl leading-[1.02] font-semibold text-balance md:text-6xl">The real ThandaPuck</h1>
+              <p className="m-0 max-w-md text-lg">
+                Our breadboard prototype, {config.deviceId}, in a real room. Everything here comes from the device itself.
+              </p>
+              <p className="m-0 flex items-start gap-2.5" role="status">
+                <span aria-hidden className={cn("mt-1.5 h-3 w-3 shrink-0 rounded-full", tel ? "bg-[var(--dial)]" : "border-2 border-current")} />
+                <span>
+                  {tel
+                    ? `Live device. Reading from ${fmtTime(dev.receivedAt!)}, updates ${dev.via === "saved" ? "about once a minute" : "every few seconds"}.`
+                    : !dev.configured
+                      ? "The live connection (MQTT) is not set up on this build."
+                      : lastSeen
+                        ? `Last seen at ${fmtTime(lastSeen, true)}.`
+                        : "No reading received yet."}
+                </span>
+              </p>
+            </div>
+            <RoomDial
+              roomC={latest?.roomC ?? null}
+              setC={latest?.acOn ? latest.setC : null}
+              note={latest ? "in the room now" : "We never fill the gap with an estimate."}
+            />
+            {latest && (
+              <dl className="m-0 grid grid-cols-2 gap-x-8 gap-y-6 sm:grid-cols-3 lg:grid-cols-1">
+                <Value label="AC is set to" value={latest.acOn ? `${latest.setC} °C` : "Off"} sub={latest.irSent && dev.via === "mqtt" ? "command just sent" : MODE_LABEL[latest.mode]} />
+                <Value label="Fan" value={["Off", "Low", "Medium"][latest.fan] ?? String(latest.fan)} />
+                <Value label="Humidity" value={`${Math.round(latest.roomRH)}%`} sub={latest.roomRH >= 70 ? "humid: setting 1 °C lower" : undefined} />
+              </dl>
+            )}
           </div>
+        </section>
+
+        <div className="wrap flex flex-col gap-4 pt-6">
           {tel?.test && (
             <div className="rounded-md bg-amber/15 px-4 py-2.5 text-base font-semibold text-amber-ink">
               TEST{typeof tel.minute === "number" ? `, test clock ${String(Math.floor(tel.minute / 60)).padStart(2, "0")}:${String(tel.minute % 60).padStart(2, "0")}` : ""}: the family is
@@ -137,31 +152,19 @@ export function DeviceApp() {
               its simulated evening clock (DEMO_MODE). Sensor readings are still real.
             </div>
           )}
-          {latest ? (
-            <div className="grid grid-cols-2 gap-x-8 gap-y-6 md:grid-cols-4">
-              <Value label="Room temperature" value={`${latest.roomC} °C`} sub={latest.sensor === "DHT11" ? "DHT11, 1 °C steps" : latest.sensor} />
-              <Value label="Humidity" value={`${Math.round(latest.roomRH)}%`} sub={latest.roomRH >= 70 ? "humid: setting 1 °C lower" : "relative humidity"} />
-              <Value label="AC" value={latest.acOn ? `${latest.setC} °C` : "Off"} sub={latest.irSent && dev.via === "mqtt" ? "IR command just sent" : "set temperature"} />
-              <Value label="Fan" value={["Off", "Low", "Medium"][latest.fan] ?? String(latest.fan)} sub={`Mode: ${MODE_LABEL[latest.mode]}`} />
-            </div>
-          ) : (
-            <p className="m-0 rounded-md bg-surface-2 px-4 py-5">
-              The device is offline, so there are no live values to show. We never fill the gap with an estimate.
-            </p>
-          )}
-          <dl className="m-0 grid grid-cols-2 gap-x-6 gap-y-2 text-base md:grid-cols-4">
+          <dl className="m-0 grid grid-cols-2 gap-x-6 gap-y-4 border-b border-line pb-6 md:grid-cols-4">
             <Info label="Firmware" value={dev.telemetry?.fw ?? rows.at(-1)?.fw ?? "–"} />
-            <Info label="Sensor" value={dev.telemetry?.sensor ?? rows.at(-1)?.sensor ?? "–"} />
+            <Info label="Sensor" value={sensor === "DHT11" ? "DHT11, within 2 °C" : (sensor ?? "–")} />
             <Info label="11 PM return slot" value={dev.telemetry ? `+${dev.telemetry.slot} min` : "–"} />
             <Info label="Feeder" value="Feeder 1 (simulated)" />
           </dl>
-        </section>
+        </div>
 
-        <section className="flex flex-col gap-5 border-t border-line pt-6">
+        <section className="wrap flex flex-col gap-6 pt-14 md:pt-20">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-col">
-              <h2 className="m-0 text-2xl font-semibold">Room and AC history</h2>
-              <span className="text-base text-ink-soft">Real readings, saved once a minute. Not smoothed.</span>
+              <h2 className="m-0 text-3xl leading-[1.1] font-semibold md:text-[2.75rem]">Room and AC history</h2>
+              <span className="mt-2 text-lg text-ink-soft">Real readings, saved once a minute. Not smoothed.</span>
             </div>
             <div role="radiogroup" aria-label="Time range" className={cn("flex rounded-md bg-surface-2 p-1", state === "private" && "hidden")}>
               {RANGES.map((r) => (
@@ -171,7 +174,7 @@ export function DeviceApp() {
                   role="radio"
                   aria-checked={range === r.id}
                   onClick={() => setRange(r.id)}
-                  className={cn("min-h-10 rounded-lg px-3 text-base", range === r.id ? "bg-surface font-semibold dark:bg-[#2c3236] shadow-sm" : "font-semibold text-ink-soft")}
+                  className={cn("min-h-10 rounded-lg px-3 text-base", range === r.id ? "bg-surface font-semibold dark:bg-[#434c51] shadow-sm" : "font-semibold text-ink-soft")}
                 >
                   {r.label}
                 </button>
@@ -179,55 +182,23 @@ export function DeviceApp() {
             </div>
           </div>
           {state === "private" ? (
-            <p className="m-0 max-w-2xl">
-              A room&apos;s history shows when people are home, so it is private. Reviewers can see it for our own test device after they{" "}
-              <Link href="/discom/login" className="link">
-                sign in
+            <div className="flex flex-col items-start gap-5 bg-surface-2 p-6 md:flex-row md:items-center md:justify-between md:p-8">
+              <p className="m-0 max-w-2xl text-lg">
+                A room&apos;s history shows when people are home, so it is private. Reviewers can see it for our own test device after
+                they sign in.
+              </p>
+              <Link href="/discom/login" className="btn btn-main btn-go shrink-0">
+                Sign in
               </Link>
-              .
-            </p>
+            </div>
           ) : state === "error" ? (
             <Empty text="The history could not be loaded. Reload the page to try again." />
           ) : chart.length < 2 ? (
             <Empty text={state === "loading" ? "Loading history…" : "No readings in this time range."} />
           ) : (
-            <figure className="m-0 flex flex-col gap-2">
-              <figcaption className="text-base font-semibold">Room temperature and AC setting (°C)</figcaption>
-              <div className="h-80">
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={chart} margin={{ top: 8, right: 12, bottom: 22, left: 0 }}>
-                    <CartesianGrid stroke={colors.line} vertical={false} />
-                    <XAxis
-                      dataKey="t"
-                      type="number"
-                      domain={["dataMin", "dataMax"]}
-                      tickFormatter={(v: number) => fmtTime(v, span > 36 * 3600_000)}
-                      tick={{ fill: colors["ink-soft"], fontSize: 14 }}
-                      stroke={colors.line}
-                    >
-                      <Label value="Time (IST)" position="insideBottom" offset={-14} fill={colors["ink-soft"]} fontSize={14} />
-                    </XAxis>
-                    <YAxis domain={["dataMin - 1", "dataMax + 1"]} tick={{ fill: colors["ink-soft"], fontSize: 14 }} stroke={colors.line} width={44} allowDecimals={false}>
-                      <Label value="°C" angle={-90} position="insideLeft" offset={12} fill={colors["ink-soft"]} fontSize={14} />
-                    </YAxis>
-                    <Tooltip
-                      labelFormatter={(v) => fmtTime(Number(v), true)}
-                      formatter={(v, n) => [`${v} °C`, String(n)]}
-                      contentStyle={{ background: colors.surface, border: `1px solid ${colors.line}`, borderRadius: 6, color: colors.ink }}
-                    />
-                    <Legend wrapperStyle={{ fontSize: 15, paddingTop: 18 }} />
-                    <Line name="Room (sensor)" dataKey="room" type="stepAfter" stroke={colors["chart-tg"]} strokeWidth={2.5} dot={false} isAnimationActive={false} />
-                    <Line name="AC set" dataKey="set" type="stepAfter" stroke={colors["chart-base"]} strokeWidth={2} strokeDasharray="5 4" dot={false} connectNulls={false} isAnimationActive={false} />
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
-              <span className="mt-3 text-base font-semibold">Mode</span>
-              <div className="flex h-5 overflow-hidden rounded-md" role="img" aria-label="Device mode over time">
-                {modeStrip.map((s, i) => (
-                  <div key={i} title={`${MODE_LABEL[s.mode]}, ${fmtTime(s.from)} to ${fmtTime(s.to)}`} style={{ flex: Math.max(1, s.to - s.from), background: MODE_BG[s.mode] }} />
-                ))}
-              </div>
-              <ul className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-base text-ink-soft">
+            <figure className="m-0 flex flex-col gap-3">
+              <History chart={chart} modes={modeStrip} />
+              <ul className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 pl-12 text-ink-soft md:pl-14">
                 {[...new Set(modeStrip.map((s) => s.mode))].map((m) => (
                   <li key={m} className="flex items-center gap-1.5">
                     <span className="h-3 w-3 rounded-sm" style={{ background: MODE_BG[m] }} /> {MODE_LABEL[m]}
@@ -238,19 +209,17 @@ export function DeviceApp() {
           )}
         </section>
 
-        <section className={cn("flex flex-col gap-3 border-t border-line pt-6", state !== "open" && "hidden")}>
-          <h2 className="m-0 text-2xl font-semibold">Event log</h2>
+        <section className={cn("wrap flex flex-col gap-5 pt-14 md:pt-20", state !== "open" && "hidden")}>
+          <h2 className="m-0 text-3xl leading-[1.1] font-semibold md:text-[2.75rem]">What the puck did</h2>
           {allEvents.length === 0 ? (
             <Empty text="No events yet. IR commands, family overrides, comfort guard and DISCOM events appear here." />
           ) : (
             <ol className="m-0 flex list-none flex-col p-0">
               {allEvents.slice(0, allShown ? undefined : 10).map((e, i) => (
-                <li key={i} className="flex items-start gap-3 border-b border-line py-2.5 last:border-0">
-                  <div className="flex min-w-0 flex-col">
-                    <span className="text-base font-semibold">{e.type.replaceAll("_", " ").toLowerCase().replace(/^ir\b/, "IR").replace(/^\w/, (c) => c.toUpperCase())}</span>
-                    {e.detail && <span className="text-base break-words text-ink-soft">{e.detail.replace(/\s*\[y=[^\]]*\]/, "")}</span>}
-                  </div>
-                  <span className="ml-auto shrink-0 text-base text-ink-soft">{fmtTime(e.ms, true)}</span>
+                <li key={i} className="grid gap-x-8 gap-y-0.5 border-b border-line py-3.5 md:grid-cols-[11rem_15rem_minmax(0,1fr)]">
+                  <span className="text-ink-soft">{fmtTime(e.ms, true)}</span>
+                  <span className="text-lg font-semibold">{e.type.replaceAll("_", " ").toLowerCase().replace(/^ir\b/, "IR").replace(/^\w/, (c) => c.toUpperCase())}</span>
+                  <span className="break-words">{e.detail?.replace(/\s*\[y=[^\]]*\]/, "")}</span>
                 </li>
               ))}
             </ol>
@@ -267,12 +236,52 @@ export function DeviceApp() {
   );
 }
 
+type Reading = { t: number; room: number; set: number | null };
+
+function History({ chart, modes }: { chart: Reading[]; modes: { mode: DeviceMode; from: number; to: number }[] }) {
+  const from = chart[0].t;
+  const span = chart[chart.length - 1].t - from;
+  const temps = chart.flatMap((p) => (p.set === null ? [p.room] : [p.room, p.set]));
+  const lo = Math.floor(Math.min(...temps)) - 2;
+  const hi = Math.ceil(Math.max(...temps)) + 2;
+  const step = hi - lo > 12 ? 4 : 2;
+  const grid = Array.from({ length: hi - lo }, (_, i) => lo + 1 + i).filter((v) => v % step === 0);
+  const setAt = chart.findLastIndex((p) => p.set !== null);
+  const roomAt = Math.floor(chart.length * 0.12);
+  return (
+    <>
+      <Plot
+        label="Room temperature and AC setting over time"
+        className="h-80 md:h-[27rem]"
+        xs={chart.map((p) => p.t)}
+        range={[lo, hi]}
+        grid={grid}
+        unit="°C"
+        ticks={[0, 0.25, 0.5, 0.75, 1].filter((k) => span > 0 || k === 0).map((k) => ({ x: from + k * span, label: k % 0.5 === 0 ? fmtTime(from + k * span, span > 36 * 3600_000) : "" }))}
+        time={(t) => fmtTime(t, true)}
+        format={String}
+        series={[
+          { name: "Room", color: "var(--chart-tg)", fill: "var(--room-area)", step: true, values: chart.map((p) => p.room), tag: { at: roomAt, text: "Room (sensor)", align: "left" } },
+          { name: "AC set", color: "var(--chart-base)", dash: "7 5", step: true, values: chart.map((p) => p.set), tag: setAt < 0 ? undefined : { at: setAt, text: "AC set", align: "right", below: true } },
+        ]}
+      />
+      <div className="ml-12 flex h-6 md:ml-14" role="img" aria-label="Device mode over time">
+        {modes.map((s, i) => (
+          <div key={i} title={`${MODE_LABEL[s.mode]}, ${fmtTime(s.from)} to ${fmtTime(s.to)}`} style={{ flex: Math.max(1, s.to - s.from), background: MODE_BG[s.mode] }} />
+        ))}
+      </div>
+    </>
+  );
+}
+
 function Value({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
-    <div className="flex flex-col">
-      <span className="text-ink-soft">{label}</span>
-      <span className="text-4xl leading-tight font-semibold">{value}</span>
-      {sub && <span className="text-ink-soft">{sub}</span>}
+    <div>
+      <dt>{label}</dt>
+      <dd className="m-0">
+        <span className="block text-4xl leading-tight font-semibold">{value}</span>
+        {sub && <span>{sub}</span>}
+      </dd>
     </div>
   );
 }

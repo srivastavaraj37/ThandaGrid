@@ -143,7 +143,7 @@ export default function SaathiScreen() {
       lines[2] = `The puck is not sending now. The readings below are OLD, from ${clockOf(telemetry.ts)}. Say they are old; never call them current.`;
     }
     const readings = [
-      `Room temperature: ${toDisplayTemp(telemetry.temp, settings.unit)} °${unit}${telemetry.sensor === 'DHT11' ? ' (DHT11 sensor, whole degrees)' : ''}`,
+      `Room temperature: ${toDisplayTemp(telemetry.temp, settings.unit)} °${unit}${telemetry.sensor === 'DHT11' ? ' (DHT11 sensor, accurate to about 2 degrees)' : ''}`,
       `Humidity: ${Math.round(telemetry.humidity)}%`,
       `AC: ${telemetry.acOn ? `on, set to ${toDisplayTemp(telemetry.setTemp, settings.unit)} °${unit}${telemetry.pendingSet === undefined ? '' : ` (family chose ${toDisplayTemp(telemetry.pendingSet, settings.unit)} °${unit}, the AC gets it within 5 minutes)`}` : 'off'}; ceiling fan: ${telemetry.fan}`,
       telemetry.puckMode ? `Comfort rule now: ${MODE_WORDS[telemetry.puckMode] ?? telemetry.puckMode}` : '',

@@ -2,7 +2,7 @@ import Constants from 'expo-constants';
 import { useEffect, useRef, useState } from 'react';
 import { router, type Href } from 'expo-router';
 import { ChevronRight } from 'lucide-react-native';
-import { Linking, Platform, Pressable, StyleSheet, Switch, View } from 'react-native';
+import { Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { radii, spacing, type Palette, useThemedStyles, useColors } from '@/theme';
 import { haptic } from '@/lib/haptics';
 import { puckView } from '@/lib/liveState';
@@ -14,6 +14,7 @@ import { Screen } from '@/components/layout/Screen';
 import { PuckQrCode } from '@/components/setup/PuckQrCode';
 import { BottomSheet } from '@/components/ui/BottomSheet';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
+import { Toggle } from '@/components/ui/Toggle';
 import { T } from '@/components/ui/T';
 import { TextField } from '@/components/ui/TextField';
 
@@ -142,14 +143,12 @@ export default function SettingsScreen() {
           </View>
           <View style={[styles.row, styles.rowDivider]}>
             <T variant="body">{t('settings.notifications')}</T>
-            <Switch
+            <Toggle
               value={settings.notifications}
               onValueChange={(value) => {
                 haptic.tap();
                 updateSettings({ notifications: value });
               }}
-              trackColor={{ false: colors.ink20, true: colors.blue }}
-              thumbColor={colors.creamLight}
               accessibilityLabel={t('settings.notifications')}
             />
           </View>
@@ -321,14 +320,12 @@ export default function SettingsScreen() {
                       : t('settings.cloudWaiting')}
                 </T>
               </View>
-              <Switch
+              <Toggle
                 value={settings.cloudComfort !== false}
                 onValueChange={(value) => {
                   haptic.tap();
                   updateSettings({ cloudComfort: value });
                 }}
-                trackColor={{ false: colors.ink20, true: colors.blue }}
-                thumbColor={colors.creamLight}
                 accessibilityLabel={t('settings.cloudTitle')}
               />
             </View>
@@ -379,14 +376,12 @@ export default function SettingsScreen() {
                   Simulated puck and Bluetooth setup, labelled Demo on Home
                 </T>
               </View>
-              <Switch
+              <Toggle
                 value={settings.mockMode}
                 onValueChange={(value) => {
                   haptic.tap();
                   updateSettings({ mockMode: value });
                 }}
-                trackColor={{ false: colors.ink20, true: colors.blue }}
-                thumbColor={colors.creamLight}
                 accessibilityLabel="Demo puck"
               />
             </View>

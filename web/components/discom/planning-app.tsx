@@ -11,14 +11,13 @@ import type { DiscomUser } from "@/lib/discom-roles";
 import { useShortcuts } from "@/lib/shortcuts";
 import { BriefCard } from "./brief-card";
 import { ForecastCard } from "./forecast-card";
-import { clockLabel, cn, fmtInt } from "@/lib/format";
+import { clockLabel, cn, fmt1, fmtInt } from "@/lib/format";
 import { ASK_UNTIL, EVENT_FROM, EVENT_TO, FEEDERS, type FeederResult, loadingPct, PEAK_FROM, PEAK_TO } from "@/lib/sim/fleet";
 import { CLOCK_MAX, type FeederEvent, useFleet, useSimClock } from "@/lib/use-fleet";
 import { AccountMenu } from "./account-menu";
 import { DiscomTabs } from "./discom-tabs";
 import { FeederCard } from "./feeder-card";
 import { LoadChart } from "./load-chart";
-import { PeakBars } from "./peak-bars";
 import { SavingsTable } from "./savings-table";
 
 /** AC load (kW) the feeder carries at index i, given the stagger setting and any active event. */
@@ -103,7 +102,7 @@ export function PlanningApp({ user }: { user: DiscomUser | null }) {
       <AppRuntime role="discom" />
       <SiteHeader account={user && <AccountMenu user={user} />} />
 
-      {!isDiscomApp && <DiscomTabs current="planning" />}
+      {!isDiscomApp && <DiscomTabs current="planning" role={user?.role} />}
 
       {/* The simulated clock drives everything on the page, so it stays in view */}
       <section aria-label="Simulated time" className="sticky top-16 z-20 border-b border-line bg-surface-2">
@@ -127,7 +126,8 @@ export function PlanningApp({ user }: { user: DiscomUser | null }) {
               max={CLOCK_MAX}
               value={idx}
               onChange={(e) => clock.setIndex(Number(e.target.value))}
-              className="h-7 w-full cursor-pointer accent-[var(--brand)]"
+              className="slider"
+              style={{ "--at": `${(idx / CLOCK_MAX) * 100}%` } as React.CSSProperties}
             />
             <span className="relative mx-2 h-5 text-base leading-5 text-ink-soft" aria-hidden>
               {[0, 120, 360, CLOCK_MAX].map((m, i) => (
@@ -147,7 +147,7 @@ export function PlanningApp({ user }: { user: DiscomUser | null }) {
 
       <main className="wrap grid grid-cols-[minmax(0,1fr)] gap-x-12 gap-y-8 pt-6 lg:grid-cols-[21rem_minmax(0,1fr)]">
         {/* Left: feeders, alerts */}
-        <div className="flex flex-col gap-5">
+        <div className="flex flex-col gap-5 lg:sticky lg:top-44 lg:self-start">
           <div>
             <h1 className="m-0 text-2xl font-semibold">Simulated feeders</h1>
             <p className="m-0 text-ink-soft">Transformer loading at {clockLabel(idx).replace(" ", "\u00a0")}</p>
@@ -198,12 +198,13 @@ export function PlanningApp({ user }: { user: DiscomUser | null }) {
           <section aria-labelledby="sel-title" className="flex flex-col gap-6">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <h2 id="sel-title" className="m-0 text-3xl leading-tight font-semibold">
+                <h2 id="sel-title" className="m-0 text-xl font-semibold">
                   {selDef.name}
+                  <span className="font-normal text-ink-soft">
+                    , {fmtInt(selDef.homes)} homes with an AC, {selDef.transformers}
+                  </span>
                 </h2>
-                <span className="text-ink-soft">
-                  {fmtInt(selDef.homes)} homes with an AC, {selDef.transformers}
-                </span>
+                <p className="m-0 mt-1 text-4xl leading-[1.08] font-semibold text-balance md:text-5xl">{sel ? `${fmt1(sel.stats.cutPct)}% lower evening peak` : "Simulating…"}</p>
               </div>
               <TrialButton className="hidden lg:flex" {...trial} />
             </div>
@@ -219,8 +220,6 @@ export function PlanningApp({ user }: { user: DiscomUser | null }) {
                     {selEvent.delta ? eventEffect(selEvent.delta, selEvent.startIdx) : "Simulating homes…"}
                   </div>
                 )}
-
-                <PeakBars basePeak={sel.stats.basePeak} tgPeak={sel.stats.tgPeak} cutPct={sel.stats.cutPct} />
 
                 <LoadChart
                   base={sel.base}
@@ -244,7 +243,7 @@ export function PlanningApp({ user }: { user: DiscomUser | null }) {
                     role="switch"
                     checked={stagger}
                     onChange={(e) => setStagger(e.target.checked)}
-                    className="h-7 w-12 shrink-0 cursor-pointer appearance-none rounded-full bg-line-strong transition-colors before:block before:h-6 before:w-6 before:translate-x-0.5 before:translate-y-0.5 before:rounded-full before:bg-white before:transition-transform checked:bg-brand checked:before:translate-x-[22px]"
+                    className="switch"
                   />
                 </label>
 

@@ -53,9 +53,7 @@ export function FamilyFrame() {
             <h1 className="m-0 text-3xl leading-tight font-semibold lg:text-5xl">The family app</h1>
             <p className="m-0 lg:text-lg">Tap and scroll as you would on a phone. Choose the demo puck to look around without a device.</p>
             <p className="m-0 opacity-80">With the demo puck the room is simulated, and the app says so.</p>
-            <a href={APP_URL} className="story-btn btn btn-go mt-2 border-0">
-              Open it full screen
-            </a>
+            <p className="m-0 opacity-80">On your own phone, open this page and the app fills the screen.</p>
           </div>
           <div className="relative h-full min-h-0 w-full">
             <HandPhone className="top-[3%] left-1/2 h-[112%] -translate-x-[36%]">

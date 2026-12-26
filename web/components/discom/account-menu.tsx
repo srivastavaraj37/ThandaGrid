@@ -57,7 +57,7 @@ export function AccountMenu({ user }: { user: DiscomUser }) {
           </p>
           {!user.mustChange && canSeeTeam(user.role) && (
             <Link href="/discom/team" className={item}>
-              Staff and activity
+              Staff
             </Link>
           )}
           {!user.mustChange && canChangePassword(user.role) && (

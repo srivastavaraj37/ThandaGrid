@@ -1,13 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { SimBadge } from "@/components/ui/badges";
-import dynamic from "next/dynamic";
 import { SiteFooter } from "@/components/site/site-footer";
 import { SiteHeader } from "@/components/site/site-header";
 import { cn, fmt1, fmtInt } from "@/lib/format";
 import { CITIES, type CityName, type CityResult, MONTHS, TARIFF } from "@/lib/sim/room";
 import type { LabRequest } from "@/lib/sim/lab.worker";
+import { MonthTowers, NightChart, StudyBars } from "./lab-charts";
 
 const SIZES = [
   { id: "1.0", label: "1 ton", scale: 2 / 3 },
@@ -15,26 +14,24 @@ const SIZES = [
   { id: "2.0", label: "2 ton", scale: 4 / 3 },
 ] as const;
 const HABITS = [18, 20, 22, 24] as const;
-// charts load after the page is shown, so the first paint stays light on phones
-const LabCharts = dynamic(() => import("./lab-charts"), {
-  ssr: false,
-  loading: () => <div className="h-[340px] rounded-md bg-surface-2" aria-hidden />,
-});
-
 const FIELD_STUDY_SAVING = 44; // %, Gokarakonda et al., Energies 2023
 
+/** Choices on the coloured band: the chosen one is solid, the rest are outlines. */
 function Seg<T extends string | number>({ label, value, options, onChange }: { label: string; value: T; options: { id: T; label: string }[]; onChange: (v: T) => void }) {
   return (
-    <fieldset className="m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0">
-      <legend className="mb-1.5 p-0 text-base font-semibold">{label}</legend>
-      <div className="grid rounded-md bg-surface-2 p-1" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
+    <fieldset className="m-0 min-w-0 border-0 p-0">
+      <legend className="mb-1.5 p-0 font-semibold">{label}</legend>
+      <div className="flex flex-wrap gap-2">
         {options.map((o) => (
           <button
             key={String(o.id)}
             type="button"
             aria-pressed={value === o.id}
             onClick={() => onChange(o.id)}
-            className={cn("min-h-11 rounded-md px-1 text-base", value === o.id ? "bg-surface font-semibold dark:bg-[#2c3236] shadow-sm" : "font-semibold text-ink-soft")}
+            className={cn(
+              "min-h-11 rounded-md border px-3.5 font-semibold transition-colors",
+              value === o.id ? "border-dusk-ink bg-dusk-ink text-dusk" : "border-dusk-ink/45 hover:border-dusk-ink",
+            )}
           >
             {o.label}
           </button>
@@ -79,92 +76,121 @@ export function LabApp() {
   const tg = r?.tg;
   const kwhCut = base && tg ? 100 * (1 - tg.kwh / base.kwh) : 0;
   const peakCut = base && tg ? 100 * (1 - tg.peakKwMay / base.peakKwMay) : 0;
+  const saved = base && tg ? base.kwh - tg.kwh : 0;
   const monthly = base && tg ? MONTHS.map((m, i) => ({ m, base: Math.round(base.monthlyKwh[i]), tg: Math.round(tg.monthlyKwh[i]) })) : [];
-  const night =
-    base && tg ? base.mayNight.TA.map((_, i) => ({ i, base: base.mayNight.TA[i], tg: tg.mayNight.TA[i] })).filter((_, i) => i % 5 === 0) : [];
 
   return (
     <div className="min-h-dvh bg-canvas">
       <SiteHeader />
-      <main className="wrap flex flex-col gap-10 pt-10">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="max-w-2xl">
-            <h1 className="m-0 text-4xl leading-tight font-semibold">Try it on your own room</h1>
-            <p className="m-0 mt-2 text-lg text-ink-soft">
-              Pick a city, an AC size and the temperature you usually set. We simulate one bedroom from April to September, before and
-              after ThandaGrid.
+      <main>
+        <section className="bg-dusk text-dusk-ink">
+          <div className="wrap grid gap-x-20 gap-y-10 pt-10 md:pt-14 lg:grid-cols-[25rem_minmax(0,1fr)]">
+            <div className="flex flex-col gap-6 lg:pb-14">
+              <div>
+                <h1 className="m-0 text-5xl leading-[1.02] font-semibold text-balance md:text-6xl">Try it on your own room</h1>
+                <p className="mt-4 mb-0 text-lg">One bedroom, one AC, April to September. Simulated, before and after ThandaGrid.</p>
+              </div>
+              <Seg label="City" value={city} onChange={setCity} options={(Object.keys(CITIES) as CityName[]).map((n) => ({ id: n, label: n }))} />
+              <Seg label="AC size, inverter split" value={size} onChange={setSize} options={SIZES.map((s) => ({ id: s.id, label: s.label }))} />
+              <Seg label="Usual setting, fan off" value={habit} onChange={setHabit} options={HABITS.map((h) => ({ id: h, label: `${h} °C` }))} />
+            </div>
+
+            <div aria-busy={!r} className="flex min-w-0 flex-col justify-between gap-10">
+              <p className="m-0" aria-live="polite">
+                <b className="block text-6xl leading-none font-semibold sm:text-7xl md:text-8xl">{base ? `Rs ${fmtInt(saved * TARIFF)}` : "…"}</b>
+                <span className="mt-2 block text-lg">
+                  {base ? `${saved >= 0 ? "saved" : "extra"} in one summer: ${fmt1(Math.abs(kwhCut))}% ${saved >= 0 ? "less" : "more"} AC electricity, at Rs ${TARIFF} a unit` : "Running the room model for one season"}
+                </span>
+              </p>
+              <div>
+                <p className="mt-0 mb-6 flex flex-wrap items-center gap-x-6 gap-y-1 text-lg">
+                  <b className="font-semibold">kWh a month</b>
+                  <span className="flex items-center gap-2">
+                    <span aria-hidden className="h-5 w-4 border-2 border-[var(--heat-line)] bg-[color-mix(in_srgb,var(--heat)_22%,transparent)]" /> {habit} °C, no fan
+                  </span>
+                  <span className="flex items-center gap-2">
+                    <span aria-hidden className="h-5 w-4 bg-[var(--calm)]" /> With ThandaGrid
+                  </span>
+                </p>
+                {base ? <MonthTowers monthly={monthly} habit={habit} /> : <div className="h-72 md:h-[19rem]" aria-hidden />}
+              </div>
+            </div>
+          </div>
+          <div className="bg-[var(--axis)] text-white">
+            <div className="wrap grid gap-x-20 py-3 lg:grid-cols-[25rem_minmax(0,1fr)]">
+              <div className="grid grid-cols-6 gap-2 text-center sm:gap-4 lg:col-start-2" aria-hidden>
+                {MONTHS.map((m) => (
+                  <span key={m}>{m}</span>
+                ))}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section aria-labelledby="night" className="wrap pt-16 md:pt-24">
+          <h2 id="night" className={h2}>
+            One May night in {city}
+          </h2>
+          <p className="mt-3 mb-8 max-w-2xl text-lg text-ink-soft">
+            With ThandaGrid the room is warmer and the fan makes up for it. From 7 to 11 PM the AC is set to 28 °C.
+          </p>
+          {base && tg ? <NightChart city={city} habit={habit} base={base} tg={tg} /> : <div className="h-80 bg-surface-2 md:h-[27rem]" aria-hidden />}
+        </section>
+
+        <section aria-labelledby="season" className="wrap pt-16 md:pt-24">
+          <h2 id="season" className={h2}>
+            The whole summer, side by side
+          </h2>
+          <table className="mt-8 w-full border-collapse text-left">
+            <thead>
+              <tr className="border-b-2 border-ink align-bottom">
+                <td className="py-3" />
+                <th scope="col" className="py-3 pr-3 font-semibold">{habit} °C, no fan</th>
+                <th scope="col" className="py-3 pr-3 font-semibold">ThandaGrid</th>
+                <th scope="col" className="py-3 font-semibold max-sm:hidden">Difference</th>
+              </tr>
+            </thead>
+            <tbody>
+              <Row title="AC electricity" unit="kWh, April to September" was={base && fmtInt(base.kwh)} now={tg && fmtInt(tg.kwh)} diff={`${fmt1(Math.abs(kwhCut))}% ${kwhCut >= 0 ? "less" : "more"}`} />
+              <Row title="Evening draw" unit="kW on average, 7 to 11 PM in May" was={base?.peakKwMay.toFixed(2)} now={tg?.peakKwMay.toFixed(2)} diff={`${fmt1(Math.abs(peakCut))}% ${peakCut >= 0 ? "less" : "more"}`} />
+              <Row
+                title="Hours too warm"
+                unit="while the family is in the room"
+                was={base && fmtHours(base.uncHours)}
+                now={tg && fmtHours(tg.uncHours)}
+                diff={!base || !tg || tg.uncHours === base.uncHours ? "The same" : `${fmtHours(Math.abs(base.uncHours - tg.uncHours))} ${tg.uncHours < base.uncHours ? "fewer" : "more"}`}
+              />
+            </tbody>
+          </table>
+        </section>
+
+        <section aria-labelledby="val-title" className="wrap grid gap-x-20 gap-y-10 pt-16 md:pt-24 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+          <div>
+            <h2 id="val-title" className={h2}>
+              Real homes saved more than our model does
+            </h2>
+            <p className="mt-4 mb-0 text-lg">
+              A field study in Indian homes (Gokarakonda et al., Energies 2023) found that 28 °C with a ceiling fan uses about{" "}
+              {FIELD_STUDY_SAVING}% less power than 24 °C without one, for the same comfort. We ran our room the same way: one fixed
+              setting from 6 PM to 7 AM, 1.5 ton AC, whole season.
+            </p>
+            {validation.length > 0 && (
+              <p className="mt-4 mb-0 text-lg">
+                Our model gives <b className="font-semibold">{fmt1(avgSaving)}% on average, about {fmtInt(FIELD_STUDY_SAVING - avgSaving)} points below the study.</b>{" "}
+                So our savings figures are on the cautious side.
+              </p>
+            )}
+            <p className="mt-4 mb-0 text-ink-soft">
+              Likely reasons: our model keeps a fixed moisture load that does not fall with a warmer setting, it adds 60 W for the fan
+              all night, and our room is a leaky middle-floor flat with a west window. The study measured real homes in other cities and
+              conditions.
             </p>
           </div>
-          <SimBadge />
-        </div>
-        <section className="grid gap-6 border-y border-line py-6 lg:grid-cols-3">
-          <Seg label="City" value={city} onChange={setCity} options={(Object.keys(CITIES) as CityName[]).map((n) => ({ id: n, label: n }))} />
-          <Seg label="AC size, inverter split" value={size} onChange={setSize} options={SIZES.map((s) => ({ id: s.id, label: s.label }))} />
-          <Seg label="Usual setting, fan off" value={habit} onChange={setHabit} options={HABITS.map((h) => ({ id: h, label: `${h} °C` }))} />
-        </section>
-
-        {!base || !tg ? (
-          <section aria-label="Results" className="grid grid-cols-2 gap-x-8 gap-y-8 lg:grid-cols-4">
-            {[0, 1, 2, 3].map((i) => (
-              <div key={i} className="h-[156px] rounded-md bg-surface-2" />
-            ))}
-            <span role="status" className="sr-only">Running the room model for one season</span>
-          </section>
-        ) : (
-        <section aria-label="Results" className="grid grid-cols-2 gap-x-8 gap-y-8 lg:grid-cols-4">
-          <Kpi title="Season AC energy" unit="kWh, April to September" base={fmtInt(base.kwh)} tg={fmtInt(tg.kwh)} delta={`${fmt1(kwhCut)}% less`} good={kwhCut > 0} />
-          <Kpi title="Evening peak, May" unit="kW average, 7 to 11 PM" base={base.peakKwMay.toFixed(2)} tg={tg.peakKwMay.toFixed(2)} delta={`${fmt1(peakCut)}% less`} good={peakCut > 0} />
-          <Kpi title="Hours too warm" unit="per season, family at home" base={fmt1(base.uncHours)} tg={fmt1(tg.uncHours)} delta={tg.uncHours < base.uncHours ? "fewer" : tg.uncHours === base.uncHours ? "the same" : "more"} good={tg.uncHours <= base.uncHours} />
-          <Kpi title="Bill saved" unit={`Rs per season at Rs ${TARIFF} per kWh`} base="" tg={`Rs ${fmtInt((base.kwh - tg.kwh) * TARIFF)}`} delta={`${fmtInt(base.kwh - tg.kwh)} kWh`} good={base.kwh > tg.kwh} single />
-        </section>
-        )}
-
-        {base && tg ? <LabCharts city={city} habit={habit} monthly={monthly} night={night} /> : <div className="h-[340px] rounded-md bg-surface-2" aria-hidden />}
-
-        <section aria-labelledby="val-title" className="flex flex-col gap-4 border-t border-line pt-8">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 id="val-title" className="m-0 text-2xl font-semibold">
-              Checked against a field study
-            </h2>
-          </div>
-          <p className="m-0 max-w-3xl text-base leading-relaxed text-ink-soft">
-            The field study in Indian homes (Gokarakonda et al., Energies 2023) reports that 28 °C with a ceiling fan uses about{" "}
-            <b className="text-ink">{FIELD_STUDY_SAVING}% less</b> power than 24 °C without a fan, for the same comfort. We ran our room
-            model the same way: one fixed setting for all AC hours (6 PM to 7 AM), 1.5 ton AC, whole season.
-          </p>
-          <div className="overflow-x-auto rounded-md border border-line">
-            <table className="w-full border-collapse">
-              <caption className="sr-only">Season AC energy at 24 °C without fan and 28 °C with fan, per city</caption>
-              <thead className="bg-surface-2">
-                <tr>
-                  <th scope="col" className="px-3 py-2.5 text-left font-semibold text-ink-soft">City</th>
-                  <th scope="col" className="px-3 py-2.5 text-right font-semibold text-ink-soft">24 °C, no fan (kWh)</th>
-                  <th scope="col" className="px-3 py-2.5 text-right font-semibold text-ink-soft">28 °C + fan (kWh)</th>
-                  <th scope="col" className="px-3 py-2.5 text-right font-semibold text-ink-soft">Our model</th>
-                  <th scope="col" className="px-3 py-2.5 text-right font-semibold text-ink-soft">Field study</th>
-                </tr>
-              </thead>
-              <tbody>
-                {validation.map((v) => (
-                  <tr key={v.name} className="border-t border-line">
-                    <th scope="row" className="px-3 py-2.5 text-left font-semibold">{v.name}</th>
-                    <td className="px-3 py-2.5 text-right">{fmtInt(v.kwh24)}</td>
-                    <td className="px-3 py-2.5 text-right">{fmtInt(v.kwh28)}</td>
-                    <td className="px-3 py-2.5 text-right font-semibold text-brand-ink">{fmt1(v.saving)}% less</td>
-                    <td className="px-3 py-2.5 text-right">{FIELD_STUDY_SAVING}% less</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {validation.length === 0 && <p className="m-0 text-base text-ink-soft" role="status">Running the validation for four cities…</p>}
-          <div className={cn("rounded-md bg-surface-2 px-4 py-3.5 text-base leading-relaxed", validation.length === 0 && "hidden")}>
-            <b>Our model gives {fmt1(avgSaving)}% on average, about {fmtInt(FIELD_STUDY_SAVING - avgSaving)} points below the study.</b> We
-            report this as it is. Likely reasons: our model keeps a fixed moisture-removal load that does not fall with a warmer
-            setting, it adds 60 W for the fan all night, and our room is a leaky middle-floor flat with a west window; the study
-            measured real homes in other cities and conditions. So our savings figures are on the cautious side of the field
-            evidence.
-          </div>
+          {validation.length > 0 ? (
+            <StudyBars rows={validation} study={FIELD_STUDY_SAVING} />
+          ) : (
+            <p className="m-0 text-ink-soft" role="status">Running the check for four cities…</p>
+          )}
         </section>
       </main>
       <SiteFooter />
@@ -172,14 +198,20 @@ export function LabApp() {
   );
 }
 
-function Kpi({ title, unit, base, tg, delta, good, single }: { title: string; unit: string; base: string; tg: string; delta: string; good: boolean; single?: boolean }) {
+const fmtHours = (h: number) => (h < 0.05 ? "0" : fmt1(h));
+
+const h2 = "m-0 text-3xl leading-[1.1] font-semibold text-balance md:text-[2.75rem]";
+
+function Row({ title, unit, was, now, diff }: { title: string; unit: string; was?: string; now?: string; diff: string }) {
   return (
-    <div className="flex flex-col">
-      <span className="font-semibold">{title}</span>
-      <span className="text-ink-soft">{unit}</span>
-      <span className="mt-2 text-4xl leading-tight font-semibold">{tg}</span>
-      <span className={good ? "font-semibold text-brand-ink" : "font-semibold text-warm-ink"}>{delta}</span>
-      {!single && <span className="text-ink-soft">{base} before</span>}
-    </div>
+    <tr className="border-b border-line align-baseline">
+      <th scope="row" className="py-4 pr-4 font-normal">
+        <span className="block text-lg font-semibold">{title}</span>
+        <span className="text-ink-soft">{unit}</span>
+      </th>
+      <td className="py-4 pr-3 text-2xl md:text-4xl">{was ?? "…"}</td>
+      <td className="py-4 pr-3 text-2xl font-semibold md:text-4xl">{now ?? "…"}</td>
+      <td className="py-4 text-lg max-sm:hidden">{now ? diff : "…"}</td>
+    </tr>
   );
 }

@@ -105,7 +105,7 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     top: 4,
     bottom: 4,
     borderRadius: radii.chip,
-    backgroundColor: colors.creamLight,
+    backgroundColor: colors.chosen,
   },
   segment: {
     flex: 1,
@@ -113,6 +113,6 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  label: { color: colors.ink40 },
+  label: { color: colors.ink60 },
   selectedLabel: { color: colors.ink },
 });

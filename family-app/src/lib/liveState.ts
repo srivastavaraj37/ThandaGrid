@@ -55,7 +55,8 @@ export function puckView(
 
 /** Demo puck readings are never marked live, even when it starts from a cached real reading. */
 export function asDemoReading<T extends Telemetry>(t: T): T {
-  return { ...t, live: false };
+  // a choice still waiting for an answer belongs to the puck that was asked: a fresh demo puck has nothing pending
+  return { ...t, live: false, pendingSet: undefined };
 }
 
 /**

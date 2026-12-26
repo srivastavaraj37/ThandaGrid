@@ -19,7 +19,7 @@ export const setShortcutsOn = (on: boolean) => {
 };
 
 type KeyInfo = Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey">;
-type Focus = { tag: string; type?: string; editable?: boolean; chart?: boolean };
+type Focus = { tag: string; type?: string; editable?: boolean };
 
 /** The key to act on, or null when the focused thing needs the key itself (a text field, a button's Space, a slider's arrows). */
 export function shortcutKey(e: KeyInfo, at: Focus): string | null {
@@ -29,7 +29,7 @@ export function shortcutKey(e: KeyInfo, at: Focus): string | null {
   const control = tag === "INPUT" && (at.type === "range" || at.type === "checkbox");
   if (at.editable || tag === "TEXTAREA" || tag === "SELECT" || (tag === "INPUT" && !control)) return null;
   if (key === " " && (control || tag === "BUTTON" || tag === "A" || tag === "SUMMARY")) return null;
-  if (key.startsWith("Arrow") && (control || at.chart)) return null;
+  if (key.startsWith("Arrow") && control) return null;
   return key;
 }
 
@@ -39,7 +39,6 @@ export function focusOf(target: EventTarget | null): Focus {
     tag: target.tagName,
     type: target.getAttribute("type") ?? undefined,
     editable: target instanceof HTMLElement && target.isContentEditable,
-    chart: !!target.closest(".recharts-wrapper"),
   };
 }
 

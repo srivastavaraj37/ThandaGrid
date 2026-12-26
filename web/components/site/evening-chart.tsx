@@ -2,11 +2,12 @@
 
 import { useState } from "react";
 import curve from "@/lib/site/evening-curve.json";
-import { clockLabel } from "@/lib/format";
+import { clockLabel, cn } from "@/lib/format";
 
 const N = curve.without.kw.length;
 const END = (N - 1) * curve.step;
 const TOP = 800; // kW at the top edge of the picture
+const START = curve.with.kw.findIndex((kw) => kw > 0) * curve.step; // the first homes cool their rooms before the peak
 const pct = (minute: number) => (minute / END) * 100;
 const up = (kw: number) => (kw / TOP) * 100;
 
@@ -14,7 +15,7 @@ const line = (kw: number[]) => kw.map((v, i) => `${i ? "L" : "M"}${i} ${TOP - v}
 const area = (kw: number[]) => `${line(kw)}L${N - 1} ${TOP}L0 ${TOP}Z`;
 
 /** One hot evening on Feeder 1, with and without ThandaGrid. Move over it to read any time. */
-export function EveningChart() {
+export function EveningChart({ plot = "h-[min(62vw,27rem)] min-h-56 md:min-h-64" }: { plot?: string }) {
   const [at, setAt] = useState<number | null>(null);
   const { without, with: tg } = curve;
 
@@ -31,7 +32,7 @@ export function EveningChart() {
         onPointerMove={read}
         onPointerDown={read}
         onPointerLeave={() => setAt(null)}
-        className="relative mx-[1.125rem] h-[min(62vw,27rem)] min-h-56 md:mx-0 md:min-h-64 cursor-crosshair touch-pan-y select-none"
+        className={cn("relative mx-[1.125rem] cursor-crosshair touch-pan-y select-none md:mx-0", plot)}
       >
         <svg viewBox={`0 0 ${N - 1} ${TOP}`} preserveAspectRatio="none" className="chart-draw absolute inset-0 h-full w-full" aria-hidden>
           <defs>
@@ -51,6 +52,11 @@ export function EveningChart() {
 
         {at === null ? (
           <>
+            {/* why the green load starts with a step */}
+            <p className="chart-label absolute m-0 leading-tight max-lg:hidden" style={{ left: `${pct(START)}%`, bottom: `${up(tg.kw[START / curve.step + 12]) + 2}%` }}>
+              <span className="block">Rooms cool early,</span>
+              <span className="block">from {clockLabel(START)}</span>
+            </p>
             <p className="chart-label absolute m-0 leading-tight whitespace-nowrap max-md:-translate-x-1/2 max-md:text-center md:pl-3" style={{ left: `${pct(without.peak.at)}%`, bottom: `${up(without.peak.kw) + 1}%` }}>
               <b className="block text-3xl font-semibold sm:text-4xl">{without.peak.kw} kW</b>
               <span className="text-base">without ThandaGrid</span>

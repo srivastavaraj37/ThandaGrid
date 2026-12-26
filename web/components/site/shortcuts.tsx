@@ -90,17 +90,18 @@ export function Shortcuts() {
             />
           </div>
         </div>
-        <label className="mt-6 flex cursor-pointer items-center gap-3 border-t border-line pt-5">
+        <label className="mt-6 flex cursor-pointer items-center justify-between gap-3 border-t border-line pt-5">
+          Use keyboard shortcuts on this website
           <input
             type="checkbox"
+            role="switch"
             checked={on}
             onChange={(e) => {
               setOn(e.target.checked);
               setShortcutsOn(e.target.checked);
             }}
-            className="h-5 w-5 accent-[var(--brand)]"
+            className="switch"
           />
-          Use keyboard shortcuts on this website
         </label>
       </div>
     </dialog>

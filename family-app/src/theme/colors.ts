@@ -34,6 +34,11 @@ export const lightColors = {
   onBlue: '#FAF7EE',
   /** text on a peach fill */
   onPeach: '#1F3547',
+
+  /** on/off switches, and the chosen part of a segmented control */
+  switchOn: '#3E7BA4',
+  switchOff: '#7C8B97',
+  chosen: '#FAF7EE',
 };
 
 export type Palette = { [K in keyof typeof lightColors]: string };
@@ -67,6 +72,10 @@ export const darkColors: Palette = {
 
   onBlue: '#0F1A22',
   onPeach: '#1F3547',
+
+  switchOn: '#3E7BA4',
+  switchOff: '#5C7080',
+  chosen: '#40586A',
 };
 
 /** Light palette, for code that runs outside the theme (kept for compatibility). */

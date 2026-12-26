@@ -1,24 +1,11 @@
 "use client";
 
 import { useMemo } from "react";
-import {
-  CartesianGrid,
-  ComposedChart,
-  Label,
-  Line,
-  ReferenceArea,
-  ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
-import { useCssColors } from "@/components/theme-toggle";
+import { Plot, type Series } from "@/components/site/plot";
 import { clockLabel, fmtInt, hourLabel } from "@/lib/format";
 import { CLOCK_MAX } from "@/lib/use-fleet";
 import { PEAK_FROM, PEAK_TO } from "@/lib/sim/fleet";
 
-const COLORS = ["chart-base", "chart-tg", "chart-rebound", "chart-event", "chart-peak", "ink-soft", "line", "ink", "surface"] as const;
 const STEP = 3; // plot every 3rd minute, plenty for a phone or tablet
 
 interface Props {
@@ -31,108 +18,64 @@ interface Props {
   clockIdx: number;
 }
 
-export function LoadChart({ base, tg, tgNoStagger, stagger, eventDelta, eventFrom, clockIdx }: Props) {
-  const c = useCssColors(COLORS);
-  const data = useMemo(() => {
-    const rows = [];
-    for (let i = 0; i <= CLOCK_MAX; i += STEP) {
-      const tgLine = stagger ? tg[i] : tgNoStagger[i];
-      rows.push({
-        i,
-        base: base[i],
-        tg: tgLine,
-        event: eventDelta && eventFrom !== null && i >= eventFrom - STEP ? tgLine + eventDelta[i] : null,
-      });
-    }
-    return rows;
-  }, [base, tg, tgNoStagger, stagger, eventDelta, eventFrom]);
+const highest = (a: number[], from: number, to: number) => {
+  let at = from;
+  for (let i = from; i <= to; i++) if (a[i] > a[at]) at = i;
+  return at;
+};
 
-  const ticks = [0, 120, 240, 360, 480];
-  const yMax = Math.ceil((Math.max(...base.subarray(0, CLOCK_MAX)) * 1.12) / 100) * 100;
+/** The evening as in the home page picture: what the feeder would carry, and what it carries with ThandaGrid. */
+export function LoadChart({ base, tg, tgNoStagger, stagger, eventDelta, eventFrom, clockIdx }: Props) {
+  const { xs, series, top } = useMemo(() => {
+    const line = stagger ? tg : tgNoStagger;
+    const xs = Array.from({ length: Math.floor(CLOCK_MAX / STEP) + 1 }, (_, k) => k * STEP);
+    const was = xs.map((i) => base[i]);
+    const now = xs.map((i) => line[i]);
+    const p = [PEAK_FROM / STEP, PEAK_TO / STEP] as const;
+    const wasAt = highest(was, ...p);
+    // with every home back at once, the thing to see is the jump just after 11 PM
+    const nowAt = stagger ? highest(now, ...p) : highest(now, p[1] + 2, p[1] + 20);
+    const series: Series[] = [
+      { name: "Without ThandaGrid", color: "var(--heat-edge)", fill: "var(--heat-area)", values: was, tag: { at: wasAt, big: `${fmtInt(was[wasAt])} kW`, text: "without ThandaGrid" } },
+      {
+        name: "With ThandaGrid",
+        color: stagger ? "var(--chart-tg)" : "var(--chart-rebound)",
+        fill: "var(--calm-area)",
+        values: now,
+        tag: { at: nowAt, below: true, big: `${fmtInt(now[nowAt])} kW`, text: stagger ? "with ThandaGrid" : "all homes back at once", ink: "#ffffff" },
+      },
+    ];
+    if (eventDelta && eventFrom !== null)
+      series.push({ name: "With the trial request", color: "var(--trial)", dash: "3 5", values: xs.map((i, k) => (i >= eventFrom - STEP ? now[k] + eventDelta[i] : null)) });
+    return { xs, series, top: Math.ceil((was[wasAt] * 1.38) / 100) * 100 };
+  }, [base, tg, tgNoStagger, stagger, eventDelta, eventFrom]);
+  const gap = top > 600 ? 200 : 100;
 
   return (
-    <figure className="m-0 flex flex-col gap-3">
-      <figcaption className="flex flex-col gap-0.5">
+    <figure className="m-0">
+      <figcaption className="mb-3 flex flex-wrap items-baseline justify-between gap-x-6">
         <span className="text-xl font-semibold">AC load through the evening</span>
-        <span className="text-ink-soft">kW, 9 minute average. The shaded part is the grid peak, 7 to 11 PM.</span>
+        <span className="text-ink-soft">9 minute average</span>
       </figcaption>
-      <div className="h-72 w-full md:h-96">
-        <ResponsiveContainer width="100%" height="100%">
-          <ComposedChart data={data} margin={{ top: 8, right: 12, bottom: 22, left: 4 }}>
-            <CartesianGrid stroke={c.line} vertical={false} />
-            <ReferenceArea x1={PEAK_FROM} x2={PEAK_TO} fill={c["chart-peak"]} fillOpacity={1} ifOverflow="hidden" />
-            <XAxis
-              dataKey="i"
-              type="number"
-              domain={[0, CLOCK_MAX]}
-              ticks={ticks}
-              tickFormatter={hourLabel}
-              tick={{ fill: c["ink-soft"], fontSize: 14 }}
-              stroke={c.line}
-            >
-              <Label value="Time of day" position="insideBottom" offset={-14} fill={c["ink-soft"]} fontSize={14} />
-            </XAxis>
-            <YAxis
-              domain={[0, yMax]}
-              tick={{ fill: c["ink-soft"], fontSize: 14 }}
-              stroke={c.line}
-              width={56}
-              tickFormatter={(v: number) => fmtInt(v)}
-            >
-              <Label value="AC load (kW)" angle={-90} position="insideLeft" offset={8} fill={c["ink-soft"]} fontSize={14} style={{ textAnchor: "middle" }} />
-            </YAxis>
-            <Tooltip
-              labelFormatter={(i) => clockLabel(Number(i))}
-              formatter={(v, name) => [`${fmtInt(Number(v))} kW`, String(name)]}
-              contentStyle={{ background: c.surface, border: `1px solid ${c.line}`, borderRadius: 6, color: c.ink }}
-            />
-            <ReferenceLine x={clockIdx} stroke={c.ink} strokeWidth={1.5} strokeDasharray="3 3" ifOverflow="hidden" />
-            <Line
-              name="Without ThandaGrid"
-              dataKey="base"
-              stroke={c["chart-base"]}
-              strokeWidth={2.5}
-              dot={false}
-              isAnimationActive={false}
-            />
-            <Line
-              name={stagger ? "ThandaGrid" : "ThandaGrid, all homes return at 11 PM"}
-              dataKey="tg"
-              stroke={stagger ? c["chart-tg"] : c["chart-rebound"]}
-              strokeWidth={3}
-              dot={false}
-              isAnimationActive={false}
-            />
-            <Line
-              name="With grid help (28 °C held to midnight)"
-              dataKey="event"
-              stroke={c["chart-event"]}
-              strokeWidth={3}
-              strokeDasharray="2 4"
-              strokeLinecap="round"
-              dot={false}
-              connectNulls={false}
-              isAnimationActive={false}
-            />
-          </ComposedChart>
-        </ResponsiveContainer>
-      </div>
-      <ul className="m-0 flex list-none flex-wrap gap-x-5 gap-y-2 p-0 text-base text-ink-soft">
-        <li className="flex items-center gap-2">
-          <span aria-hidden className="w-5 border-t-[3px]" style={{ borderColor: c["chart-base"] }} />
-          Without ThandaGrid (each family on its own setting)
-        </li>
-        <li className="flex items-center gap-2">
-          <span aria-hidden className="h-[3px] w-5 rounded" style={{ background: stagger ? c["chart-tg"] : c["chart-rebound"] }} />
-          {stagger ? "ThandaGrid, return spread over 45 min" : "ThandaGrid, all homes return at 11 PM"}
-        </li>
-        {eventDelta && (
-          <li className="flex items-center gap-2">
-            <span aria-hidden className="w-5 border-t-[3px] border-dotted" style={{ borderColor: c["chart-event"] }} />
-            With grid help (28 °C held to midnight)
-          </li>
-        )}
-      </ul>
+      <Plot
+        label={`AC load through the simulated evening. ${series.map((s) => `${s.name}: ${s.tag?.big ?? "shown as a dotted line"}`).join(". ")}.`}
+        className="h-80 md:h-[27rem]"
+        xs={xs}
+        series={series}
+        range={[0, top]}
+        grid={Array.from({ length: Math.floor(top / gap) }, (_, k) => (k + 1) * gap)}
+        unit="kW"
+        band={{ from: PEAK_FROM, to: PEAK_TO, label: "Grid peak" }}
+        ticks={[0, 120, 240, 360, 480].map((x) => ({ x, label: hourLabel(x) }))}
+        now={clockIdx}
+        time={clockLabel}
+        format={fmtInt}
+      />
+      {eventDelta && (
+        <p className="m-0 flex items-center gap-2 text-ink-soft">
+          <span aria-hidden className="w-6 border-t-[3px] border-dotted border-[var(--trial)]" /> With the trial request, 28 °C held to midnight
+        </p>
+      )}
     </figure>
   );
 }

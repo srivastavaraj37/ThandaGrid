@@ -7,7 +7,7 @@
 //
 // Leave EXPO_PUBLIC_API_BASE empty for the website build: the app then calls this site's /api routes on the same origin.
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, rmSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const live = process.argv.includes("--live");
@@ -33,6 +33,12 @@ if (r.status !== 0 || !existsSync(join(dist, "index.html"))) {
   console.error("Family app web export failed");
   process.exit(1);
 }
+// The app is made for a phone. Opened by itself on a wide screen it goes to /home, which shows it in a phone; the same
+// width as in components/family-frame.tsx, so the two never send a visitor in circles.
+// It stands at the end of the head: before the viewport tag a phone reports a width of 980 pixels.
+const page = join(dist, "index.html");
+const toFrame = `<script>if(self===top&&screen.width>=768&&matchMedia("(min-width: 768px)").matches&&!matchMedia("(display-mode: standalone)").matches)location.replace("/home")</script>`;
+writeFileSync(page, readFileSync(page, "utf8").replace("</head>", `${toFrame}</head>`));
 rmSync(target, { recursive: true, force: true });
 cpSync(dist, target, { recursive: true });
 console.log(`Family app copied to ${target}`);

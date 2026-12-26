@@ -1,91 +1,102 @@
-"use client";
+import { Plot } from "@/components/site/plot";
+import { clockLabel, fmt1, fmtInt, hourLabel } from "@/lib/format";
+import type { CityResult } from "@/lib/sim/room";
 
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Label,
-  Legend,
-  Line,
-  LineChart,
-  ReferenceArea,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
-import { useCssColors } from "@/components/theme-toggle";
-import { hourLabel } from "@/lib/format";
-
-export default function LabCharts({
-  city,
-  habit,
-  monthly,
-  night,
-}: {
-  city: string;
-  habit: number;
-  monthly: { m: string; base: number; tg: number }[];
-  night: { i: number; base: number; tg: number }[];
-}) {
-  const c = useCssColors(["chart-base", "chart-tg", "chart-peak", "ink-soft", "line", "surface", "ink"] as const);
-  // round steps of 4 °C from 18 °C up to the hottest reading (a hot room at 5 PM can be above 37 °C)
-  const hottest = night.reduce((m, p) => Math.max(m, p.base, p.tg), 18);
-  const tempTop = 18 + 4 * Math.max(4, Math.ceil((hottest - 18) / 4));
-  const tempTicks = Array.from({ length: (tempTop - 18) / 4 + 1 }, (_, k) => 18 + 4 * k);
+/** Six months as buildings: the solid part is what the AC still uses, the outlined floors are what ThandaGrid takes away. */
+export function MonthTowers({ monthly, habit }: { monthly: { m: string; base: number; tg: number }[]; habit: number }) {
+  const top = Math.max(...monthly.map((m) => m.base)) * 1.16;
   return (
-        <div className="grid gap-12 lg:grid-cols-2">
-          <section className="min-w-0">
-            <figure className="m-0 flex flex-col gap-2">
-              <figcaption className="flex flex-col">
-                <span className="text-xl font-semibold">AC energy per month, {city}</span>
-                <span className="text-ink-soft">kWh. Old habit {habit} °C without fan vs ThandaGrid.</span>
-              </figcaption>
-              <div className="h-80">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={monthly} margin={{ top: 8, right: 8, bottom: 22, left: 0 }}>
-                    <CartesianGrid stroke={c.line} vertical={false} />
-                    <XAxis dataKey="m" tick={{ fill: c["ink-soft"], fontSize: 14 }} stroke={c.line}>
-                      <Label value="Month" position="insideBottom" offset={-14} fill={c["ink-soft"]} fontSize={14} />
-                    </XAxis>
-                    <YAxis tick={{ fill: c["ink-soft"], fontSize: 14 }} stroke={c.line} width={44}>
-                      <Label value="kWh" angle={-90} position="insideLeft" offset={12} fill={c["ink-soft"]} fontSize={14} />
-                    </YAxis>
-                    <Tooltip formatter={(v, n) => [`${v} kWh`, String(n)]} contentStyle={{ background: c.surface, border: `1px solid ${c.line}`, borderRadius: 6, color: c.ink }} />
-                    <Legend wrapperStyle={{ fontSize: 15, paddingTop: 18 }} />
-                    <Bar name={`Old habit ${habit} °C`} dataKey="base" fill={c["chart-base"]} isAnimationActive={false} />
-                    <Bar name="ThandaGrid" dataKey="tg" fill={c["chart-tg"]} isAnimationActive={false} />
-                  </BarChart>
-                </ResponsiveContainer>
+    <figure className="m-0">
+      <div className="grid h-72 grid-cols-6 items-end gap-2 sm:gap-4 md:h-[19rem]" aria-hidden>
+        {monthly.map((m) => (
+          <div key={m.m} className="group relative h-full">
+            <div className="absolute inset-x-0 bottom-0 border-2 border-b-0 border-[var(--heat-line)] bg-[color-mix(in_srgb,var(--heat)_22%,transparent)] transition-[height] duration-500" style={{ height: `${(m.base / top) * 100}%` }}>
+              <span className="absolute inset-x-0 -top-8 text-center text-lg font-semibold">{m.base}</span>
+            </div>
+            <div className="absolute inset-x-0 bottom-0 bg-[var(--calm)] text-center text-white transition-[height] duration-500" style={{ height: `${(m.tg / top) * 100}%` }}>
+              <span className="block pt-2 text-lg font-semibold">{m.tg}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+      <table className="sr-only">
+        <caption>AC electricity per month in kWh</caption>
+        <thead>
+          <tr>
+            <th scope="col">Month</th>
+            <th scope="col">{habit} °C, fan off</th>
+            <th scope="col">ThandaGrid</th>
+          </tr>
+        </thead>
+        <tbody>
+          {monthly.map((m) => (
+            <tr key={m.m}>
+              <th scope="row">{m.m}</th>
+              <td>{m.base}</td>
+              <td>{m.tg}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </figure>
+  );
+}
+
+const STEP = 5;
+const HOURS = [0, 120, 240, 360, 480, 600, 720, 840];
+
+export function NightChart({ city, habit, base, tg }: { city: string; habit: number; base: CityResult; tg: CityResult }) {
+  const pick = (a: ArrayLike<number>) => Array.from(a).filter((_, i) => i % STEP === 0);
+  const was = pick(base.mayNight.TA);
+  const now = pick(tg.mayNight.TA);
+  // from 16 °C up in steps of 4 to the hottest reading (a hot room at 5 PM can be above 37 °C)
+  const steps = Math.max(5, Math.ceil((Math.max(...was, ...now) - 16) / 4));
+  const at = 118; // 2:50 AM, where the two lines run flat
+  return (
+    <Plot
+      label={`Room temperature on a simulated May night in ${city}, with ${habit} °C and no fan, and with ThandaGrid`}
+      className="h-80 md:h-[27rem]"
+      xs={was.map((_, i) => i * STEP)}
+      range={[16, 16 + 4 * steps]}
+      grid={Array.from({ length: steps }, (_, k) => 20 + 4 * k)}
+      unit="°C"
+      band={{ from: 120, to: 360, label: "Grid peak" }}
+      ticks={HOURS.map((x, i) => ({ x, label: hourLabel(x), minor: i % 2 === 0 }))}
+      time={clockLabel}
+      format={(v) => (Number.isInteger(v) ? fmtInt(v) : fmt1(v))}
+      series={[
+        { name: `${habit} °C, no fan`, color: "var(--chart-base)", values: was, tag: { at, below: true } },
+        { name: "ThandaGrid, fan on", color: "var(--chart-tg)", values: now, tag: { at } },
+      ]}
+    />
+  );
+}
+
+/** Our model next to the field study, as one length each. */
+export function StudyBars({ rows, study }: { rows: { name: string; kwh24: number; kwh28: number; saving: number }[]; study: number }) {
+  const full = 50;
+  return (
+    <figure className="m-0">
+      <div className="relative pt-12">
+        <ul className="m-0 flex list-none flex-col gap-5 p-0">
+          {rows.map((v) => (
+            <li key={v.name}>
+              <span className="text-lg font-semibold">{v.name}</span>
+              <span className="text-ink-soft">
+                , {fmtInt(v.kwh24)} to {fmtInt(v.kwh28)} kWh
+              </span>
+              <div className="mt-1.5 h-11 bg-surface-2">
+                <div className="flex h-full items-center justify-end bg-[var(--calm)] pr-3 text-lg font-semibold text-white" style={{ width: `${(v.saving / full) * 100}%` }}>
+                  {fmt1(v.saving)}%
+                </div>
               </div>
-            </figure>
-          </section>
-          <section className="min-w-0">
-            <figure className="m-0 flex flex-col gap-2">
-              <figcaption className="flex flex-col">
-                <span className="text-xl font-semibold">Room temperature, a May night in {city}</span>
-                <span className="text-ink-soft">°C, 5 PM to 7 AM. Shaded: the 7 to 11 PM grid peak.</span>
-              </figcaption>
-              <div className="h-80">
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={night} margin={{ top: 8, right: 8, bottom: 22, left: 0 }}>
-                    <CartesianGrid stroke={c.line} vertical={false} />
-                    <ReferenceArea x1={120} x2={360} fill={c["chart-peak"]} fillOpacity={1} />
-                    <XAxis dataKey="i" type="number" domain={[0, 840]} ticks={[0, 120, 240, 360, 480, 600, 720, 840]} tickFormatter={hourLabel} tick={{ fill: c["ink-soft"], fontSize: 14 }} stroke={c.line}>
-                      <Label value="Time of day" position="insideBottom" offset={-14} fill={c["ink-soft"]} fontSize={14} />
-                    </XAxis>
-                    <YAxis domain={[18, tempTop]} ticks={tempTicks} tick={{ fill: c["ink-soft"], fontSize: 14 }} stroke={c.line} width={44}>
-                      <Label value="°C" angle={-90} position="insideLeft" offset={12} fill={c["ink-soft"]} fontSize={14} />
-                    </YAxis>
-                    <Tooltip labelFormatter={(v) => hourLabel(Number(v))} formatter={(v, n) => [`${Number(v).toFixed(1)} °C`, String(n)]} contentStyle={{ background: c.surface, border: `1px solid ${c.line}`, borderRadius: 6, color: c.ink }} />
-                    <Legend wrapperStyle={{ fontSize: 15, paddingTop: 18 }} />
-                    <Line name={`Old habit ${habit} °C, no fan`} dataKey="base" stroke={c["chart-base"]} strokeWidth={2.2} dot={false} isAnimationActive={false} />
-                    <Line name="ThandaGrid, 27 to 28 °C with fan" dataKey="tg" stroke={c["chart-tg"]} strokeWidth={2.6} dot={false} isAnimationActive={false} />
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
-            </figure>
-          </section>
+            </li>
+          ))}
+        </ul>
+        <div className="pointer-events-none absolute inset-y-0 border-l-[3px] border-[var(--heat-line)]" style={{ left: `${(study / full) * 100}%` }}>
+          <span className="absolute top-0 right-3 leading-tight font-semibold whitespace-nowrap">Field study, {study}%</span>
         </div>
+      </div>
+    </figure>
   );
 }

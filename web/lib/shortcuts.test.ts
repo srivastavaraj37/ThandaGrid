@@ -13,11 +13,10 @@ describe("website keyboard shortcuts", () => {
     expect(shortcutKey(press("a"), { tag: "TEXTAREA" })).toBeNull();
     expect(shortcutKey(press("a"), { tag: "DIV", editable: true })).toBeNull();
   });
-  it("leaves browser shortcuts, buttons, the slider and charts alone", () => {
+  it("leaves browser shortcuts, buttons and the slider alone", () => {
     expect(shortcutKey(press("t", { ctrlKey: true }), { tag: "BODY" })).toBeNull();
     expect(shortcutKey(press(" "), { tag: "BUTTON" })).toBeNull();
     expect(shortcutKey(press("ArrowRight"), { tag: "INPUT", type: "range" })).toBeNull();
-    expect(shortcutKey(press("ArrowRight"), { tag: "svg", chart: true })).toBeNull();
     expect(shortcutKey(press("1"), { tag: "INPUT", type: "range" })).toBe("1");
   });
 });

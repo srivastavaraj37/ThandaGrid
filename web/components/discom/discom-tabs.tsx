@@ -1,17 +1,19 @@
 import Link from "next/link";
+import { canSeeTeam, type DiscomRole } from "@/lib/discom-roles";
 import { cn } from "@/lib/format";
 
 const TABS = [
   { id: "live", href: "/discom", label: "Live" },
   { id: "planning", href: "/discom/planning", label: "Planning" },
+  { id: "team", href: "/discom/team", label: "Staff" },
 ] as const;
 
-/** Live: real homes and real requests. Planning: simulated feeders, nothing leaves the screen. */
-export function DiscomTabs({ current }: { current: (typeof TABS)[number]["id"] }) {
+/** Live: real homes and real requests. Planning: simulated feeders, nothing leaves the screen. Staff: only for those who may see it. */
+export function DiscomTabs({ current, role }: { current: (typeof TABS)[number]["id"]; role?: DiscomRole }) {
   return (
     <nav aria-label="DISCOM dashboard" className="border-b border-line">
       <div className="wrap flex gap-7">
-        {TABS.map((t) => (
+        {TABS.filter((t) => t.id !== "team" || (role && canSeeTeam(role))).map((t) => (
           <Link
             key={t.id}
             href={t.href}

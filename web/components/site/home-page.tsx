@@ -16,10 +16,10 @@ const EVENING = [
   { time: "From 11 PM", set: "27 °C", title: "Come back in turns", text: "Homes return over 45 minutes, so they do not all start pulling power at 11." },
 ];
 
-const RESULTS = [
-  { value: "Rs 1,977", text: "saved on one home’s summer bill in Delhi, at Rs 7 a unit" },
-  { value: "About 30%", text: "less AC electricity from April to September" },
-  { value: "0 hours", text: "above the comfort limit while the family is in the room" },
+/** One 1.5 ton AC in Delhi, April to September, from the simulation lab. */
+const SUMMER = [
+  { label: "22 °C, fan off", kwh: 940 },
+  { label: "With ThandaGrid", kwh: 658 },
 ];
 
 const h2 = "m-0 text-3xl leading-[1.1] font-semibold text-balance md:text-[2.75rem]";
@@ -30,7 +30,7 @@ export function HomePage() {
       <SiteHeader />
       <main>
         <section className="bg-dusk text-dusk-ink">
-          <div className="wrap relative z-10 pt-7 pb-5 md:pt-16 md:pb-8 lg:pointer-events-none lg:-mb-28 lg:pb-0">
+          <div className="wrap relative z-10 pt-7 pb-5 md:pt-16 md:pb-8 lg:pointer-events-none lg:-mb-20 lg:pb-0">
             <h1 className="m-0 text-[2.6rem] leading-[1.02] font-semibold sm:text-6xl lg:text-7xl">
               <span className="block">Less evening load.</span> <span className="block">Same cool room.</span>
             </h1>
@@ -103,8 +103,8 @@ export function HomePage() {
           <Image
             src="/site/puck-exploded.webp"
             alt="Drawing of the ThandaPuck opened up: round cover, green circuit board and wall plate"
-            width={806}
-            height={1333}
+            width={780}
+            height={1338}
             unoptimized
             className="tilt-inner mx-auto h-auto w-[min(22rem,75%)]"
           />
@@ -139,17 +139,31 @@ export function HomePage() {
         <section aria-labelledby="results" className="glow-band mt-20 text-white md:mt-28">
           <div className="wrap py-16 md:py-20">
             <h2 id="results" className={h2}>
-              What a home gets out of it
+              One summer, one home in Delhi
             </h2>
-            <dl className="m-0 mt-8 -mx-5 grid gap-2 md:grid-cols-3 md:gap-4">
-              {RESULTS.map((r) => (
-                <div key={r.value} className="lit flex flex-col-reverse justify-end gap-1 rounded-lg p-5">
-                  <dt className="max-w-xs text-lg">{r.text}</dt>
-                  <dd className="m-0 text-5xl font-semibold md:text-6xl">{r.value}</dd>
-                </div>
-              ))}
-            </dl>
-            <p className="mt-10 mb-0">
+            <div className="mt-8 grid items-end gap-x-20 gap-y-10 md:mt-10 md:grid-cols-[auto_minmax(0,1fr)]">
+              <p className="m-0">
+                <b className="block text-6xl leading-none font-semibold md:text-8xl">Rs 1,977</b>
+                <span className="mt-2 block text-lg">less on the electricity bill, at Rs 7 a unit</span>
+              </p>
+              <dl className="m-0 flex flex-col gap-4">
+                {SUMMER.map((s, i) => (
+                  <div key={s.label}>
+                    <dt className="text-lg">{s.label}</dt>
+                    <dd className="m-0 mt-1 flex items-center gap-4">
+                      <span className="flex-1">
+                        <span aria-hidden className={`block h-9 rounded-sm ${i ? "bg-white" : "bg-[#f08a5d]"}`} style={{ width: `${(s.kwh / SUMMER[0].kwh) * 100}%` }} />
+                      </span>
+                      <b className="w-24 text-right text-xl font-semibold">{s.kwh} kWh</b>
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+            <p className="mt-8 mb-0 max-w-3xl text-lg text-pretty">
+              That is 30% less AC electricity, and the room was never above the comfort limit while the family was in it.
+            </p>
+            <p className="mt-3 mb-0 max-w-3xl text-white/85">
               These are simulated results for a 1.5 ton inverter AC, compared with 22 °C and the fan off.{" "}
               <Link href="/lab" className="text-white underline underline-offset-4">
                 Try your own city and AC size

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { discomCall } from "@/lib/discom-client";
-import { Field, Problem } from "./fields";
+import { Field, Problem, Rule } from "./fields";
 
 export function PasswordForm({ login, temporary }: { login: string; temporary: boolean }) {
   const [current, setCurrent] = useState("");
@@ -35,13 +35,17 @@ export function PasswordForm({ login, temporary }: { login: string; temporary: b
       </div>
     );
   return (
-    <form onSubmit={submit} noValidate className="flex max-w-md flex-col gap-5">
+    <form onSubmit={submit} noValidate className="flex w-full max-w-[27rem] flex-col gap-5">
       <input type="hidden" name="username" autoComplete="username" value={login} readOnly />
       <Field label={temporary ? "Temporary password" : "Current password"} type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
-      <Field label="New password" hint="At least 12 characters." type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
+      <Field label="New password" type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
       <Field label="New password again" type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} />
+      <ul className="m-0 flex list-none flex-col gap-2 p-0">
+        <Rule met={next.length >= 12}>At least 12 characters</Rule>
+        <Rule met={next !== "" && next === again}>Both new passwords are the same</Rule>
+      </ul>
       {problem && <Problem>{problem}</Problem>}
-      <button type="submit" disabled={busy || !current || !next} className="btn btn-main min-h-12 disabled:opacity-60">
+      <button type="submit" disabled={busy || !current || !next} className="btn btn-main min-h-13 rounded-lg text-lg disabled:opacity-60">
         {busy ? "Saving…" : "Save the password"}
       </button>
     </form>

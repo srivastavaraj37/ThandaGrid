@@ -3,6 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
+import { EveningCity } from "@/components/site/evening-city";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { discomCall } from "@/lib/discom-client";
 import { Field, Problem } from "./fields";
@@ -32,43 +33,42 @@ export function LoginForm() {
   };
 
   return (
-    <div className="grid min-h-dvh bg-canvas lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
-      <div className="flex flex-col px-[clamp(1.125rem,5vw,4.5rem)] py-5">
-        <header className="flex items-center justify-between">
-          <Link href="/" className="flex min-h-11 items-center gap-2.5 text-ink no-underline">
-            <Image src="/icons/logo.svg" alt="" width={30} height={30} unoptimized priority />
-            <span className="text-xl font-semibold">ThandaGrid</span>
+    <div className="dusk-sky relative flex min-h-dvh flex-col overflow-hidden">
+      <header className="wrap relative z-10 flex items-center justify-between py-4">
+        <Link href="/" className="flex min-h-11 items-center gap-2.5 text-current no-underline">
+          <Image src="/icons/logo.svg" alt="" width={30} height={30} unoptimized priority />
+          <span className="text-xl font-semibold">ThandaGrid</span>
+        </Link>
+        <div className="flex items-center gap-2 [&_button]:text-current [&_button]:hover:bg-white/20">
+          <Link href="/home" className="hidden min-h-11 items-center px-2 text-current underline-offset-4 hover:underline sm:flex">
+            Family app
           </Link>
           <ThemeToggle />
-        </header>
-        <main className="my-auto w-full max-w-md py-12">
-          <h1 className="m-0 text-4xl leading-tight font-semibold">DISCOM sign in</h1>
-          <p className="m-0 mt-2 mb-8 text-ink-soft">For electricity company staff.</p>
+        </div>
+      </header>
+
+      <div className="absolute inset-x-0 bottom-0 h-44 lg:h-[58dvh]">
+        <EveningCity />
+      </div>
+      <main className="wrap pointer-events-none relative z-10 my-auto flex items-start gap-14 pt-2 pb-52 lg:pb-14">
+        <div className="login-card pointer-events-auto w-full max-w-[27rem] shrink-0 rounded-2xl border border-transparent bg-surface p-6 text-ink max-lg:mx-auto max-sm:shrink sm:p-9 dark:border-line">
+          <h1 className="m-0 text-3xl leading-tight font-semibold">DISCOM sign in</h1>
+          <p className="m-0 mt-1 mb-7 text-ink-soft">For electricity company staff.</p>
           <form onSubmit={submit} noValidate className="flex flex-col gap-5">
             <Field label="User ID" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} autoFocus value={login} onChange={(e) => setLogin(e.target.value)} />
             <Field label="Password" name="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
             {problem && <Problem>{problem}</Problem>}
-            <button type="submit" disabled={busy} className="btn btn-main min-h-12 disabled:opacity-60">
+            <button type="submit" disabled={busy} className="btn btn-main btn-go min-h-13 rounded-lg text-lg disabled:opacity-60">
               {busy ? "Signing in…" : "Sign in"}
             </button>
           </form>
-          <p className="m-0 mt-6 text-ink-soft">No account, or forgot your password? Ask your DISCOM admin.</p>
-        </main>
-        <p className="m-0 text-ink-soft">
-          At home?{" "}
-          <Link href="/home" className="link">
-            Open the family app
-          </Link>
-        </p>
-      </div>
-      <aside className="glow-block relative hidden overflow-hidden text-white lg:block">
-        <p className="m-0 max-w-xl px-14 pt-20 text-3xl leading-snug font-semibold">See the evening peak coming, and ask homes for help in one tap.</p>
-        <p className="m-0 px-14 pt-3 text-white/80">The picture shows a simulated evening.</p>
-        <div className="absolute top-72 left-14 w-[62rem] overflow-hidden rounded-lg shadow-2xl">
-          <Image src="/site/dashboard.webp" alt="" width={1440} height={900} className="block h-auto w-full dark:hidden" />
-          <Image src="/site/dashboard-dark.webp" alt="" width={1440} height={900} className="hidden h-auto w-full dark:block" />
+          <p className="m-0 mt-6 border-t border-line pt-5 text-ink-soft">No account, or forgot your password? Ask your DISCOM admin.</p>
         </div>
-      </aside>
+        <p className="m-0 pt-1 leading-snug max-lg:hidden">
+          <b className="block text-4xl leading-tight font-semibold">1,000 homes on a hot evening</b>
+          <span className="mt-1 block text-lg">Simulated. The outlined floors are the load ThandaGrid takes away.</span>
+        </p>
+      </main>
     </div>
   );
 }

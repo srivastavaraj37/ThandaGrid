@@ -1,10 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { ChevronDown, CircleStop, KeyRound, LogIn, type LucideIcon, Megaphone, ShieldAlert, TriangleAlert, UserRoundCog, UserRoundPlus } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 import { discomCall } from "@/lib/discom-client";
 import { canManageTeam, type DiscomRole, type DiscomUser, ROLES, STAFF_ROLES } from "@/lib/discom-roles";
 import { cn } from "@/lib/format";
-import { Field, Problem } from "./fields";
+import { Problem } from "./fields";
+import { PersonSheet, type PersonTask } from "./person-sheet";
 
 interface Staff extends DiscomUser {
   active: boolean;
@@ -19,8 +21,9 @@ interface Entry {
   detail: string | null;
 }
 
-const select = "h-11 rounded-md border border-line-strong bg-surface px-2.5 text-ink hover:border-ink disabled:opacity-60";
-const when = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
+const IST = { timeZone: "Asia/Kolkata" } as const;
+const clock = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", ...IST });
+const date = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "long", ...IST });
 const feeder = (f: string | null) => (f ? `Feeder ${f.slice(1)}` : "a feeder");
 
 function sentence(e: Entry): string {
@@ -30,7 +33,7 @@ function sentence(e: Entry): string {
     case "end":
       return `ended grid help on ${feeder(e.feeder)}`;
     case "not_delivered":
-      return `the request for ${feeder(e.feeder)} could not be delivered`;
+      return `sent a request for ${feeder(e.feeder)}, but it could not be delivered`;
     case "sign_in":
       return "signed in";
     case "sign_in_failed":
@@ -52,14 +55,44 @@ function sentence(e: Entry): string {
   }
 }
 
+const ICONS: Record<string, LucideIcon> = {
+  ask: Megaphone,
+  end: CircleStop,
+  not_delivered: TriangleAlert,
+  sign_in: LogIn,
+  sign_in_failed: ShieldAlert,
+  password_changed: KeyRound,
+  password_reset: KeyRound,
+  staff_added: UserRoundPlus,
+};
+const FILTERS = [
+  { id: "all", label: "All", has: () => true },
+  { id: "requests", label: "Requests", has: (a: string) => ["ask", "end", "not_delivered"].includes(a) },
+  { id: "sign-ins", label: "Sign-ins", has: (a: string) => a.startsWith("sign_in") },
+  { id: "accounts", label: "Accounts", has: (a: string) => /^(staff|password|role)_/.test(a) },
+] as const;
+const FIRST = 12;
+
+/** Entries of one India day under one heading, newest day first. */
+function byDay(entries: Entry[]): [string, Entry[]][] {
+  const today = date.format(new Date());
+  const yesterday = date.format(new Date(Date.now() - 86_400_000));
+  const days = new Map<string, Entry[]>();
+  for (const e of entries) {
+    const d = date.format(new Date(e.ts));
+    const name = d === today ? "Today" : d === yesterday ? "Yesterday" : d;
+    days.set(name, [...(days.get(name) ?? []), e]);
+  }
+  return [...days];
+}
+
 export function Team({ me }: { me: DiscomUser }) {
   const manage = canManageTeam(me.role);
   const [staff, setStaff] = useState<Staff[] | null>(null);
   const [activity, setActivity] = useState<Entry[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [adding, setAdding] = useState(false);
-  const [secret, setSecret] = useState<{ login: string; password: string } | null>(null);
+  const [task, setTask] = useState<PersonTask | null>(null);
 
   const load = useCallback(async () => {
     const r = await discomCall<{ staff: Staff[]; activity: Entry[] }>("staff");
@@ -69,187 +102,220 @@ export function Team({ me }: { me: DiscomUser }) {
   }, []);
   useEffect(() => void load(), [load]);
 
-  const change = async (body: object) => {
+  /** Returns the new password when the server made one, and "" for any other change that worked. */
+  const change = async (body: object): Promise<string | null> => {
     setBusy(true);
     setProblem(null);
-    const r = await discomCall<{ login?: string; password?: string }>("staff", body);
+    const r = await discomCall<{ password?: string }>("staff", body);
     setBusy(false);
     if (!r.ok) {
+      void load();
       setProblem(r.error || "Could not reach the server. Nothing was changed.");
-      return false;
+      return null;
     }
-    if (r.data.password && r.data.login) setSecret({ login: r.data.login, password: r.data.password });
     void load();
-    return true;
+    return r.data.password ?? "";
+  };
+  /** Moves the control at once; the list is read again from the server right after. */
+  const edit = (s: Staff, patch: { role: DiscomRole } | { active: boolean }) => {
+    setStaff((list) => list && list.map((x) => (x.id === s.id ? { ...x, ...patch } : x)));
+    void change({ action: "role" in patch ? "role" : "active", id: s.id, ...patch });
+  };
+  const open = (t: PersonTask) => {
+    setProblem(null);
+    setTask(t);
   };
 
   return (
-    <div className="flex flex-col gap-14">
-      <section aria-labelledby="staff-title" className="flex flex-col gap-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 id="staff-title" className="m-0 text-2xl font-semibold">
-            Staff
-          </h2>
-          {manage && !adding && (
-            <button type="button" onClick={() => setAdding(true)} className="btn btn-main">
+    <div className="grid gap-x-16 gap-y-14 xl:grid-cols-[minmax(0,1fr)_25rem]">
+      <section aria-label="Staff accounts">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+          <p className="m-0 text-ink-soft">
+            {manage ? "Everyone signs in with their own account, so every request has a name on it." : "You can see the accounts. Only an admin can change them."}
+          </p>
+          {manage && (
+            <button type="button" onClick={() => open({ kind: "add" })} className="btn btn-main">
+              <UserRoundPlus size={18} aria-hidden />
               Add a person
             </button>
           )}
         </div>
-        {!manage && <p className="m-0 text-ink-soft">You can see the accounts. Only an admin can change them.</p>}
-        {adding && <AddPerson busy={busy} onAdd={async (b) => (await change({ action: "add", ...b })) && setAdding(false)} onCancel={() => setAdding(false)} />}
-        {problem && <Problem>{problem}</Problem>}
+        {problem && !task && (
+          <div className="mb-5">
+            <Problem>{problem}</Problem>
+          </div>
+        )}
         {!staff && !problem && <p className="m-0 text-ink-soft">Loading…</p>}
         {staff && (
-          <ul className="m-0 list-none border-t border-line p-0">
+          <div role="table" aria-label="Staff accounts">
+            <div role="row" className={cn(row, "border-b border-line-strong pb-2 text-ink-soft max-md:hidden")}>
+              <span role="columnheader">Name</span>
+              <span role="columnheader">Role</span>
+              <span role="columnheader">Can sign in</span>
+              <span role="columnheader" className="sr-only">
+                Password
+              </span>
+            </div>
             {staff.map((s) => (
-              <li key={s.id} className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-line py-3.5">
-                <span className={cn("min-w-0 flex-1 basis-56", !s.active && "text-ink-soft")}>
-                  <span className="block truncate font-semibold">
-                    {s.name}
-                    {s.id === me.id && " (you)"}
-                    {!s.active && ", switched off"}
-                  </span>
-                  <span className="block truncate text-ink-soft">{s.login}</span>
-                </span>
-                {manage && s.id !== me.id && s.role !== "master" ? (
-                  <select
-                    aria-label={`Role of ${s.name}`}
-                    value={s.role}
-                    disabled={busy}
-                    onChange={(e) => void change({ action: "role", id: s.id, role: e.target.value })}
-                    className={cn(select, "w-32")}
-                  >
-                    {STAFF_ROLES.map((r) => (
-                      <option key={r} value={r}>
-                        {ROLES[r].label}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <span className="w-32">{ROLES[s.role].label}</span>
-                )}
-                {manage && (
-                  <span className="flex gap-2 md:w-[19.5rem]">
-                    {s.id !== me.id && (
-                      <>
-                        <button type="button" disabled={busy} onClick={() => void change({ action: "reset", id: s.id })} className="btn disabled:opacity-60">
-                          New password
-                        </button>
-                        <button type="button" disabled={busy} onClick={() => void change({ action: "active", id: s.id, active: !s.active })} className="btn disabled:opacity-60">
-                          {s.active ? "Switch off" : "Switch on"}
-                        </button>
-                      </>
-                    )}
-                  </span>
-                )}
-              </li>
+              <Person
+                key={s.id}
+                s={s}
+                me={s.id === me.id}
+                manage={manage}
+                busy={busy}
+                onRole={(role) => edit(s, { role })}
+                onActive={(active) => edit(s, { active })}
+                onReset={() => open({ kind: "reset", id: s.id, name: s.name, login: s.login, role: s.role })}
+              />
             ))}
-          </ul>
+          </div>
         )}
       </section>
 
-      <section aria-labelledby="activity-title" className="flex flex-col gap-4">
-        <h2 id="activity-title" className="m-0 text-2xl font-semibold">
-          Activity
-        </h2>
-        <p className="m-0 text-ink-soft">The last 100 entries, India time. Entries cannot be edited or deleted on this website.</p>
-        <ul className="m-0 list-none border-t border-line p-0">
-          {activity.map((e) => (
-            <li key={e.id} className="grid gap-x-6 border-b border-line py-3 sm:grid-cols-[10rem_minmax(0,1fr)]">
-              <time dateTime={e.ts} className="text-ink-soft">
-                {when.format(new Date(e.ts))}
-              </time>
-              <span className="break-words">
-                <b className="font-semibold">{e.name || e.login}</b> {sentence(e)}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      {secret && <ShowOnce {...secret} onClose={() => setSecret(null)} />}
+      <Activity entries={activity} />
+      <PersonSheet task={task} busy={busy} problem={problem} onSend={change} onClose={() => setTask(null)} />
     </div>
   );
 }
 
-function AddPerson({ busy, onAdd, onCancel }: { busy: boolean; onAdd: (b: { name: string; login: string; role: DiscomRole }) => void; onCancel: () => void }) {
-  const [name, setName] = useState("");
-  const [login, setLogin] = useState("");
-  const [role, setRole] = useState<DiscomRole>("operator");
+const row = "grid grid-cols-2 items-center gap-x-5 gap-y-3 md:grid-cols-[minmax(0,1fr)_8.5rem_6.5rem_9.5rem] md:px-3";
+
+function Person({
+  s,
+  me,
+  manage,
+  busy,
+  onRole,
+  onActive,
+  onReset,
+}: {
+  s: Staff;
+  me: boolean;
+  manage: boolean;
+  busy: boolean;
+  onRole: (r: DiscomRole) => void;
+  onActive: (on: boolean) => void;
+  onReset: () => void;
+}) {
+  const edit = manage && !me;
   return (
-    <form
-      noValidate
-      onSubmit={(e) => {
-        e.preventDefault();
-        onAdd({ name, login, role });
-      }}
-      className="grid gap-5 rounded-lg bg-surface-2 p-5 md:grid-cols-2 md:p-6"
-    >
-      <Field label="Name" autoComplete="off" autoFocus value={name} onChange={(e) => setName(e.target.value)} />
-      <Field label="User ID" autoComplete="off" autoCapitalize="none" spellCheck={false} value={login} onChange={(e) => setLogin(e.target.value)} />
-      <fieldset className="m-0 border-0 p-0 md:col-span-2">
-        <legend className="mb-1.5 p-0 font-semibold">What this person may do</legend>
-        {STAFF_ROLES.map((r) => (
-          <label key={r} className="flex min-h-10 cursor-pointer items-center gap-3">
-            <input type="radio" name="role" checked={role === r} onChange={() => setRole(r)} className="h-5 w-5 accent-[var(--brand)]" />
-            <span>
-              <b className="font-semibold">{ROLES[r].label}.</b> {ROLES[r].about}.
-            </span>
-          </label>
-        ))}
-      </fieldset>
-      <div className="flex gap-3 md:col-span-2">
-        <button type="submit" disabled={busy} className="btn btn-main disabled:opacity-60">
-          {busy ? "Adding…" : "Add"}
-        </button>
-        <button type="button" onClick={onCancel} className="btn">
-          Cancel
-        </button>
-      </div>
-    </form>
+    <div role="row" className={cn(row, "border-b border-line py-4 transition-colors md:hover:bg-surface-2")}>
+      <span role="cell" className="flex min-w-0 items-center gap-3.5 max-md:col-span-2">
+        <span
+          aria-hidden
+          data-role={s.role}
+          className={cn("flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-lg font-semibold text-white transition-[background-color,opacity]", s.active ? "bg-[var(--pass)]" : "bg-[var(--switch-off)]")}
+        >
+          {[...s.name][0]?.toUpperCase()}
+        </span>
+        <span className="min-w-0 leading-snug">
+          <span className={cn("block truncate text-lg font-semibold", !s.active && "text-ink-soft")}>
+            {s.name}
+            {me && <span className="font-normal text-ink-soft"> (you)</span>}
+          </span>
+          <span className="block truncate text-ink-soft">{s.login}</span>
+        </span>
+      </span>
+      <span role="cell">
+        {edit && s.role !== "master" ? (
+          <span className="relative block w-full max-w-36">
+            <select
+              aria-label={`Role of ${s.name}`}
+              value={s.role}
+              disabled={busy}
+              onChange={(e) => onRole(e.target.value as DiscomRole)}
+              className="h-11 w-full cursor-pointer appearance-none rounded-md border border-line-strong bg-surface pr-9 pl-3 text-ink transition-colors hover:border-ink disabled:opacity-60"
+            >
+              {STAFF_ROLES.map((r) => (
+                <option key={r} value={r}>
+                  {ROLES[r].label}
+                </option>
+              ))}
+            </select>
+            <ChevronDown size={17} aria-hidden className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2" />
+          </span>
+        ) : (
+          ROLES[s.role].label
+        )}
+      </span>
+      <span role="cell" className="flex items-center gap-3 max-md:justify-end">
+        <span aria-hidden className="text-ink-soft md:hidden">
+          Can sign in
+        </span>
+        {edit ? (
+          <input type="checkbox" role="switch" aria-label={`${s.name} can sign in`} checked={s.active} onChange={(e) => !busy && onActive(e.target.checked)} className="switch" />
+        ) : s.active ? (
+          "Yes"
+        ) : (
+          "No"
+        )}
+      </span>
+      <span role="cell" className={cn("max-md:col-span-2", !edit && "max-md:hidden")}>
+        {edit && (
+          <button type="button" disabled={busy} onClick={onReset} className="btn min-h-11 w-full px-3 disabled:opacity-60">
+            New password
+          </button>
+        )}
+      </span>
+    </div>
   );
 }
 
-function ShowOnce({ login, password, onClose }: { login: string; password: string; onClose: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!ref.current?.open) ref.current?.showModal();
-  }, []);
+function Activity({ entries }: { entries: Entry[] }) {
+  const [filter, setFilter] = useState<(typeof FILTERS)[number]["id"]>("all");
+  const [all, setAll] = useState(false);
+  const has = FILTERS.find((f) => f.id === filter)!.has;
+  const found = entries.filter((e) => has(e.action));
   return (
-    <dialog ref={ref} onClose={onClose} aria-labelledby="once-title" className="m-auto w-[calc(100%-2rem)] max-w-md rounded-lg bg-surface p-6 text-ink backdrop:bg-[rgba(8,20,15,0.55)] md:p-8">
-      <h2 id="once-title" className="m-0 text-2xl font-semibold">
-        Give them this password
+    <section aria-labelledby="activity-title">
+      <h2 id="activity-title" className="m-0 text-2xl font-semibold">
+        Activity
       </h2>
-      <p className="m-0 mt-2 text-ink-soft">It is shown only now. Tell them in person or by phone.</p>
-      <dl className="m-0 my-6 flex flex-col gap-3">
-        <div>
-          <dt className="text-ink-soft">User ID</dt>
-          <dd className="m-0 text-lg font-semibold break-all">{login}</dd>
-        </div>
-        <div>
-          <dt className="text-ink-soft">Password</dt>
-          <dd className="m-0 text-lg font-semibold break-all select-all">{password}</dd>
-        </div>
-      </dl>
-      <div className="flex gap-3">
-        <button
-          type="button"
-          onClick={() =>
-            void navigator.clipboard.writeText(password).then(
-              () => setCopied(true),
-              () => {},
-            )
-          }
-          className="btn"
-        >
-          {copied ? "Copied" : "Copy password"}
-        </button>
-        <button type="button" onClick={() => ref.current?.close()} className="btn btn-main">
-          Done
-        </button>
+      <div role="group" aria-label="Show" className="mt-2 flex gap-5 border-b border-line">
+        {FILTERS.map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            aria-pressed={filter === f.id}
+            onClick={() => {
+              setFilter(f.id);
+              setAll(false);
+            }}
+            className={cn("-mb-px min-h-11 border-b-2 transition-colors", filter === f.id ? "border-ink font-semibold" : "border-transparent text-ink-soft hover:border-line-strong hover:text-ink")}
+          >
+            {f.label}
+          </button>
+        ))}
       </div>
-    </dialog>
+      {found.length === 0 && <p className="m-0 mt-4 text-ink-soft">Nothing yet.</p>}
+      {byDay(all ? found : found.slice(0, FIRST)).map(([day, list]) => (
+        <div key={day} className="mt-5">
+          <h3 className="m-0 font-semibold">{day}</h3>
+          <ul className="m-0 mt-1 list-none p-0">
+            {list.map((e) => {
+              const Icon = ICONS[e.action] ?? UserRoundCog;
+              const alarm = e.action === "sign_in_failed" || e.action === "not_delivered";
+              return (
+                <li key={e.id} className="grid grid-cols-[1.25rem_minmax(0,1fr)_auto] gap-x-3 py-2 leading-snug">
+                  <Icon size={18} aria-hidden className={cn("mt-0.5", alarm ? "text-warm" : "text-ink-soft")} />
+                  <span className="break-words">
+                    <b className="font-semibold">{e.name || e.login}</b> {sentence(e)}
+                  </span>
+                  <time dateTime={e.ts} className="text-ink-soft">
+                    {clock.format(new Date(e.ts)).toUpperCase()}
+                  </time>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ))}
+      {!all && found.length > FIRST && (
+        <button type="button" onClick={() => setAll(true)} className="btn mt-4 w-full">
+          Show all {found.length}
+        </button>
+      )}
+      <p className="m-0 mt-5 text-ink-soft">The last 100 entries, India time. Nobody can edit or delete them on this website.</p>
+    </section>
   );
 }

@@ -5,7 +5,7 @@ import { Team } from "@/components/discom/team";
 import { canSeeTeam } from "@/lib/discom-roles";
 import { pageUser } from "@/lib/server/discom-page";
 
-export const metadata: Metadata = { title: "Staff and activity", robots: { index: false } };
+export const metadata: Metadata = { title: "Staff", robots: { index: false } };
 
 export default async function TeamPage() {
   const user = await pageUser();
@@ -13,7 +13,7 @@ export default async function TeamPage() {
   if (user.mustChange) redirect("/discom/account");
   if (!canSeeTeam(user.role)) redirect("/discom");
   return (
-    <StaffShell user={user} title="Staff and activity" wide>
+    <StaffShell user={user} title="Staff" team>
       <Team me={user} />
     </StaffShell>
   );
