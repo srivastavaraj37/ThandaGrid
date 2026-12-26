@@ -43,7 +43,7 @@ struct Inputs {
 struct Outputs {
   bool    acOn;
   uint8_t setC;
-  uint8_t fanSpeed;       // 0 off, 1 low, 2 medium (medium for the comfort guard and a DISCOM event)
+  uint8_t fanSpeed;       // 0 off, 1 low, 2 medium (medium only for the comfort guard)
   bool    sendIr;         // true when the AC needs a new command
   Mode    mode;
 };
@@ -144,7 +144,7 @@ class Controller {
     const bool inEvent = in.eventSignal && te >= cfg.eventStart && te < cfg.eventEnd + slot;
     if (inEvent && hotMinutes < cfg.guardMinutes) {      // DISCOM event: 28 C held longer, wins over pre cool
       o.setC = (uint8_t)(cfg.peakSet - humid); o.mode = EVENT;
-      o.fanSpeed = 2;                                    // only the fan goes up: the AC stays at 28 C
+      // the fan stays on low: a faster fan would add load in the peak and did not add comfort hours in our simulation
     } else if (t >= cfg.preCoolStart && t < cfg.peakStart && in.roomC > cfg.normalSet) {
       o.setC = cfg.preCoolSet; o.mode = PRE_COOL;           // already the coolest setting
     } else if (hotMinutes >= cfg.guardMinutes) {          // comfort first, always

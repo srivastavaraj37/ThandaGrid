@@ -71,7 +71,7 @@ export function AskHelpSheet({
                 </b>
                 {hold.midnight ? ", then homes finish in turns over 45 minutes." : "."}
               </li>
-              <li>It is never set warmer than 28 °C. The fan goes up. A room that gets too warm is cooled straight away.</li>
+              <li>It is never set warmer than 28 °C. The fan stays on low. A room that gets too warm is cooled straight away.</li>
             </>
           ) : (
             <li>

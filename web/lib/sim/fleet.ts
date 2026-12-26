@@ -79,7 +79,7 @@ export function simulateFeeder(def: FeederDef): FeederResult {
  * Effect of a DISCOM event on a feeder, in kW per minute (9 minute mean).
  * Runs every home with the real comfort rules, with and without the event, and returns the difference.
  * Under the rules homes hold the 28 C peak setting from 6:30 PM to midnight (instead of pre cooling at 25 C
- * before 7 PM and returning to 27 C after 11 PM); only the fan goes up (to medium). Negative values are a lower load.
+ * before 7 PM and returning to 27 C after 11 PM); the fan stays on low. Negative values are a lower load.
  * Inside 7 to 11 PM the setting is the same as without a request, so the difference there is about zero.
  */
 export function eventDelta(def: FeederDef, startIdx: number, endIdx: number): Float64Array {

@@ -4,7 +4,7 @@ Cuts the evening AC peak without making the room hot.
 
 India's power peak (270 GW, 21 May 2026) now comes around 8 PM, after solar drops, and air conditioners are 60 to 70 GW
 of it. Most ACs run at 20 to 24 °C with the fan off. ThandaGrid runs the ACs people already own at 27 to 28 °C with
-the ceiling fan on, which a field study in Indian homes found just as comfortable, and spreads homes out in time so the
+the ceiling fan on, which stays inside India's comfort range for homes (field study, 15 homes), and spreads homes out in time so the
 grid does not see a new spike at 11 PM. It has three parts: ThandaPuck, a Rs 650 device that controls any split AC
 like a remote and hears the family's own remote; the ThandaGrid cloud (fleet scheduler, DISCOM help requests,
 savings per home); and two apps, a Family app in Hindi, Tamil and English and a DISCOM dashboard. In our
@@ -97,5 +97,5 @@ DISCOM Android app
 | 30 to 33% less AC energy per season | `simulation/roomsim.py`, four cities, baseline 22 °C without fan |
 | 0 hours above the comfort limit | same room model, with ThandaGrid |
 | Transformer 77% → 67%, losses about 30% lower | `simulation/dss_feeder.py` (OpenDSS) |
-| 28 °C + fan vs 24 °C, 44% less power | field study (Gokarakonda et al., Energies 2023); our model gives 23 to 26%, shown in the Lab |
-| DISCOM help request: 28 °C held 6:30 PM to midnight, only the ceiling fan goes up; Feeder 1 about 16 kW lower at 6:30 to 7 PM and 15 to 19 kW lower 11 PM to 1 AM, 16 kW higher 7 to 11 PM from the faster fans (simulated) | `web/scripts/sim-event-alt.ts`, table in `simulation/README.md` |
+| 28 °C vs 24 °C, fan on, 44% less energy | field study in 15 homes (Gokarakonda et al., Energies 2023), comfort predicted by the IMAC-R model; our model gives 23 to 26%, shown in the Lab |
+| DISCOM help request: 28 °C held 6:30 PM to midnight, fan stays on low; Feeder 1 about 23 kW lower at 6:30 to 7 PM, 25 to 30 kW lower 11 PM to 1 AM, about the same 7 to 11 PM (simulated) | `web/scripts/sim-event-alt.ts`, table in `simulation/README.md` |

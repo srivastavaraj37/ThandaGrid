@@ -36,9 +36,9 @@ describe("comfort rules (mirror of firmware/test_logic.cpp)", () => {
     const o = runTo(new Controller(1), 17 * 60 + 35, 17 * 60 + 45, 31.0, 50);
     expect(o.mode === Mode.PRE_COOL && o.setC === 25).toBe(true);
   });
-  it("DISCOM event: 28 C, only the fan goes up, AC never above 28 C", () => {
+  it("DISCOM event: 28 C, fan stays low, AC never above 28 C", () => {
     const o = runTo(new Controller(1), 20 * 60, 20 * 60 + 10, 27.5, 50, true);
-    expect(o.mode === Mode.EVENT && o.setC === 28 && o.fanSpeed === 2).toBe(true);
+    expect(o.mode === Mode.EVENT && o.setC === 28 && o.fanSpeed === 1).toBe(true);
   });
   it("DISCOM event 6:45 PM, room 28 C: 28 C wins over pre cool", () => {
     const o = runTo(new Controller(1), 18 * 60 + 30, 18 * 60 + 45, 28.0, 50, true);

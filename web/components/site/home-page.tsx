@@ -11,7 +11,7 @@ const EVENING = [
     time: "7 to 11 PM",
     set: "28 °C + fan",
     title: "Hold it through the peak",
-    text: "Moving air makes 28 °C feel like a much lower setting. A field study in Indian homes found people just as comfortable, on far less power.",
+    text: "Moving air makes a warmer room feel cooler. In a study of 15 Indian homes, ACs used 44% less energy at 28 °C than at 24 °C, inside India's comfort range for homes.",
   },
   { time: "From 11 PM", set: "27 °C", title: "Come back in turns", text: "Homes return over 45 minutes, so they do not all start pulling power at 11." },
 ];

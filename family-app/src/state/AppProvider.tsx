@@ -794,7 +794,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         void writeJson(STORAGE_KEYS.gridAnswered, [...answeredRef.current].slice(-20));
         // the website copy is not a paired phone: the puck would not take its answer, so nothing is sent or shown as helping
         if (Platform.OS === 'web' && !settings.mockMode) return;
-        // The puck does the rest: it holds 28 °C from 6:30 PM to midnight (its own slot), with the fan turned up.
+        // The puck does the rest: it holds 28 °C from 6:30 PM to midnight (its own slot), with the fan on low.
         // shown as helping at once only inside the evening window; outside it the puck waits (home says until when)
         const dr0 = drRef.current;
         const helpingNow = accept && (!dr0 || gridHelpTiming(Date.now(), dr0.end * 1000, telemetry.slot).kind === 'now');

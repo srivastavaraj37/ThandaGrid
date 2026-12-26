@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import pyRoom from "../__fixtures__/python_room.json";
 import pyFeeder from "../__fixtures__/python_feeder.json";
-import { CITIES, type CityName, FAN_W, runCity } from "./room";
-import { FAN_MED_W, feederStats, type Homes, makeHomes, roll, runFeeder } from "./feeder";
+import { CITIES, type CityName, runCity } from "./room";
+import { feederStats, type Homes, makeHomes, roll, runFeeder } from "./feeder";
 import { EVENT_FROM, EVENT_TO, eventDelta, FEEDERS, PEAK_FROM, PEAK_TO } from "./fleet";
 
 // Published numbers (deck slide 10, description.txt), from plots.py: 9 minute mean, 7 to 11 PM.
@@ -75,16 +75,16 @@ describe("in-browser fleet (seeded TS random homes) stays within 2% of the publi
   });
 });
 
-describe("DISCOM grid help in the fleet simulation (rule: 28 C held 6:30 PM to midnight, fan up)", () => {
+describe("DISCOM grid help in the fleet simulation (rule: 28 C held 6:30 PM to midnight, fan on low)", () => {
   // Feeder 1, request sent at 6:30 PM and on until 12:45 AM (crosses midnight, as the dashboard sends it).
   // Values are kW per minute (9 minute mean) compared with the same evening without a request.
   const delta = eventDelta(FEEDERS[0], EVENT_FROM, EVENT_TO);
   const range = (from: number, to: number) => Array.from(delta.subarray(from, to));
   it("lower load from 6:30 to 7 PM (no 25 C pre cool)", () => expect(Math.min(...range(EVENT_FROM, PEAK_FROM))).toBeLessThan(-20));
-  // 7:20 to 11 PM the AC setting is the same as without a request: only the fan goes up (low to medium),
-  // so the extra load is at most the fan's own extra power per home, plus 5 kW for the minute-to-minute noise.
-  it("fan up: 7:20 to 11 PM changes only by the faster fan", () =>
-    expect(Math.max(...range(PEAK_FROM + 20, PEAK_TO).map(Math.abs))).toBeLessThan((FEEDERS[0].homes * (FAN_MED_W - FAN_W)) / 1000 + 5));
+  // 7:20 to 11 PM the AC setting and the fan are the same as without a request,
+  // so only the minute-to-minute noise is left.
+  it("adds no load in the peak: 7:20 to 11 PM stays within 5 kW", () =>
+    expect(Math.max(...range(PEAK_FROM + 20, PEAK_TO).map(Math.abs))).toBeLessThan(5));
   it("lower load from 11 PM to 12:30 AM (28 C held to midnight)", () =>
     expect(Math.min(...range(PEAK_TO, PEAK_TO + 90))).toBeLessThan(-40));
   it("small catch-up after 12:45 AM stays under 15 kW (spread return, no spike)", () =>

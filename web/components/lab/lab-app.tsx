@@ -170,9 +170,9 @@ export function LabApp() {
               Real homes saved more than our model does
             </h2>
             <p className="mt-4 mb-0 text-lg">
-              A field study in Indian homes (Gokarakonda et al., Energies 2023) found that 28 °C with a ceiling fan uses about{" "}
-              {FIELD_STUDY_SAVING}% less power than 24 °C without one, for the same comfort. We ran our room the same way: one fixed
-              setting from 6 PM to 7 AM, 1.5 ton AC, whole season.
+              A field study in Indian homes (Gokarakonda et al., Energies 2023) measured {FIELD_STUDY_SAVING}% less energy at
+              28 °C than at 24 °C, with the ceiling fan on. By India&apos;s comfort model for homes, 28 °C stayed comfortable. We ran the
+              same two settings in our room: 6 PM to 7 AM, 1.5 ton AC, whole season.
             </p>
             {validation.length > 0 && (
               <p className="mt-4 mb-0 text-lg">
@@ -181,9 +181,9 @@ export function LabApp() {
               </p>
             )}
             <p className="mt-4 mb-0 text-ink-soft">
-              Likely reasons: our model keeps a fixed moisture load that does not fall with a warmer setting, it adds 60 W for the fan
-              all night, and our room is a leaky middle-floor flat with a west window. The study measured real homes in other cities and
-              conditions.
+              Likely reasons: our 24 °C case has the fan off, so the 60 W fan counts against 28 °C. Our model keeps a fixed moisture load
+              that does not fall with a warmer setting, and our room is a leaky middle-floor flat with a west window. The study measured
+              15 bedrooms in Visakhapatnam and Hyderabad, in the daytime.
             </p>
           </div>
           {validation.length > 0 ? (

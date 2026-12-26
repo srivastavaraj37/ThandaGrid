@@ -83,7 +83,7 @@ export const MOCK_DAILY_STATS: DailyStat[] = Array.from({ length: 30 }, (_, i) =
 });
 
 export const GRID_REQUEST_MESSAGE =
-  "The grid is under pressure tonight. Your AC stays at 28 °C from 6:30 PM to about midnight and the fan goes up. Never warmer.";
+  "The grid is under pressure tonight. Your AC stays at 28 °C from 6:30 PM to about midnight, never warmer.";
 
 export function createMockGridRequest(): GridEvent {
   return {

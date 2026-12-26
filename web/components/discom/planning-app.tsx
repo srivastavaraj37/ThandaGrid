@@ -80,7 +80,7 @@ export function PlanningApp({ user }: { user: DiscomUser | null }) {
       eleven_pm_to_midnight_peak_kW: Math.round(stagger ? sel.stats.reboundStagger : sel.stats.reboundNoStagger),
       homes_needing_comfort_guard: sel.comfortGuardHomes,
       discom_help_event: ev ? `trial on, from ${clockLabel(ev.startIdx)} to ${clockLabel(ev.endIdx)}` : "none",
-      event_extra_fan_load_kW: ev?.delta ? Math.round(Math.max(...ev.delta)) : 0,
+      event_highest_extra_load_kW: ev?.delta ? Math.round(Math.max(...ev.delta)) : 0,
       homes_opted_out: "not modelled in the simulation",
       simulated_time_now: clockLabel(idx),
     };
@@ -216,7 +216,7 @@ export function PlanningApp({ user }: { user: DiscomUser | null }) {
                     <b className="font-semibold">
                       Trial request, {clockLabel(selEvent.startIdx)} to {clockLabel(selEvent.endIdx)}.
                     </b>{" "}
-                    Homes hold 28 °C to midnight with the fan turned up.{" "}
+                    Homes hold 28 °C to midnight, with the fan on low.{" "}
                     {selEvent.delta ? eventEffect(selEvent.delta, selEvent.startIdx) : "Simulating homes…"}
                   </div>
                 )}
@@ -298,12 +298,20 @@ export function PlanningApp({ user }: { user: DiscomUser | null }) {
 /** Simulated effect of grid help, compared with the same evening without a request. */
 function eventEffect(delta: Float64Array, from: number): string {
   let low = 0;
-  let peakMax = 0;
+  let rise = 0;
+  let sum = 0;
+  const start = Math.max(from, PEAK_FROM);
   for (let i = from; i < delta.length; i++) {
     low = Math.min(low, delta[i]);
-    if (i >= PEAK_FROM && i < PEAK_TO) peakMax = Math.max(peakMax, Math.abs(delta[i]));
+    if (i >= start && i < PEAK_TO) {
+      rise = Math.max(rise, delta[i]);
+      sum += delta[i];
+    }
   }
-  return `Simulated: up to ${fmtInt(-low)} kW lower outside 7 to 11 PM, about ${fmtInt(peakMax)} kW change inside it.`;
+  const mean = start < PEAK_TO ? sum / (PEAK_TO - start) : 0;
+  const same = Math.abs(mean) < 5 ? "about the same" : `${fmtInt(Math.abs(mean))} kW ${mean > 0 ? "higher" : "lower"}`;
+  const short = rise >= 10 ? `, with a short rise of up to ${fmtInt(rise)} kW` : "";
+  return `Simulated: up to ${fmtInt(-low)} kW lower outside 7 to 11 PM. Inside it the load is ${same} on average${short}.`;
 }
 
 function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {

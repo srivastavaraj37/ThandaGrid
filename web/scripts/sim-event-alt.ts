@@ -1,14 +1,14 @@
-// DISCOM event rule: simulated kW effect of the rule now in the comfort rules (option C2, as in the proposal) and
+// DISCOM event rule: simulated kW effect of the rule now in the comfort rules (option C3, fan on low) and
 // of the other options.   npx tsx scripts/sim-event-alt.ts
 //
-// REAL (= C2, now in lib/tg-logic.ts and firmware tg_logic.h): during an event homes hold 28 C from 6:30 PM to
-//   midnight, each ending within its own 45 min spread slot; only the ceiling fan goes up (low to medium), the AC
+// REAL (= C3, now in lib/tg-logic.ts and firmware tg_logic.h): during an event homes hold 28 C from 6:30 PM to
+//   midnight, each ending within its own 45 min spread slot; the ceiling fan stays on low, the AC
 //   stays at 28 C; 28 C wins over pre cool; comfort guard and the family's own choice still win.
 // The rows below are local copies of the rules for comparison only (they are not used anywhere else):
 //   B   the previous rule: fan to medium inside 7-11 PM only (AC stays 28 C)
 //   C   28 C + fan medium 6:30 PM to midnight, every home ending exactly at midnight
-//   C2  as C, each home ending within its spread slot (in use, as in the proposal)
-//   C3  as C2 with the fan on low (the rule from 2 Dec to 24 Dec)
+//   C2  as C, each home ending within its spread slot (the rule from 24 to 26 Dec)
+//   C3  as C2 with the fan on low (in use)
 import { Controller, DEFAULT_CONFIG, Mode, spreadSlotFor } from "../lib/tg-logic";
 import { FEEDERS, houseLoadKw, POWER_FACTOR } from "../lib/sim/fleet";
 import { makeHomes, roll } from "../lib/sim/feeder";
@@ -171,9 +171,9 @@ for (const f of [0, 1]) {
   console.log(row("A. ThandaGrid, no event", res.none));
   console.log(row("B. previous rule (fan medium 7-11)", res.old));
   console.log(row("C. 28 C + fan medium, end midnight", res.C));
-  console.log(row("C2. as C, end spread (in use)", res.C2));
-  console.log(row("C3. as C2, fan low (until 24 Dec)", res.C3));
+  console.log(row("C2. as C, end spread (24-26 Dec)", res.C2));
+  console.log(row("C3. as C2, fan low (in use)", res.C3));
   console.log(row("REAL rules now (tg-logic.ts)", res.real));
-  const same = res.real.series.every((v, i) => Math.abs(v - res.C2.series[i]) < 1e-9);
-  console.log(same ? "check: REAL rules give exactly the C2 numbers" : "CHECK FAILED: REAL rules differ from C2");
+  const same = res.real.series.every((v, i) => Math.abs(v - res.C3.series[i]) < 1e-9);
+  console.log(same ? "check: REAL rules give exactly the C3 numbers" : "CHECK FAILED: REAL rules differ from C3");
 }

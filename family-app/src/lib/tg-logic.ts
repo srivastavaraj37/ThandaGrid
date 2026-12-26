@@ -71,7 +71,7 @@ export interface Inputs {
 export interface Outputs {
   acOn: boolean;
   setC: number;
-  fanSpeed: number; // 0 off, 1 low, 2 medium (medium for the comfort guard and a DISCOM event)
+  fanSpeed: number; // 0 off, 1 low, 2 medium (medium only for the comfort guard)
   sendIr: boolean; // true when the AC needs a new command
   mode: Mode;
 }
@@ -187,10 +187,10 @@ export class Controller {
     const te = t < 6 * 60 ? t + 24 * 60 : t; // after midnight still counts as the same evening
     const inEvent = input.eventSignal && te >= c.eventStart && te < c.eventEnd + this.slot;
     if (inEvent && this.hotMinutes < c.guardMinutes) {
-      // DISCOM event: 28 C held longer, wins over pre cool; only the fan goes up
+      // DISCOM event: 28 C held longer, wins over pre cool. The fan stays on low: a faster fan would
+      // add load in the peak and did not add comfort hours in our simulation
       o.setC = c.peakSet - humid;
       o.mode = Mode.EVENT;
-      o.fanSpeed = 2;
     } else if (t >= c.preCoolStart && t < c.peakStart && input.roomC > c.normalSet) {
       o.setC = c.preCoolSet;
       o.mode = Mode.PRE_COOL;

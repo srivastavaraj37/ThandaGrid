@@ -151,7 +151,7 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     paddingHorizontal: spacing.lg,
   },
   primaryLabel: {
-    color: colors.ink,
+    color: colors.onPeach,
   },
   textButton: {
     minHeight: 44,
