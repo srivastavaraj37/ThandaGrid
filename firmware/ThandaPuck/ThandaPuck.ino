@@ -1474,6 +1474,7 @@ void handleCommand(JsonDocument& d, const char* via) {
     prefs.putBytes(RK("learn"), &learner, sizeof(learner));
     cloudProf.clear(); prefs.remove(RK("prof"));          // the cloud starts again from this reset too
     sendEvent("LEARN_RESET", String("family cleared what the puck learned: the plan as it is again [r=") + roomNo + "]");
+    ctrl.sendNow();                                    // the plan reaches the AC at once, not after the 5-minute gap
     stepNow = true; sendNow = true;
   } else if (!strcmp(type, "PLAN")) {
     // The family wants the plan again now, not when their 2 hours end. Their hold ends at once and the plan's
@@ -1880,6 +1881,10 @@ void stepMinute(bool quick = false, bool extra = false) {
     eventSignal = testEvent;                         // the test's own pretend request
     if (!isnan(testRoomC)) roomC = testRoomC;        // SIMULATED room, for the rules only
   }
+
+  // Grid help started, ended, or the family answered it: the AC is told at once, not after the 5-minute gap.
+  static bool lastEventSignal = false;
+  if (!testOn && eventSignal != lastEventSignal) { lastEventSignal = eventSignal; ctrl.sendNow(); }
 
   // This family's learned preference (never in a TEST: the quick demo shows the plan itself), plus a "Too cold" /
   // "Too warm" tap. Learned from the real room only, never from a simulated one.
