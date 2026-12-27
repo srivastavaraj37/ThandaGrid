@@ -28,9 +28,11 @@ export function PuckNowCard({ now }: Props) {
     settings.unit === 'fahrenheit' ? `${Math.round(celsius * 1.8 + 32)} °F` : `${celsius} °C`;
   const lines = explainPuck(telemetry, now, deg);
   const missing = telemetry.teach ?? [];
-  // the family's own 2-hour choice is running: they may end it and go back to the plan now
-  const holding = telemetry.acOn && telemetry.puckMode === 'USER_HOLD';
-  // waiting for the puck to confirm (its next reading leaves USER_HOLD); after 15 s the link works again
+  // the AC is off the plan because of the family (a 2-hour choice, "cool me fast", or a "Too cold" / "Too warm" tap
+  // not learned yet): they may go back to the plan now
+  const holding =
+    telemetry.acOn && (telemetry.puckMode === 'USER_HOLD' || telemetry.puckMode === 'COOL_FAST' || !!telemetry.nudge);
+  // waiting for the puck to confirm (its next reading is back on the plan); after 15 s the link works again
   const asking = holding && now - askedAt < 15_000;
 
   return (
