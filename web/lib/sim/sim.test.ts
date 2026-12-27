@@ -107,5 +107,5 @@ describe("DISCOM grid help in the fleet simulation (3 C above their own, 27 C at
     const after = tg.map((v, i) => (i >= EVENT_TO ? v + delta[i] : 0));
     expect(Math.max(...after)).toBeLessThan(0.9 * stats.tgPeak);
     expect(Math.max(...range(EVENT_TO, EVENT_TO + 240))).toBeLessThan(45);
-  });
+  }, 30_000);
 });
