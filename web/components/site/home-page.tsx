@@ -60,7 +60,7 @@ export function HomePage() {
         </section>
         <div className="wrap flex flex-wrap items-baseline justify-between gap-x-10 gap-y-1 py-5 text-ink-soft">
           <p className="m-0 max-w-4xl">
-            Simulated: the AC load of 1,000 homes on one Delhi feeder on a hot May evening. The peak is 14.6% lower with ThandaGrid, and 22.4% lower if every home also says yes to a help request.
+            Simulated: the AC load of 1,000 homes on one Delhi feeder on a hot May evening. The peak is 14.7% lower with ThandaGrid, and 22.5% lower if every home also says yes to a help request.
           </p>
           <Link href="/about-data" className="link">
             How we got these numbers

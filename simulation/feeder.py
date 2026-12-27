@@ -36,8 +36,8 @@ def setting(mode, hk, stagger=True):
     """Every home's set temperature at hour hk, while its AC is on."""
     if mode == "base": return base_sp.astype(float)
     own = np.maximum(base_sp, 18).astype(float)
-    sp = raised(own, 1, 30) if 2 <= hk < 7 else own
     end = slot if stagger else 0.0
+    sp = np.where((hk >= 2 + end) & (hk < 7 + end), raised(own, 1, 30), own)
     te = hk + 24 if hk < 6 else hk
     sp = np.where((hk >= 19) & (hk < 23 + end), raised(own, 2, 26), sp)
     if mode == "help": sp = np.where((te >= 18.5) & (te < 24 + end), raised(own, 3, 27), sp)

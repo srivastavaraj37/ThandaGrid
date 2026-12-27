@@ -1,7 +1,8 @@
 # ThandaGrid family app
 
 The family app for the ThandaPuck, an ESP32 that reads room temperature and humidity and controls a split AC.
-In the evening peak the puck runs the AC at 28 °C with the fan on. The family can change it at any time.
+The puck learns the temperature the family likes and, in the evening peak, runs the AC up to 2 °C above it, never above
+26 °C. The family can change it at any time.
 
 Built with Expo SDK 58, Expo Router, TypeScript, Reanimated, react-native-svg, Firebase (Auth and Firestore),
 MQTT over WebSockets and react-native-ble-plx. It sits in `family-app/` next to the website (`web/`), firmware,

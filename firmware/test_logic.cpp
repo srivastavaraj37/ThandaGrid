@@ -76,13 +76,13 @@ int main() {
     CHECK(o.mode == NORMAL, "grid help signal at 2 PM: outside the window, no effect"); }
 
   std::printf("-- night --\n");
-  { Controller k(1); auto o = runTo(k, 25 * H, 26 * H - 1, 24.0f, 50);
-    auto p = runTo(k, 26 * H, 26 * H + 10, 24.0f, 50);
-    CHECK(o.setC == 24 && p.setC == 25 && p.acOn, "2 AM: 1 C warmer while they sleep, the AC stays on"); }
-  { Controller k(1); runTo(k, 26 * H, 26 * H + 10, 25.0f, 50);
-    Outputs o{}; for (int m = 10; m < 20; m++) o = k.step(in(25.0f, 50, 26 * H + m, false, true, -1, 0, -1));
+  { Controller k(1); auto o = runTo(k, 25 * H, 26 * H + k.spreadSlot() - 1, 24.0f, 50);
+    auto p = runTo(k, 26 * H + k.spreadSlot(), 26 * H + k.spreadSlot() + 10, 24.0f, 50);
+    CHECK(o.setC == 24 && p.setC == 25 && p.acOn, "after 2 AM, each home in its turn: 1 C warmer while they sleep, the AC stays on"); }
+  { Controller k(1); runTo(k, 26 * H + 50, 27 * H, 25.0f, 50);
+    Outputs o{}; for (int m = 60; m < 70; m++) o = k.step(in(25.0f, 50, 26 * H + m, false, true, -1, 0, -1));
     CHECK(o.setC == 24, "one \"Too warm\" tap at night takes that 1 C back"); }
-  { Controller k(1); auto o = runTo(k, 30 * H + 50, 31 * H + 10, 24.0f, 50);
+  { Controller k(1); auto o = runTo(k, 30 * H + 50, 31 * H + 50, 24.0f, 50);
     CHECK(o.setC == 24, "7 AM: back to their own temperature"); }
 
   std::printf("-- 16 C means cool me fast --\n");

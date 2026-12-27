@@ -86,7 +86,7 @@ export function StudyBars({ rows, study }: { rows: { name: string; kwh24: number
                 , {fmtInt(v.kwh24)} to {fmtInt(v.kwh28)} kWh
               </span>
               <div className="mt-1.5 h-11 bg-surface-2">
-                <div className="flex h-full items-center justify-end bg-[var(--calm)] pr-3 text-lg font-semibold text-white" style={{ width: `${(v.saving / full) * 100}%` }}>
+                <div className="flex h-full items-center bg-[var(--calm)] pl-3 text-lg font-semibold text-white" style={{ width: `${(v.saving / full) * 100}%` }}>
                   {fmt1(v.saving)}%
                 </div>
               </div>

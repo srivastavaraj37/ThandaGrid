@@ -1,7 +1,7 @@
 // ThandaPuck firmware (ESP32). Wokwi demo build.
 // Demo clock: 1 real second = 1 minute, starting 5:20 PM, so a whole evening plays in a few minutes.
 // In Wokwi, click the DHT22 to change room temperature and humidity.
-// Buttons: green = family turns AC on/off, red = DISCOM asks for help, blue = family presses 22 C on their own remote.
+// Buttons: green = family turns AC on/off, red = DISCOM asks for help, blue = family sets 16 C on their own remote (cool me fast).
 #include <Wire.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
@@ -84,13 +84,13 @@ void setup() {
   dht.setup(PIN_DHT, DHTesp::DHT22);
   Wire.begin(21, 22);
   oled.begin(SSD1306_SWITCHCAPVCC, 0x3C);
-  Serial.println("ThandaPuck demo. Click the DHT22 to change the room. Buttons: AC, DISCOM, 22C remote.");
+  Serial.println("ThandaPuck demo. Click the DHT22 to change the room. Buttons: AC, DISCOM, 16C remote.");
 }
 
 void loop() {
   if (pressed(BTN_AC, lastA)) acWanted = !acWanted;
   if (pressed(BTN_EVENT, lastE)) eventOn = !eventOn;
-  if (pressed(BTN_REMOTE, lastR)) userSet = 22;
+  if (pressed(BTN_REMOTE, lastR)) userSet = 16;
   digitalWrite(PIN_IR_LED, millis() < irFlashUntil ? HIGH : LOW);
 
   if (millis() - lastTick < 1000) return;

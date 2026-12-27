@@ -69,6 +69,8 @@ export class MockPuckTransport implements PuckTransport {
   // personal comfort, the same learning as the puck (tg-learn.ts), from the demo family's own choices
   private learner = new ComfortLearner();
   private profile: CloudProfile | null = null;
+  // Learned 10 s after the last press, like the puck: 23, 22 ... 16 on the way to "cool me fast" is one wish, not eight.
+  private choice: { at: number; want: number; base: number; temp: number; rh: number; minute: number; target?: number } | null = null;
   private nudge = 0; // "Too cold" / "Too warm", C on the setting, until learned or the plan moves on
   private acTimer: { at: number; on: boolean } | null = null;   // the family's timer, like the puck's
   private eventUntil = 0;
@@ -105,8 +107,13 @@ export class MockPuckTransport implements PuckTransport {
       extra,
     );
     if (this.ctrl.nudgeOver()) this.nudge = 0;
-    if (userSet >= 16 && out.acOn && this.ctrl.lessonC() >= 0) this.learner.learn(this.state.temp, rh, minute, this.ctrl.lessonC() - this.ctrl.baseSet());
     const held = out.mode === Mode.USER_HOLD;
+    if (userSet >= 16) {
+      const want = this.ctrl.lessonC();
+      if (want >= 0 && out.acOn) this.choice = { at: now, want, base: this.ctrl.baseSet(), temp: this.state.temp, rh, minute };
+      else if (held && this.choice) this.choice.at = now; // 16, then 17: still the same wish
+      else this.choice = null;
+    }
     this.state = {
       ...this.state,
       acOn: out.acOn,
@@ -128,8 +135,18 @@ export class MockPuckTransport implements PuckTransport {
     };
   }
 
+  /** The family stopped pressing: their choice is learned. A tap shrinks by what was learned, so the AC stays put. */
+  private learnChoice() {
+    const c = this.choice!;
+    this.choice = null;
+    this.learner.learn(c.temp, c.rh, c.minute, c.want - c.base);
+    if (c.target !== undefined && this.state.acOn) this.nudge = c.target - this.ctrl.planFor(this.pref());
+    this.step(true);
+  }
+
   private tick() {
     const now = Date.now();
+    if (this.choice && now - this.choice.at > 10_000) this.learnChoice();
     // simulated room: drifts toward the AC setting when it runs, warms up when it is off
     const target = this.state.acOn ? this.state.setTemp - 0.3 : 31.2;
     const temp = this.state.temp + (target - this.state.temp) * (this.state.acOn ? 0.08 : 0.04) + Math.sin(now / 18_000) * 0.04;
@@ -157,20 +174,28 @@ export class MockPuckTransport implements PuckTransport {
       this.acWanted = true;
       this.pendingUserSet = Math.min(30, Math.max(16, Math.round(cmd.setC)));
     } else if (cmd.type === 'PLAN') {
+      if (this.choice?.target !== undefined) this.choice = null; // a tap undone at once is not learned
       if (this.ctrl.endHold() || this.nudge) this.ctrl.sendNow();
       this.nudge = 0;
     } else if (cmd.type === 'FEEDBACK') {
       if (!this.state.acOn) return true;
-      const tapped = this.ctrl.tap(cmd.dir, this.pref(), this.nudge, -1);
+      const tapped = this.ctrl.tap(cmd.dir, this.pref(), this.nudge, this.choice?.want ?? -1);
       this.nudge = tapped.nudge;
-      if (tapped.wanted >= 0) {
-        // learned at once (the puck waits until the taps stop); the tap shrinks by what was learned, so the AC stays put
-        const target = Math.max(16, Math.min(30, this.ctrl.planFor(this.pref()) + this.nudge));
-        this.learner.learn(this.state.temp, Math.round(this.rh), minuteOfDay(Date.now()), tapped.wanted - this.ctrl.baseSet());
-        this.nudge = target - this.ctrl.planFor(this.pref());
-      }
+      this.choice =
+        tapped.wanted < 0
+          ? null
+          : {
+              at: Date.now(),
+              want: tapped.wanted,
+              base: this.ctrl.baseSet(),
+              temp: this.state.temp,
+              rh: Math.round(this.rh),
+              minute: minuteOfDay(Date.now()),
+              target: Math.max(16, Math.min(30, this.ctrl.planFor(this.pref()) + this.nudge)),
+            };
     } else if (cmd.type === 'LEARN_RESET') {
       this.learner.reset();
+      this.choice = null;
       this.profile = null;
       this.nudge = 0;
     } else if (cmd.type === 'PROFILE') {
@@ -187,6 +212,7 @@ export class MockPuckTransport implements PuckTransport {
       const toEnd = (24 * 60 + 45 - m + 24 * 60) % (24 * 60);
       this.eventUntil = cmd.accept ? Date.now() + toEnd * 60_000 : 0;
       if (cmd.accept && this.ctrl.helpWindow(m)) {
+        if (this.choice?.target !== undefined) this.choice = null;
         this.ctrl.endHold(); // "Help" is their newest choice
         this.nudge = 0;
       }

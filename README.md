@@ -3,13 +3,14 @@
 Cuts the evening AC peak without making the room hot.
 
 India's power peak (270 GW, 21 May 2026) now comes around 8 PM, after solar drops, and air conditioners are 60 to 70 GW
-of it. Most ACs run at 20 to 24 °C with the fan off. ThandaGrid runs the ACs people already own at 27 to 28 °C with
-the ceiling fan on, which stays inside India's comfort range for homes (field study, 15 homes), and spreads homes out in time so the
-grid does not see a new spike at 11 PM. It has three parts: ThandaPuck, a Rs 650 device that controls any split AC
-like a remote and hears the family's own remote; the ThandaGrid cloud (fleet scheduler, DISCOM help requests,
-savings per home); and two apps, a Family app in Hindi, Tamil and English and a DISCOM dashboard. In our
-simulation of a 1,000 home Delhi feeder the evening peak falls from 746 kW to 509 kW (31.7%), with zero hours above the
-comfort limit.
+of it. ThandaGrid runs the ACs people already own a little warmer in those hours, around the temperature each family
+likes. A new home starts at 24 °C and the puck learns from every change and every "Too cold" or "Too warm" tap. From 7 to
+11 PM the AC sits up to 2 °C above the family's own temperature, never above 26 °C, and homes are spread out in time so
+the grid does not see a new spike at 11 PM. If a family sets 16 °C, the AC cools fast and the puck then holds the
+temperature they like, so nobody wakes up cold. It has three parts: ThandaPuck, a Rs 650 device that controls any split
+AC like a remote and hears the family's own remote; the ThandaGrid cloud (DISCOM help requests, savings per home); and
+two apps, a Family app in Hindi, Tamil and English and a DISCOM dashboard. In our simulation of 1,000 Delhi homes the
+evening peak falls from 665 kW to 567 kW (14.7%), and to 515 kW (22.5%) on an evening when every home helps.
 
 Yuva Yodha Energy Tech Hackathon 2026 by Schneider Electric, Challenge 02: Smart Buildings.
 Team: Saianshi Mohapatra (team leader), Esha Agrawal, Raj Srivastava.
@@ -40,8 +41,8 @@ third-party data; climate normals, tariff and the field-study figure are sample 
 family-app/   Family app (Expo / React Native): Android + iOS, and the web build served at /home
 web/          Next.js 15 website: DISCOM dashboard, Device, Lab, About data, API routes;
               web/android is the DISCOM Android app (Capacitor)
-firmware/     ESP32 firmware, comfort rules (tg_logic.h), 23 unit tests, Bluetooth setup, Wokwi demo
-simulation/   Python room and feeder models, OpenDSS check
+firmware/     ESP32 firmware, comfort rules (tg_logic.h), unit tests, Bluetooth setup, Wokwi demo
+simulation/   Python room and feeder models, power flow
 hardware/     schematic, PCB, STEP enclosure, bill of materials
 docs/         architecture diagram (SVG, PNG, PDF), screenshots
 ```
@@ -93,9 +94,9 @@ DISCOM Android app
 
 | Number | Source |
 |---|---|
-| 746 kW → 509 kW feeder peak, 31.7% lower | `simulation/feeder.py`, peak of the 9 minute mean 7 to 11 PM (`plots.py`); reproduced exactly by the TypeScript port test |
-| 30 to 33% less AC energy per season | `simulation/roomsim.py`, four cities, baseline 22 °C without fan |
-| 0 hours above the comfort limit | same room model, with ThandaGrid |
-| Transformer 77% → 67%, losses about 30% lower | `simulation/dss_feeder.py` (OpenDSS) |
-| 28 °C vs 24 °C, fan on, 44% less energy | field study in 15 homes (Gokarakonda et al., Energies 2023), comfort predicted by the IMAC-R model; our model gives 23 to 26%, shown in the Lab |
-| DISCOM help request: 28 °C held 6:30 PM to midnight, fan stays on low; Feeder 1 about 23 kW lower at 6:30 to 7 PM, 25 to 30 kW lower 11 PM to 1 AM, about the same 7 to 11 PM (simulated) | `web/scripts/sim-event-alt.ts`, table in `simulation/README.md` |
+| 665 kW → 567 kW feeder peak, 14.7% lower; 515 kW (22.5%) if every home helps | `simulation/feeder.py`, 1,000 homes on the temperatures from a survey of Delhi homes, highest 9 minute average from 7 to 11 PM; checked against the TypeScript port |
+| 11.3% less AC energy per season for a Delhi home that stays at 24 °C all night (Rs 596), 52.4% for one left at 18 °C (Rs 5,149) | `simulation/roomsim.py`, simulated |
+| About 4 hours a night a little warmer than the family likes | same room model; this is the evening peak |
+| Fullest transformer 73% → 67%, 64% with help; losses about 11% and 17% lower | `simulation/power_flow.py`, our own power flow, whose loading matched our earlier OpenDSS run |
+| 28 °C vs 24 °C, fan on, 44% less energy | field study in 15 homes (Gokarakonda et al., Energies 2023), comfort predicted by the IMAC-R model; our model gives 42 to 46% without counting a fan, shown in the Lab |
+| DISCOM help request on Feeder 1: about 41 kW lower from 6:30 to 7 PM, 39 kW from 7 to 11 PM and 124 kW from 11 PM to midnight, then a catch-up of up to 40 kW (simulated) | `web/scripts/sim-report.ts` |

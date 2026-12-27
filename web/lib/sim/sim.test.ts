@@ -6,7 +6,7 @@ import { feederStats, type Homes, makeHomes, roll, runFeeder } from "./feeder";
 import { EVENT_FROM, EVENT_TO, eventDelta, FEEDERS, PEAK_FROM, PEAK_TO, simulateFeeder } from "./fleet";
 
 // Published numbers (website, deck), from simulation/feeder.py: 9 minute mean, 7 to 11 PM.
-const PUBLISHED = { basePeak: 665, tgPeak: 567, helpPeak: 515, cutPct: 14.6, helpCutPct: 22.4 };
+const PUBLISHED = { basePeak: 665, tgPeak: 567, helpPeak: 515, cutPct: 14.7, helpCutPct: 22.5 };
 const rel = (a: number, b: number) => Math.abs(a - b) / Math.abs(b);
 const cities = Object.keys(CITIES) as CityName[];
 
@@ -62,7 +62,7 @@ describe("feeder model with the exact Python homes matches feeder.py", () => {
       for (let i = 0; i < a.length; i++) expect(Math.abs(a[i] - b[i]), `minute ${i}`).toBeLessThan(0.005 * Math.max(b[i], 50));
     });
   }
-  it("reproduces the published 665, 567 and 515 kW: 14.6% lower, 22.4% with help", () => {
+  it("reproduces the published 665, 567 and 515 kW: 14.7% lower, 22.5% with help", () => {
     const s = feederStats(series.base, series.tg, series.tg_nostagger);
     const help = feederStats(series.base, series.help, series.help);
     expect([s.basePeak, s.tgPeak, help.tgPeak].map(Math.round)).toEqual([PUBLISHED.basePeak, PUBLISHED.tgPeak, PUBLISHED.helpPeak]);
@@ -80,7 +80,7 @@ describe("in-browser fleet (seeded TS random homes) stays close to the published
   const s = feederStats(runFeeder("base", homes), runFeeder("tg", homes), runFeeder("tg", homes, { stagger: false }));
   it("baseline peak within 2% of 665 kW", () => expect(rel(s.basePeak, PUBLISHED.basePeak)).toBeLessThan(0.02));
   it("ThandaGrid peak within 2% of 567 kW", () => expect(rel(s.tgPeak, PUBLISHED.tgPeak)).toBeLessThan(0.02));
-  it("peak cut within 1 point of 14.6%", () => expect(Math.abs(s.cutPct - PUBLISHED.cutPct)).toBeLessThan(1));
+  it("peak cut within 1 point of 14.7%", () => expect(Math.abs(s.cutPct - PUBLISHED.cutPct)).toBeLessThan(1));
   it("staggered return: no 11 PM rebound above the no-stagger case", () => {
     expect(s.reboundStagger).toBeLessThan(s.reboundNoStagger);
   });

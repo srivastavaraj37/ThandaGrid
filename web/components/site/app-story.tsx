@@ -47,7 +47,7 @@ function PhoneScreen({ step, lang }: { step: number; lang: Lang }) {
     <>
       {shot("grid-0", undefined, "Family app at the evening peak: AC at 26 °C")}
       <span aria-hidden className="story-dim" />
-      <Image key={`ask-${lang}`} src={`/site/app-grid-ask-${lang}.webp`} alt="A grid help request with two answers: Help, or Not tonight" width={546} height={lang === "tamil" ? 493 : 426} unoptimized loading="eager" className="story-ask" />
+      <Image key={`ask-${lang}`} src={`/site/app-grid-ask-${lang}.webp`} alt="A grid help request with two answers: Help, or Not tonight" width={546} height={{ english: 459, hindi: 426, tamil: 526 }[lang]} unoptimized loading="eager" className="story-ask" />
     </>,
     <>
       {shot("saathi-0")}

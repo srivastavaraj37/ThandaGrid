@@ -375,7 +375,7 @@ export class Controller {
     } else if (c.preCoolDrop && t >= c.preCoolStart && t < c.peakStart && this.now.roomC > wish) {
       set = wish - c.preCoolDrop;
       o.mode = Mode.PRE_COOL;
-    } else if (t >= c.lateStart && t < c.lateEnd) {
+    } else if (t >= c.lateStart + this.slot && t < c.lateEnd + this.slot) {
       set = raised(wish, c.lateRaise, c.wishMax);
     }
     if (corrected && o.mode !== Mode.COMFORT_GUARD) set += this.trim;

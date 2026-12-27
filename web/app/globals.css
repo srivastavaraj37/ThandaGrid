@@ -619,7 +619,7 @@ body {
   /* points at the AC target when it goes from 16 to 24 */
   .story-mark {
     position: absolute;
-    inset: 55.6% 2% 36%;
+    inset: 54.1% 2% 37.7%;
     border: 2px solid #3f86bd;
     border-radius: 12px;
     opacity: clamp(0, (var(--s0, 1) - 0.4) * 8, 1);

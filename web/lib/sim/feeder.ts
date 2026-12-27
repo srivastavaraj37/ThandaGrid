@@ -68,7 +68,7 @@ function planned(mode: "tg" | "help", own: number, hk: number, slot: number): nu
   const te = hk < 6 ? hk + 24 : hk;
   if (mode === "help" && te >= 18.5 && te < 24 + slot) return helpSetFor(own);
   if (hk >= 19 && hk < 23 + slot) return peakSetFor(own);
-  if (hk >= 2 && hk < 7) return raised(own, DEFAULT_CONFIG.lateRaise, DEFAULT_CONFIG.wishMax);
+  if (hk >= 2 + slot && hk < 7 + slot) return raised(own, DEFAULT_CONFIG.lateRaise, DEFAULT_CONFIG.wishMax);
   return own;
 }
 

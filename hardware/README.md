@@ -20,7 +20,7 @@ designed and ready to order. The production design is what the costs in our prop
 | `pcb/placement.png`, `pcb/routed.png` | v1 PCB: part placement and routed copper |
 | `pcb/_netlist.txt`, `pcb/_sch_parts.txt` | v1 PCB: netlist and part list exported from EAGLE |
 | `pcb/*.scr`, `pcb/*.py` | Scripts that build the v1 schematic, board, routing and labels in EAGLE, step by step |
-| `fig/opendss.png` | OpenDSS feeder check (from the simulation, not hardware) |
+| `fig/opendss.png` | OpenDSS feeder check of the first version (from the simulation, not hardware) |
 
 ## Breadboard prototype (the one real device)
 

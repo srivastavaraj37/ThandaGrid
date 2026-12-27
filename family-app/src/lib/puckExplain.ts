@@ -27,13 +27,13 @@ export function explainPuck(t: Telemetry, nowMs: number, deg: (celsius: number) 
 
   const wish = t.wish ?? DEFAULT_CONFIG.startSet;
   const own = { temp: deg(wish) };
-  const late = minute >= LATE_START && minute < LATE_END;
+  const late = minute >= LATE_START + slot && minute < LATE_END + slot;
   // what the plan does next when nothing else is going on
   const planNext = (): Line => {
-    if (late) return { key: 'puckNow.nextMorning', params: { time: formatClock(LATE_END), ...own } };
-    if (minute >= LATE_END && minute < PEAK_START) return { key: 'puckNow.nextPeak', params: { time: formatClock(PEAK_START), temp: deg(peakSetFor(wish)) } };
+    if (late) return { key: 'puckNow.nextMorning', params: { time: formatClock(LATE_END + slot), ...own } };
+    if (minute >= LATE_END + slot && minute < PEAK_START) return { key: 'puckNow.nextPeak', params: { time: formatClock(PEAK_START), temp: deg(peakSetFor(wish)) } };
     if (minute >= PEAK_START && minute < PEAK_END + slot) return { key: 'puckNow.nextPeakEnd', params: { time: formatClock(PEAK_END + slot), ...own } };
-    return { key: 'puckNow.nextLate', params: { time: formatClock(LATE_START), temp: deg(raised(wish, DEFAULT_CONFIG.lateRaise, DEFAULT_CONFIG.wishMax)) } };
+    return { key: 'puckNow.nextLate', params: { time: formatClock(LATE_START + slot), temp: deg(raised(wish, DEFAULT_CONFIG.lateRaise, DEFAULT_CONFIG.wishMax)) } };
   };
 
   switch (mode) {

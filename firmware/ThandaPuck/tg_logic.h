@@ -285,7 +285,7 @@ class Controller {
       set = raised(wish, cfg.peakRaise, cfg.peakMax); o.mode = PEAK;
     } else if (cfg.preCoolDrop && t >= cfg.preCoolStart && t < cfg.peakStart && now.roomC > wish) {
       set = wish - cfg.preCoolDrop; o.mode = PRE_COOL;
-    } else if (t >= cfg.lateStart && t < cfg.lateEnd) {
+    } else if (t >= cfg.lateStart + slot && t < cfg.lateEnd + slot) {
       set = raised(wish, cfg.lateRaise, cfg.wishMax);
     }
     if (corrected && o.mode != COMFORT_GUARD) set += trim;
