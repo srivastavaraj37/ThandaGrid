@@ -5,7 +5,7 @@ import { isExpoToken, sendExpoPush } from "./expoPush";
 import { fcmConfigured, sendPush } from "./fcm";
 import { serverSelect } from "./supabaseAdmin";
 
-const DR_TEXT = "DISCOM is asking for help this evening: your AC stays at 28 °C until about midnight, never warmer. Accept?";
+const DR_TEXT = "DISCOM is asking for help this evening: your AC goes up to 3 °C above your usual temperature until about midnight, never above 27 °C. Accept?";
 
 async function sendAll(tokens: string[], title: string, body: string, route: string, expoData: Record<string, string | number>, channelId: string) {
   const expo = tokens.filter(isExpoToken);

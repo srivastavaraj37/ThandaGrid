@@ -7,7 +7,6 @@ import { clockLabel, cn } from "@/lib/format";
 const N = curve.without.kw.length;
 const END = (N - 1) * curve.step;
 const TOP = 800; // kW at the top edge of the picture
-const START = curve.with.kw.findIndex((kw) => kw > 0) * curve.step; // the first homes cool their rooms before the peak
 const pct = (minute: number) => (minute / END) * 100;
 const up = (kw: number) => (kw / TOP) * 100;
 
@@ -52,11 +51,6 @@ export function EveningChart({ plot = "h-[min(62vw,27rem)] min-h-56 md:min-h-64"
 
         {at === null ? (
           <>
-            {/* why the green load starts with a step */}
-            <p className="chart-label absolute m-0 leading-tight max-lg:hidden" style={{ left: `${pct(START)}%`, bottom: `${up(tg.kw[START / curve.step + 12]) + 2}%` }}>
-              <span className="block">Rooms cool early,</span>
-              <span className="block">from {clockLabel(START)}</span>
-            </p>
             <p className="chart-label absolute m-0 leading-tight whitespace-nowrap max-md:-translate-x-1/2 max-md:text-center md:pl-3" style={{ left: `${pct(without.peak.at)}%`, bottom: `${up(without.peak.kw) + 1}%` }}>
               <b className="block text-3xl font-semibold sm:text-4xl">{without.peak.kw} kW</b>
               <span className="text-base">without ThandaGrid</span>

@@ -2,6 +2,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { T } from '@/components/ui/T';
 import { useTranslation } from '@/i18n';
 import { haptic } from '@/lib/haptics';
+import { DEFAULT_CONFIG } from '@/lib/tg-logic';
 import type { Telemetry } from '@/lib/types';
 import { radii, spacing, type Palette, useColors, useThemedStyles } from '@/theme';
 
@@ -20,25 +21,20 @@ export function FeelRow({ telemetry, unit, onFeedback }: Props) {
   const styles = useThemedStyles(makeStyles);
   const { t } = useTranslation();
   const enabled = telemetry.acOn;
-  // the plan's limit right now (from the puck): "Too warm" cannot go cooler, "Too cold" cannot go warmer
+  // from the puck: already at the coldest or cooling fast ("Too warm" changes nothing), or at the warmest
   const lim = telemetry.lim ?? 0;
   const noCooler = (lim & 1) !== 0;
   const noWarmer = (lim & 2) !== 0;
 
-  const degrees = (c: number) => (unit === 'fahrenheit' ? `${Math.round(Math.abs(c) * 1.8)} °F` : `${Math.abs(c)} °C`);
   const count = telemetry.learnN;
-  const learned = telemetry.learnC ?? 0;
+  const learned = DEFAULT_CONFIG.startSet + (telemetry.learnC ?? 0);
   const taps = count === 1 ? t('home.feelTapsOne') : t('home.feelTapsMany', { count: count ?? 0 });
   const learnedCaption =
     count === undefined
       ? t('home.feelTeaches')
       : count === 0
         ? t('home.feelNothingYet')
-        : learned < 0
-          ? t('home.feelLearnedCooler', { deg: degrees(learned), count, taps })
-          : learned > 0
-            ? t('home.feelLearnedWarmer', { deg: degrees(learned), count, taps })
-            : t('home.feelLearnedPlan', { count, taps });
+        : t('home.feelLearned', { temp: unit === 'fahrenheit' ? `${Math.round(learned * 1.8 + 32)} °F` : `${learned} °C`, taps });
   const caption =
     noCooler && !noWarmer ? t('home.feelLimitCool') : noWarmer && !noCooler ? t('home.feelLimitWarm') : learnedCaption;
 

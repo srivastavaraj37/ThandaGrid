@@ -42,6 +42,8 @@ export interface Telemetry {
   /** personal comfort: choices learned from, what was learned for now (C against the plan), a tap in force */
   learnN?: number;
   learnC?: number;
+  /** the family's own temperature as the puck knows it now, C (24 in a new home) */
+  wish?: number;
   nudge?: number;
   /** the plan's limit is reached right now: 1 = no cooler, 2 = no warmer, 3 = neither */
   lim?: number;
@@ -120,7 +122,6 @@ export interface AppSettings {
   talkStyle?: 'mix' | 'pure';
   unit: 'celsius' | 'fahrenheit';
   notifications: boolean;
-  comfortLimit: number;
   mockMode: boolean;
   /** light or dark colours, chosen in Settings */
   theme: 'light' | 'dark';
@@ -134,6 +135,4 @@ export interface DayPlan {
   peakStart: number;
   /** End of the grid peak window. */
   peakEnd: number;
-  /** When the room is pre-cooled ahead of the peak. */
-  precoolAt: number;
 }

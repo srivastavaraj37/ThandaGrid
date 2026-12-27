@@ -65,13 +65,13 @@ export function AskHelpSheet({
           {hold ? (
             <>
               <li>
-                An AC that is on holds{" "}
+                An AC that is on goes{" "}
                 <b className="font-semibold">
-                  28 °C from {hold.from <= now ? "now" : at(hold.from)} to {hold.midnight ? "midnight" : at(hold.to)}
+                  up to 3 °C above the family’s own temperature from {hold.from <= now ? "now" : at(hold.from)} to {hold.midnight ? "midnight" : at(hold.to)}
                 </b>
                 {hold.midnight ? ", then homes finish in turns over 45 minutes." : "."}
               </li>
-              <li>It is never set warmer than 28 °C. The fan stays on low. A room that gets too warm is cooled straight away.</li>
+              <li>It is never set above 27 °C for this. A room that gets too warm is cooled again.</li>
             </>
           ) : (
             <li>

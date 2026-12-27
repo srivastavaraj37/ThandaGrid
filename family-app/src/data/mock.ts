@@ -83,7 +83,7 @@ export const MOCK_DAILY_STATS: DailyStat[] = Array.from({ length: 30 }, (_, i) =
 });
 
 export const GRID_REQUEST_MESSAGE =
-  "The grid is under pressure tonight. Your AC stays at 28 °C from 6:30 PM to about midnight, never warmer.";
+  "The grid is under pressure tonight. If you help, your AC goes up to 3 °C above your usual temperature from 6:30 PM to about midnight, never above 27 °C.";
 
 export function createMockGridRequest(): GridEvent {
   return {
@@ -109,7 +109,7 @@ export const MOCK_GRID_EVENTS: GridEvent[] = [
   {
     id: 'grid-demo-2',
     title: 'Grid help',
-    message: 'A hot evening. Your AC held 28 °C until midnight.',
+    message: 'A hot evening. Your AC stayed a little warmer until midnight.',
     createdAt: Date.now() - 1000 * 60 * 60 * 24 * 4,
     status: 'accepted',
     credits: 9,
@@ -120,14 +120,8 @@ export const MOCK_GRID_EVENTS: GridEvent[] = [
 export const MONTH_SAVINGS = MOCK_DAILY_STATS.reduce((sum, d) => sum + d.rupeesSaved, 0);
 export const MONTH_ENERGY_KWH = MOCK_DAILY_STATS.reduce((sum, d) => sum + d.kWh, 0);
 
-/** 19:00 to 23:00 peak, with a 17:30 pre-cool. */
+/** 19:00 to 23:00 peak. */
 export const MOCK_DAY_PLAN: DayPlan = {
   peakStart: 19 * 60,
   peakEnd: 23 * 60,
-  precoolAt: 17 * 60 + 30,
 };
-
-/** A higher comfort limit means fewer hours spent above it. */
-export function hoursAboveComfortLimit(comfortLimit: number): number {
-  return Math.max(0, Math.round((30 - comfortLimit) * 16));
-}

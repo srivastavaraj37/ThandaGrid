@@ -21,7 +21,7 @@ export async function fetchComfortProfile(deviceId: string, room = 0): Promise<{
     const body = (await res.json()) as { profile?: CloudProfile | null; choices?: number };
     const p = body.profile;
     const ok =
-      !!p && typeof p.at === 'number' && typeof p.n === 'number' && Array.isArray(p.w) && p.w.length === 3 &&
+      !!p && p.v === 2 && typeof p.at === 'number' && typeof p.n === 'number' && Array.isArray(p.w) && p.w.length === 3 &&
       Array.isArray(p.band) && p.band.length === 8 && [...p.w, ...p.band].every((v) => typeof v === 'number');
     return { profile: ok ? p : null, choices: typeof body.choices === 'number' ? body.choices : 0 };
   } catch {

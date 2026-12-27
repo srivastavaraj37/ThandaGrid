@@ -79,7 +79,7 @@ class ComfortLearner {
   float w[N];
   uint16_t count;
 
-  static constexpr float MIN_PREF = -6.0f, MAX_PREF = 4.0f;   // 18 to 28 C around the 24 C start
+  static constexpr float MIN_PREF = -6.0f, MAX_PREF = 6.0f;   // 18 to 30 C around the 24 C start
 
  private:
   // Pulls toward "no preference". Light on the overall preference, so one choice counts for most and the family

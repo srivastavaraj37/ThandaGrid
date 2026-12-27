@@ -1,6 +1,6 @@
 /**
  * Savings the app shows. They are SIMULATED: our room model (lib/sim/room.ts, tested against the Python model)
- * for a 1.5 ton inverter AC in Delhi, ThandaGrid against the old habit of 22 °C with the fan off.
+ * for a 1.5 ton inverter AC in Delhi, ThandaGrid against the same AC left at 24 °C all night.
  * Exact savings for this home need a power meter, which the puck does not have yet.
  */
 import { DELHI_DAYS_BEFORE, DELHI_WEEK, type WeatherDay } from '../data/delhiWeek';
@@ -15,7 +15,7 @@ export interface SavingsEstimate {
   monthlyRs: number[];
   seasonKwhSaved: number;
   seasonRs: number;
-  /** Hours above the comfort limit in a season with ThandaGrid. */
+  /** Season hours with the room a little (0.7 °C) warmer than their own temperature: the price of the saving. */
   hotHours: number;
   /** One real week of Delhi weather, each day run through the same model. */
   week: WeekDay[];
@@ -41,7 +41,7 @@ function runWeek(mode: Habit): { kwh: number[]; hotHours: number } {
     tm = day.tm;
     if (i < DELHI_DAYS_BEFORE.length) return;
     kwh.push(day.P.reduce((sum, watts) => sum + watts, 0) / 60 / 1000);
-    hotMinutes += day.unc;
+    hotMinutes += day.warm;
   });
   return { kwh, hotHours: hotMinutes / 60 };
 }
@@ -65,7 +65,7 @@ export function savingsEstimate(): SavingsEstimate {
     monthlyRs: monthlyKwhSaved.map((k) => Math.round(k * TARIFF)),
     seasonKwhSaved: base.kwh - tg.kwh,
     seasonRs: Math.round((base.kwh - tg.kwh) * TARIFF),
-    hotHours: tg.uncHours,
+    hotHours: tg.warmHours,
     week,
     weekRs: week.reduce((sum, d) => sum + d.rs, 0), // the same rupees the graph shows
     weekKwhSaved: week.reduce((sum, d) => sum + d.kwhSaved, 0),

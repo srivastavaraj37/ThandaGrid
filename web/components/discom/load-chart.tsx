@@ -73,7 +73,7 @@ export function LoadChart({ base, tg, tgNoStagger, stagger, eventDelta, eventFro
       />
       {eventDelta && (
         <p className="m-0 flex items-center gap-2 text-ink-soft">
-          <span aria-hidden className="w-6 border-t-[3px] border-dotted border-[var(--trial)]" /> With the trial request, 28 °C held to midnight
+          <span aria-hidden className="w-6 border-t-[3px] border-dotted border-[var(--trial)]" /> With the trial request, if every family says yes
         </p>
       )}
     </figure>

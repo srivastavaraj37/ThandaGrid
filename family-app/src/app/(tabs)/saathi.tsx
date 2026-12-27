@@ -1,3 +1,4 @@
+import { DEFAULT_CONFIG, helpSetFor, peakSetFor } from '@/lib/tg-logic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -54,12 +55,13 @@ interface Msg {
 /** Same comfort rules the puck runs, in words, for the facts list. */
 const MODE_WORDS: Record<string, string> = {
   OFF: 'AC off',
-  NORMAL: 'normal: 27 °C with the fan on',
+  NORMAL: "holding the family's own temperature",
   PRE_COOL: 'pre-cool before the evening peak',
-  PEAK: 'peak save: 28 °C with the fan on (7 to 11 PM)',
-  EVENT: 'helping the grid: AC held at 28 °C until about midnight, fan on low',
+  PEAK: "evening peak, 7 to 11 PM: up to 2 °C above the family's own temperature, never above 26 °C",
+  EVENT: "helping the grid: up to 3 °C above the family's own temperature, never above 27 °C, until about midnight",
   COMFORT_GUARD: 'comfort guard: the room was too warm, so the AC went down',
   USER_HOLD: "following the family's own choice for 2 hours",
+  COOL_FAST: "cooling fast because the family chose 16 to 20 °C; when the room reaches their own temperature the AC goes back to it by itself",
 };
 
 const LANG_CODE = { english: 'en', hindi: 'hi', tamil: 'ta' } as const;
@@ -145,7 +147,7 @@ export default function SaathiScreen() {
     const readings = [
       `Room temperature: ${toDisplayTemp(telemetry.temp, settings.unit)} °${unit}${telemetry.sensor === 'DHT11' ? ' (DHT11 sensor, accurate to about 2 degrees)' : ''}`,
       `Humidity: ${Math.round(telemetry.humidity)}%`,
-      `AC: ${telemetry.acOn ? `on, set to ${toDisplayTemp(telemetry.setTemp, settings.unit)} °${unit}${telemetry.pendingSet === undefined ? '' : ` (family chose ${toDisplayTemp(telemetry.pendingSet, settings.unit)} °${unit}, the AC gets it within 5 minutes)`}` : 'off'}; ceiling fan: ${telemetry.fan}`,
+      `AC: ${telemetry.acOn ? `on, set to ${toDisplayTemp(telemetry.setTemp, settings.unit)} °${unit}${telemetry.pendingSet === undefined ? '' : ` (family chose ${toDisplayTemp(telemetry.pendingSet, settings.unit)} °${unit}, the AC gets it within 5 minutes)`}` : 'off'}`,
       telemetry.puckMode ? `Comfort rule now: ${MODE_WORDS[telemetry.puckMode] ?? telemetry.puckMode}` : '',
       telemetry.overrideUntil && telemetry.overrideUntil > now
         ? `Family's own choice kept until ${clockOf(telemetry.overrideUntil)}`
@@ -154,6 +156,7 @@ export default function SaathiScreen() {
         ? `Timer set by the family: AC ${telemetry.timerOn ? 'on' : 'off'} at ${clockOf(telemetry.timerAt)}`
         : 'No timer is set.',
     ];
+    const wish = telemetry.wish ?? DEFAULT_CONFIG.startSet;
     if (!noReading) lines.push(...readings);
     // said outright, so an answer never mixes up the room with the AC's setting, or the morning with the evening peak
     const minute = new Date(now).getHours() * 60 + new Date(now).getMinutes();
@@ -166,9 +169,9 @@ export default function SaathiScreen() {
       );
     }
     lines.push(
-      `Tonight: pre-cool from ${formatClock(plan.precoolAt)}, peak ${formatClock(plan.peakStart)} to ${formatClock(plan.peakEnd)}; this home returns to 27 °C at ${formatClock(23 * 60 + (telemetry.slot ?? 0))}`,
+      `The family's own temperature: ${toDisplayTemp(wish, settings.unit)} °${unit} (${telemetry.learnN ? `learned from ${telemetry.learnN} of their choices` : 'the start for a new home, nothing learned yet'}). Evening peak ${formatClock(plan.peakStart)} to ${formatClock(plan.peakEnd)}: ${toDisplayTemp(peakSetFor(wish), settings.unit)} °${unit}; back to their own at ${formatClock(23 * 60 + (telemetry.slot ?? 0))}. While helping the grid: ${toDisplayTemp(helpSetFor(wish), settings.unit)} °${unit}. The puck does not control the ceiling fan; a fan on low is only a tip.`,
       `DISCOM grid help now: ${activeGridHelp ? `yes, until ${activeGridHelp.untilLabel}` : 'no'}. Grid credits earned so far: ${totalCredits}`,
-      `SIMULATED savings estimate for a summer season: about Rs ${est.seasonRs} (${Math.round(est.seasonKwhSaved)} kWh), compared with 22 °C and the fan off. With the real Delhi weather of 25 to 31 May 2026: about Rs ${est.weekRs} in that week, Rs ${Math.max(...est.week.map((d) => d.rs))} on the best day and Rs ${Math.min(...est.week.map((d) => d.rs))} on the lowest.`,
+      `SIMULATED savings estimate for a summer season: about Rs ${est.seasonRs} (${Math.round(est.seasonKwhSaved)} kWh), compared with the same AC left at 24 °C all night. With the real Delhi weather of 25 to 31 May 2026: about Rs ${est.weekRs} in that week, Rs ${Math.max(...est.week.map((d) => d.rs))} on the best day and Rs ${Math.min(...est.week.map((d) => d.rs))} on the lowest.`,
       'There is no power meter yet, so exact savings for this home are not known.',
     );
     return lines.filter(Boolean).join('\n');

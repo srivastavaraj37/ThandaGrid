@@ -46,6 +46,7 @@ const MODE_NAMES: Record<Mode, PuckMode> = {
   [Mode.EVENT]: 'EVENT',
   [Mode.COMFORT_GUARD]: 'COMFORT_GUARD',
   [Mode.USER_HOLD]: 'USER_HOLD',
+  [Mode.COOL_FAST]: 'COOL_FAST',
 };
 
 const minuteOfDay = (ms = Date.now()) => {
@@ -68,7 +69,7 @@ export class MockPuckTransport implements PuckTransport {
   // personal comfort, the same learning as the puck (tg-learn.ts), from the demo family's own choices
   private learner = new ComfortLearner();
   private profile: CloudProfile | null = null;
-  private nudge = 0;
+  private nudge = 0; // "Too cold" / "Too warm", C on the setting, until learned or the plan moves on
   private acTimer: { at: number; on: boolean } | null = null;   // the family's timer, like the puck's
   private eventUntil = 0;
   private lastStep = 0;
@@ -85,34 +86,27 @@ export class MockPuckTransport implements PuckTransport {
     this.timer = setInterval(() => this.tick(), 2500);
   }
 
-  /** One minute of the comfort rules. */
-  private step() {
+  /** What the demo family likes in this room, C against the 24 C start. */
+  private pref() {
+    return blendOffset(this.learner, this.profile, this.state.temp, Math.round(this.rh), minuteOfDay(Date.now()));
+  }
+
+  /** One minute of the comfort rules. `extra`: the family pressed something, so no minute is counted (as on the puck). */
+  private step(extra = false) {
     const now = Date.now();
-    this.lastStep = now;
+    if (!extra) this.lastStep = now;
     const minute = minuteOfDay(now);
     const rh = Math.round(this.rh);
-    const userChoice = this.pendingUserSet;
-    const before = this.state.puckMode;
-    const out = this.ctrl.step({
-      roomC: this.state.temp,
-      roomRH: rh,
-      acWanted: this.acWanted,
-      userSet: this.pendingUserSet,
-      eventSignal: now < this.eventUntil,
-      minuteOfDay: minute,
-      prefOffset: Math.max(-4, Math.min(4, blendOffset(this.learner, this.profile, this.state.temp, rh, minute) + this.nudge)),
-    });
-    // a temperature the family chose: learned against what the plan would have set
-    if (userChoice >= 16 && out.acOn) this.learner.learn(this.state.temp, rh, minute, userChoice - this.ctrl.planSet());
-    if (this.nudge && before && MODE_NAMES[out.mode] !== before && out.mode !== Mode.USER_HOLD && before !== 'USER_HOLD') this.nudge = 0;
-    // the family's choice is held for 2 hours (the comfort rules count it down in minutes)
-    const overrideUntil =
-      out.mode !== Mode.USER_HOLD
-        ? null
-        : this.pendingUserSet >= 16
-          ? now + 2 * 3600_000
-          : (this.state.overrideUntil ?? now + 2 * 3600_000);
+    const userSet = this.pendingUserSet;
     this.pendingUserSet = -1;
+    if (userSet >= 16) this.nudge = 0;
+    const out = this.ctrl.step(
+      { roomC: this.state.temp, roomRH: rh, acWanted: this.acWanted, userSet, eventSignal: now < this.eventUntil, minuteOfDay: minute, prefOffset: this.pref(), nudge: this.nudge },
+      extra,
+    );
+    if (this.ctrl.nudgeOver()) this.nudge = 0;
+    if (userSet >= 16 && out.acOn && this.ctrl.lessonC() >= 0) this.learner.learn(this.state.temp, rh, minute, this.ctrl.lessonC() - this.ctrl.baseSet());
+    const held = out.mode === Mode.USER_HOLD;
     this.state = {
       ...this.state,
       acOn: out.acOn,
@@ -120,25 +114,18 @@ export class MockPuckTransport implements PuckTransport {
       fan: FAN_FROM_PUCK[out.fanSpeed] ?? 'low',
       puckMode: MODE_NAMES[out.mode],
       slot: this.ctrl.spreadSlot(),
-      overrideUntil,
+      // the family's choice is held for 2 hours (the comfort rules count it down in minutes)
+      overrideUntil: !held ? null : userSet >= 16 ? now + HOLD_MS : (this.state.overrideUntil ?? now + HOLD_MS),
       learnN: this.learner.examples(),
-      learnC:
-        this.learner.examples() || this.profile ? blendOffset(this.learner, this.profile, this.state.temp, rh, minute) : undefined,
+      learnC: this.learner.examples() || this.profile ? this.pref() : undefined,
+      wish: this.ctrl.wishSet(),
       profAt: this.profile?.at,
       profN: this.profile?.n,
       nudge: this.nudge || undefined,
-      lim: this.limitNow(out.acOn, out.mode, out.setC),
+      lim: !out.acOn ? undefined : out.setC <= 16 || out.mode === Mode.COOL_FAST ? 1 : out.setC >= 30 ? 2 : undefined,
       sensor: 'Simulated',
       ts: now,
     };
-  }
-
-  /** Same as the puck: 1 = the plan allows no cooler now, 2 = no warmer, 3 = neither. */
-  private limitNow(acOn: boolean, mode: Mode, setC: number): number | undefined {
-    if (!acOn || mode === Mode.USER_HOLD || mode === Mode.OFF) return undefined;
-    const off = setC - this.ctrl.planSet();
-    const lim = (off <= this.ctrl.allowedOffset(mode, -100) ? 1 : 0) | (off >= this.ctrl.allowedOffset(mode, 100) ? 2 : 0);
-    return lim || undefined;
   }
 
   private tick() {
@@ -147,13 +134,14 @@ export class MockPuckTransport implements PuckTransport {
     const target = this.state.acOn ? this.state.setTemp - 0.3 : 31.2;
     const temp = this.state.temp + (target - this.state.temp) * (this.state.acOn ? 0.08 : 0.04) + Math.sin(now / 18_000) * 0.04;
     this.rh = Math.min(72, Math.max(45, this.rh + Math.sin(now / 24_000) * 0.2));
-    this.state = { ...this.state, temp: Number(Math.min(34, Math.max(22, temp)).toFixed(1)), humidity: Math.round(this.rh), ts: now };
+    this.state = { ...this.state, temp: Number(Math.min(34, Math.max(16, temp)).toFixed(1)), humidity: Math.round(this.rh), ts: now };
     if (this.acTimer && now >= this.acTimer.at) {
       this.acWanted = this.acTimer.on;
       this.acTimer = null;
       this.step();
     }
-    if (now - this.lastStep >= 60_000) this.step();
+    // the simulated room cools within minutes, so the end of a fast cooling is checked on every tick
+    if (now - this.lastStep >= 60_000 || (this.state.puckMode === 'COOL_FAST' && this.state.temp <= (this.state.wish ?? 24) + 0.3)) this.step();
     this.state = { ...this.state, timerAt: this.acTimer?.at, timerOn: this.acTimer?.on };
     if (this.online) this.handlers?.onTelemetry({ ...this.state });
   }
@@ -162,31 +150,31 @@ export class MockPuckTransport implements PuckTransport {
     if (!this.online) return false;
     if (cmd.type === 'FEEL_HOT') {
       this.acWanted = true;
-      this.pendingUserSet = Math.max(16, (this.state.acOn ? this.state.setTemp : 27) - 2);
+      this.pendingUserSet = Math.max(16, (this.state.acOn ? this.state.setTemp : this.ctrl.wishSet()) - 2);
     } else if (cmd.type === 'AC') {
       this.acWanted = cmd.on;
     } else if (cmd.type === 'SET') {
       this.acWanted = true;
       this.pendingUserSet = Math.min(30, Math.max(16, Math.round(cmd.setC)));
     } else if (cmd.type === 'PLAN') {
+      if (this.ctrl.endHold() || this.nudge) this.ctrl.sendNow();
       this.nudge = 0;
-      this.ctrl.endHold();
     } else if (cmd.type === 'FEEDBACK') {
       if (!this.state.acOn) return true;
-      const m = minuteOfDay(Date.now());
-      const rh = Math.round(this.rh);
-      const target = Math.max(16, Math.min(30, this.state.setTemp + cmd.dir));
-      const wanted = target - this.ctrl.planSet();
-      this.learner.learn(this.state.temp, rh, m, wanted);
-      this.nudge = Math.max(-8, Math.min(8, Math.round(wanted) - blendOffset(this.learner, this.profile, this.state.temp, rh, m)));
-      this.ctrl.endHold();
-      this.ctrl.sendNow();
+      const tapped = this.ctrl.tap(cmd.dir, this.pref(), this.nudge, -1);
+      this.nudge = tapped.nudge;
+      if (tapped.wanted >= 0) {
+        // learned at once (the puck waits until the taps stop); the tap shrinks by what was learned, so the AC stays put
+        const target = Math.max(16, Math.min(30, this.ctrl.planFor(this.pref()) + this.nudge));
+        this.learner.learn(this.state.temp, Math.round(this.rh), minuteOfDay(Date.now()), tapped.wanted - this.ctrl.baseSet());
+        this.nudge = target - this.ctrl.planFor(this.pref());
+      }
     } else if (cmd.type === 'LEARN_RESET') {
       this.learner.reset();
       this.profile = null;
       this.nudge = 0;
     } else if (cmd.type === 'PROFILE') {
-      this.profile = { at: cmd.at, n: cmd.n, w: cmd.w, band: cmd.band };
+      this.profile = { v: 2, at: cmd.at, n: cmd.n, w: cmd.w, band: cmd.band };
     } else if (cmd.type === 'PROFILE_CLEAR') {
       this.profile = null;
     } else if (cmd.type === 'TIMER') {
@@ -194,12 +182,17 @@ export class MockPuckTransport implements PuckTransport {
     } else if (cmd.type === 'TIMER_CANCEL') {
       this.acTimer = null;
     } else if (cmd.type === 'EVENT_REPLY') {
-      // like a real DISCOM request: on until 12:45 AM, the comfort rules decide when 28 °C applies (6:30 PM to midnight)
+      // like a real DISCOM request: on until 12:45 AM, the comfort rules decide when it counts (6:30 PM to midnight)
       const m = minuteOfDay(Date.now());
       const toEnd = (24 * 60 + 45 - m + 24 * 60) % (24 * 60);
       this.eventUntil = cmd.accept ? Date.now() + toEnd * 60_000 : 0;
+      if (cmd.accept && this.ctrl.helpWindow(m)) {
+        this.ctrl.endHold(); // "Help" is their newest choice
+        this.nudge = 0;
+      }
+      this.ctrl.sendNow();
     }
-    this.step();
+    this.step(true);
     this.handlers?.onTelemetry({ ...this.state });
     return true;
   }

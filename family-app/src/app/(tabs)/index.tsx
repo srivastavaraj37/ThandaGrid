@@ -32,7 +32,8 @@ import { Button } from '@/components/ui/Button';
 import { TemperatureHero } from '@/components/home/TemperatureHero';
 import { PowerToggle } from '@/components/home/PowerToggle';
 import { TemperatureStepper } from '@/components/home/TemperatureStepper';
-import { FanSelector } from '@/components/home/FanSelector';
+import { helpSetFor } from '@/lib/tg-logic';
+import { FanTip } from '@/components/home/FanTip';
 import { FeelRow } from '@/components/home/FeelRow';
 import { TimerRow } from '@/components/home/TimerRow';
 import { ComfortButton } from '@/components/home/ComfortButton';
@@ -96,7 +97,7 @@ export default function HomeScreen() {
   const seen = telemetry.live && telemetry.receivedAt ? new Date(telemetry.receivedAt) : null;
   const openSetup = () => router.push(flags.setupDone && device.id !== 'none' ? '/setup/bluetooth?mode=wifi' : '/setup');
   const leaveDemo = () => updateSettings({ mockMode: false });
-  const minDisplay = toDisplayTemp(18, settings.unit);
+  const minDisplay = toDisplayTemp(16, settings.unit);
   const maxDisplay = toDisplayTemp(30, settings.unit);
 
   return (
@@ -228,7 +229,7 @@ export default function HomeScreen() {
           {activeGridHelp && telemetry.puckMode !== 'EVENT' ? (
             <T variant="caption" tone="muted" style={styles.gridHelpNote}>
               {gridTiming?.kind === 'later'
-                ? t('home.gridHelpLater', { time: formatClock(new Date(gridTiming.at).getHours() * 60 + new Date(gridTiming.at).getMinutes()), temp: toDisplayTemp(28, settings.unit), unit: settings.unit === 'fahrenheit' ? '°F' : '°C' })
+                ? t('home.gridHelpLater', { time: formatClock(new Date(gridTiming.at).getHours() * 60 + new Date(gridTiming.at).getMinutes()), temp: toDisplayTemp(helpSetFor(telemetry.wish ?? 24), settings.unit), unit: settings.unit === 'fahrenheit' ? '°F' : '°C' })
                 : gridTiming?.kind === 'never'
                   ? t('home.gridHelpNever', { time: activeGridHelp.untilLabel })
                   : t('home.gridHelpUntil', { until: activeGridHelp.untilLabel })}
@@ -254,7 +255,7 @@ export default function HomeScreen() {
             onChange={(value) => setSetTemp(fromDisplayTemp(value, settings.unit))}
           />
           <FeelRow telemetry={telemetry} unit={settings.unit} onFeedback={feelFeedback} />
-          <FanSelector value={telemetry.fan} />
+          <FanTip />
           <TimerRow telemetry={telemetry} onCancel={cancelTimer} />
           <ComfortButton
             active={boosting}

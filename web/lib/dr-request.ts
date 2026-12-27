@@ -11,7 +11,7 @@ const DAY = 86_400;
 
 /**
  * The times of a request sent now, in unix seconds. It runs until 12:45 AM, so every home can finish its turn, or for 12
- * hours, the longest the puck accepts. `hold` is when the puck really holds 28 °C (it does so from 6:30 PM to midnight
+ * hours, the longest the puck accepts. `hold` is when the puck really helps (it does so from 6:30 PM to midnight
  * only), or null when the request is over before that.
  */
 export function requestWindow(now: number): { start: number; end: number; hold: { from: number; to: number; midnight: boolean } | null } {

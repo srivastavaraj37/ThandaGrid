@@ -42,13 +42,13 @@ import {
   scheduleOverrideEndNotification,
 } from '@/services/notifications';
 import { formatClock } from '@/lib/format';
+import { DEFAULT_CONFIG } from '@/lib/tg-logic';
 
 const DEFAULT_SETTINGS: AppSettings = {
   language: 'english',
   talkStyle: 'mix',
   unit: 'celsius',
   notifications: true,
-  comfortLimit: 28.5,
   mockMode: config.useMock,
   theme: 'light',
 };
@@ -761,26 +761,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
         overrideNotifIdRef.current = null;
       },
       // Choosing a temperature is the family's own choice: the puck keeps it for 2 hours, like their remote.
+      // 16 to 20 °C in a warm room means "cool me fast": the puck decides which it is, its next reading says so.
       setSetTemp: (celsius) => {
-        const setC = Math.min(30, Math.max(18, Math.round(celsius)));
+        const setC = Math.min(30, Math.max(16, Math.round(celsius)));
         command(
           { type: 'SET', setC },
-          { pendingSet: setC, acOn: true, overrideUntil: Date.now() + HOLD_MS, puckMode: 'USER_HOLD' },
+          { pendingSet: setC, acOn: true, overrideUntil: setC <= DEFAULT_CONFIG.fastMax ? null : Date.now() + HOLD_MS, puckMode: 'USER_HOLD' },
           { setC, acOn: true },
         );
       },
       boostComfort: () => {
         const until = Date.now() + 2 * 60 * 60 * 1000;
-        const base = telemetry.acOn ? telemetry.setTemp : 27;
+        const base = telemetry.acOn ? telemetry.setTemp : (telemetry.wish ?? DEFAULT_CONFIG.startSet);
         const setC = Math.max(16, base - 2);
         command(
           { type: 'FEEL_HOT' },
-          { acOn: true, pendingSet: setC, overrideUntil: until, puckMode: 'USER_HOLD' },
+          { acOn: true, pendingSet: setC, overrideUntil: setC <= DEFAULT_CONFIG.fastMax ? null : until, puckMode: 'USER_HOLD' },
           { setC, acOn: true },
         );
         void cancelScheduledNotification(overrideNotifIdRef.current);
         overrideNotifIdRef.current = null;
-        if (settings.notifications) {
+        if (settings.notifications && setC > DEFAULT_CONFIG.fastMax) {
           void scheduleOverrideEndNotification(until).then((id) => {
             overrideNotifIdRef.current = id;
           });
@@ -794,7 +795,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         void writeJson(STORAGE_KEYS.gridAnswered, [...answeredRef.current].slice(-20));
         // the website copy is not a paired phone: the puck would not take its answer, so nothing is sent or shown as helping
         if (Platform.OS === 'web' && !settings.mockMode) return;
-        // The puck does the rest: it holds 28 °C from 6:30 PM to midnight (its own slot), with the fan on low.
+        // The puck does the rest: 3 °C above their own temperature (27 °C at most) from 6:30 PM to midnight.
         // shown as helping at once only inside the evening window; outside it the puck waits (home says until when)
         const dr0 = drRef.current;
         const helpingNow = accept && (!dr0 || gridHelpTiming(Date.now(), dr0.end * 1000, telemetry.slot).kind === 'now');

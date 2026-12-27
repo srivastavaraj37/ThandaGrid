@@ -12,8 +12,8 @@ import type { Telemetry } from '@/lib/types';
 import { useApp } from '@/state/AppProvider';
 import { radii, spacing, type Palette, useColors, useThemedStyles } from '@/theme';
 
-/** The puck software that knows the TEST command. */
-const NEEDS_FW = [0, 7, 0];
+/** The puck software with these comfort rules. */
+const NEEDS_FW = [1, 1, 0];
 /** how long a finished step stays on screen before the next one starts */
 const DWELL_MS = 3000;
 /** a step that the puck does not show in this time is marked "no change seen" and the demo goes on */
@@ -28,7 +28,7 @@ interface Step {
   title: TranslationKey;
   body: TranslationKey;
   mode: Mode;
-  /** the setting the rules choose here; `humid` is 1 when the room is humid (the rules then go 1 °C lower) */
+  /** the setting the rules choose here; `humid` is 1 when the room is very humid (the rules then go 1 °C lower) */
   setC: (humid: number) => number;
   /** what the app asks the puck for; `slot` is this home's minutes after 11 PM */
   test?: (slot: number) => TestPatch;
@@ -38,14 +38,16 @@ interface Step {
 // One evening, in the order a family would live it. The puck runs its real rules; only the clock, the room
 // temperature and the power company request are SIMULATED.
 const STEPS: Step[] = [
-  { title: 'demo.s1', body: 'demo.s1b', mode: 'NORMAL', setC: (h) => 27 - h, test: () => ({ on: true, minute: 17 * 60 + 20, speed: 60, roomC: 26, event: false }) },
-  { title: 'demo.s2', body: 'demo.s2b', mode: 'PRE_COOL', setC: () => 25, test: () => ({ on: true, minute: 17 * 60 + 28, roomC: 28 }) },
-  { title: 'demo.s3', body: 'demo.s3b', mode: 'PEAK', setC: (h) => 28 - h, test: () => ({ on: true, minute: 18 * 60 + 58 }) },
-  { title: 'demo.s4', body: 'demo.s4b', mode: 'COMFORT_GUARD', setC: (h) => 26 - h, test: () => ({ on: true, roomC: 30 }) },
-  { title: 'demo.s5', body: 'demo.s5b', mode: 'PEAK', setC: (h) => 28 - h, test: () => ({ on: true, roomC: 26 }) },
-  { title: 'demo.s6', body: 'demo.s6b', mode: 'NORMAL', setC: (h) => 27 - h, test: (slot) => ({ on: true, minute: 23 * 60 + slot - 2 }) },
-  { title: 'demo.s7', body: 'demo.s7b', mode: 'EVENT', setC: (h) => 28 - h, test: () => ({ on: true, event: true }) },
-  { title: 'demo.s8', body: 'demo.s8b', mode: 'USER_HOLD', setC: () => 24, choose: 24 },
+  { title: 'demo.s1', body: 'demo.s1b', mode: 'NORMAL', setC: (h) => 24 - h, test: () => ({ on: true, minute: 17 * 60 + 20, speed: 60, roomC: 28, event: false }) },
+  { title: 'demo.s2', body: 'demo.s2b', mode: 'COOL_FAST', setC: () => 16, choose: 16 },
+  // nothing is sent: the puck itself ends the fast cooling when the (SIMULATED) room is cool
+  { title: 'demo.s3', body: 'demo.s3b', mode: 'NORMAL', setC: (h) => 24 - h },
+  { title: 'demo.s4', body: 'demo.s4b', mode: 'PEAK', setC: (h) => 26 - h, test: () => ({ on: true, minute: 18 * 60 + 58, roomC: 25.5 }) },
+  { title: 'demo.s5', body: 'demo.s5b', mode: 'COMFORT_GUARD', setC: (h) => 24 - h, test: () => ({ on: true, roomC: 30 }) },
+  { title: 'demo.s6', body: 'demo.s6b', mode: 'PEAK', setC: (h) => 26 - h, test: () => ({ on: true, roomC: 25.5 }) },
+  { title: 'demo.s7', body: 'demo.s7b', mode: 'NORMAL', setC: (h) => 24 - h, test: (slot) => ({ on: true, minute: 23 * 60 + slot - 2, roomC: 24 }) },
+  { title: 'demo.s8', body: 'demo.s8b', mode: 'EVENT', setC: (h) => 27 - h, test: () => ({ on: true, event: true }) },
+  { title: 'demo.s9', body: 'demo.s9b', mode: 'USER_HOLD', setC: () => 22, choose: 22 },
 ];
 
 type Phase = 'idle' | 'running' | 'done' | 'noStart' | 'lost';
@@ -127,7 +129,7 @@ export default function DemoScreen() {
         doneAt.current = Date.now();
       };
       if (!doneAt.current) {
-        const humid = tel.humidity >= 70 ? 1 : 0;
+        const humid = tel.humidity >= 80 ? 1 : 0;
         const shown =
           tel.test === true && tel.acOn && tel.pendingSet === undefined && tel.puckMode === step.mode && tel.setTemp === step.setC(humid);
         if (shown) {

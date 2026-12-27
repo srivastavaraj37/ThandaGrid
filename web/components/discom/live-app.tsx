@@ -129,7 +129,7 @@ function Feeder({
               <p className="mt-4 mb-0 max-w-xl text-lg">
                 {r
                   ? `Since ${at(r.start)}${r.by ? `, sent by ${r.by}` : ""}. It stops by itself at ${at(r.end)}.`
-                  : "On a hard evening, ask these homes to hold 28 °C. Every family can say no."}
+                  : "On a hard evening, ask these homes to run a little warmer. Every family can say no."}
               </p>
               {r && offline > 0 && (
                 <p className="mt-2 mb-0 max-w-xl text-lg">

@@ -21,7 +21,7 @@ enum Mode : uint8_t { OFF = 0, NORMAL, PRE_COOL, PEAK, EVENT, COMFORT_GUARD, USE
 struct Config {
   uint8_t  startSet      = 24;      // C, before anything is learned
   uint8_t  wishMin       = 18;      // the learned temperature stays between these
-  uint8_t  wishMax       = 28;
+  uint8_t  wishMax       = 30;
   uint8_t  humidDrop     = 1;       // very humid air feels a little hotter, so go 1 C lower
   uint8_t  humidRH       = 80;      // % from which the room counts as very humid ...
   uint8_t  humidOffRH    = 75;      // ... until it is back below this

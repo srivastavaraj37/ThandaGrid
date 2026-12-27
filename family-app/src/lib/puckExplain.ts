@@ -1,11 +1,10 @@
 import type { TranslationKey } from '@/i18n';
 import { formatClock } from '@/lib/format';
+import { DEFAULT_CONFIG, peakSetFor, raised } from '@/lib/tg-logic';
 import type { Telemetry } from '@/lib/types';
 
-// The times the comfort rules use (firmware/ThandaPuck/tg_logic.h). Only for explaining; the puck decides.
-const PRE_COOL_START = 17 * 60 + 30;
-const PEAK_START = 19 * 60;
-const PEAK_END = 23 * 60;
+// The comfort rules' own numbers. Only for explaining; the puck decides.
+const { peakStart: PEAK_START, peakEnd: PEAK_END, lateStart: LATE_START, lateEnd: LATE_END } = DEFAULT_CONFIG;
 
 type Line = { key: TranslationKey; params?: Record<string, string | number> };
 
@@ -26,12 +25,15 @@ export function explainPuck(t: Telemetry, nowMs: number, deg: (celsius: number) 
 
   if (mode === 'OFF') return { why: { key: 'puckNow.whyOff' }, next: { key: 'puckNow.nextOff' } };
 
+  const wish = t.wish ?? DEFAULT_CONFIG.startSet;
+  const own = { temp: deg(wish) };
+  const late = minute >= LATE_START && minute < LATE_END;
   // what the plan does next when nothing else is going on
   const planNext = (): Line => {
-    if (minute < PRE_COOL_START) return { key: 'puckNow.nextPreCool', params: { time: formatClock(PRE_COOL_START), temp: deg(25), room: deg(27) } };
-    if (minute < PEAK_START) return { key: 'puckNow.nextPeak', params: { time: formatClock(PEAK_START), temp: deg(28) } };
-    if (minute < PEAK_END + slot) return { key: 'puckNow.nextPeakEnd', params: { time: formatClock(PEAK_END + slot), temp: deg(27) } };
-    return { key: 'puckNow.nextTomorrow', params: { time: formatClock(PRE_COOL_START) } };
+    if (late) return { key: 'puckNow.nextMorning', params: { time: formatClock(LATE_END), ...own } };
+    if (minute >= LATE_END && minute < PEAK_START) return { key: 'puckNow.nextPeak', params: { time: formatClock(PEAK_START), temp: deg(peakSetFor(wish)) } };
+    if (minute >= PEAK_START && minute < PEAK_END + slot) return { key: 'puckNow.nextPeakEnd', params: { time: formatClock(PEAK_END + slot), ...own } };
+    return { key: 'puckNow.nextLate', params: { time: formatClock(LATE_START), temp: deg(raised(wish, DEFAULT_CONFIG.lateRaise, DEFAULT_CONFIG.wishMax)) } };
   };
 
   switch (mode) {
@@ -44,18 +46,23 @@ export function explainPuck(t: Telemetry, nowMs: number, deg: (celsius: number) 
           : { key: 'puckNow.nextHoldNoTime' },
       };
     }
+    case 'COOL_FAST':
+      return { why: { key: 'puckNow.whyFast' }, next: { key: 'puckNow.nextFast', params: own } };
     case 'PRE_COOL':
       return { why: { key: 'puckNow.whyPreCool' }, next: planNext() };
     case 'PEAK':
-      return { why: { key: 'puckNow.whyPeak' }, next: planNext() };
+      return { why: { key: 'puckNow.whyPeak', params: own }, next: planNext() };
     case 'EVENT':
       return {
         why: { key: 'puckNow.whyEvent' },
-        next: { key: 'puckNow.nextEventEnd', params: { time: formatClock(24 * 60 + slot), temp: deg(27) } },
+        next: { key: 'puckNow.nextEventEnd', params: { time: formatClock(24 * 60 + slot), ...own } },
       };
     case 'COMFORT_GUARD':
-      return { why: { key: 'puckNow.whyGuard', params: { room: deg(28.5) } }, next: { key: 'puckNow.nextGuard' } };
+      return { why: { key: 'puckNow.whyGuard' }, next: { key: 'puckNow.nextGuard' } };
     default:
-      return { why: { key: 'puckNow.whyNormal' }, next: planNext() };
+      return {
+        why: t.nudge ? { key: 'puckNow.whyNudge' } : late ? { key: 'puckNow.whyLate' } : { key: 'puckNow.whyNormal', params: own },
+        next: planNext(),
+      };
   }
 }

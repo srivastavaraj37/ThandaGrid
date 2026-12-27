@@ -20,6 +20,7 @@ const MODE_LABEL: Record<DeviceMode, string> = {
   EVENT: "Grid help",
   COMFORT_GUARD: "Comfort guard",
   USER_HOLD: "Family setting",
+  COOL_FAST: "Cooling fast",
 };
 const MODE_BG: Record<DeviceMode, string> = {
   OFF: "var(--mode-off)",
@@ -29,6 +30,7 @@ const MODE_BG: Record<DeviceMode, string> = {
   EVENT: "var(--mode-event)",
   COMFORT_GUARD: "var(--mode-guard)",
   USER_HOLD: "var(--mode-hold)",
+  COOL_FAST: "var(--cool)",
 };
 const RANGES = [
   { id: "6h", label: "6 hours" },
@@ -131,8 +133,8 @@ export function DeviceApp() {
             {latest && (
               <dl className="m-0 grid grid-cols-2 gap-x-8 gap-y-6 sm:grid-cols-3 lg:grid-cols-1">
                 <Value label="AC is set to" value={latest.acOn ? `${latest.setC} °C` : "Off"} sub={latest.irSent && dev.via === "mqtt" ? "command just sent" : MODE_LABEL[latest.mode]} />
-                <Value label="Fan" value={["Off", "Low", "Medium"][latest.fan] ?? String(latest.fan)} />
-                <Value label="Humidity" value={`${Math.round(latest.roomRH)}%`} sub={latest.roomRH >= 70 ? "humid: setting 1 °C lower" : undefined} />
+                {latest.wish !== undefined && <Value label="Family’s own temperature" value={`${latest.wish} °C`} sub={latest.learnN ? `learned from ${latest.learnN} ${latest.learnN === 1 ? "choice" : "choices"}` : "the start for a new home"} />}
+                <Value label="Humidity" value={`${Math.round(latest.roomRH)}%`} sub={latest.roomRH >= 80 ? "very humid: setting 1 °C lower" : undefined} />
               </dl>
             )}
           </div>

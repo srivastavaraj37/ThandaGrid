@@ -84,7 +84,7 @@ export function SavingsTable({
           <p className="m-0 max-w-3xl text-ink-soft">
             From 7 to 11 PM, each home is compared with its own usual evening. Together the {fmtInt(rows.length)} homes used{" "}
             {fmtInt(totals.kw)} kW less on average, saved {fmtInt(totals.kwh)} kWh and earned {fmtRs(totals.rs)}. A minus sign means a
-            home used slightly more: it already ran warm, and the fan adds a little. It earns no reward.
+            home used slightly more: it already ran warm. It earns no reward.
           </p>
         </div>
         <button

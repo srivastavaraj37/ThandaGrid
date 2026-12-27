@@ -5,21 +5,28 @@ import { EveningChart } from "./evening-chart";
 import { SiteFooter } from "./site-footer";
 import { SiteHeader } from "./site-header";
 
+/** An evening in a home that likes 24 °C. */
 const EVENING = [
-  { time: "5:30 PM", set: "25 °C", title: "Cool the room early", text: "The puck cools the room before the rush, while the grid still has room to spare." },
+  {
+    time: "Any time",
+    set: "24 °C",
+    title: "Start where most homes are",
+    text: "24 °C was the most common setting in a survey of 975 Indian homes with an AC. Every change you make teaches the puck what you like.",
+  },
   {
     time: "7 to 11 PM",
-    set: "28 °C + fan",
-    title: "Hold it through the peak",
-    text: "Moving air makes a warmer room feel cooler. In a study of 15 Indian homes, ACs used 44% less energy at 28 °C than at 24 °C, inside India's comfort range for homes.",
+    set: "26 °C",
+    title: "A little warmer through the peak",
+    text: "2 °C above your own temperature, never above 26 °C. After 11 PM homes come back in turns over 45 minutes, so they do not all start pulling power at once.",
   },
-  { time: "From 11 PM", set: "27 °C", title: "Come back in turns", text: "Homes return over 45 minutes, so they do not all start pulling power at 11." },
+  { time: "2 to 7 AM", set: "25 °C", title: "No waking up cold", text: "1 °C warmer while you sleep. If that is too warm for you, one tap brings it back." },
 ];
 
 /** One 1.5 ton AC in Delhi, April to September, from the simulation lab. */
 const SUMMER = [
-  { label: "22 °C, fan off", kwh: 940 },
-  { label: "With ThandaGrid", kwh: 658 },
+  { label: "18 °C all night", kwh: 1403 },
+  { label: "24 °C all night", kwh: 753 },
+  { label: "With ThandaGrid, for a family that likes 24 °C", kwh: 668 },
 ];
 
 const h2 = "m-0 text-3xl leading-[1.1] font-semibold text-balance md:text-[2.75rem]";
@@ -32,11 +39,11 @@ export function HomePage() {
         <section className="bg-dusk text-dusk-ink">
           <div className="wrap relative z-10 pt-7 pb-5 md:pt-16 md:pb-8 lg:pointer-events-none lg:-mb-20 lg:pb-0">
             <h1 className="m-0 text-[2.6rem] leading-[1.02] font-semibold sm:text-6xl lg:text-7xl">
-              <span className="block">Less evening load.</span> <span className="block">Same cool room.</span>
+              <span className="block">Less evening load.</span> <span className="block">Cool, your way.</span>
             </h1>
             <p className="mt-4 mb-0 max-w-[33rem] md:mt-5 text-lg leading-normal md:text-xl lg:max-w-[27rem] xl:max-w-[33rem]">
-              ThandaGrid runs the AC you already own a little warmer, with the fan on, during the hours when India’s grid is under
-              the most strain.
+              ThandaGrid learns the temperature your family likes on the AC you already own. It runs a little warmer only in the hours
+              when India’s grid is under the most strain.
             </p>
             <div className="mt-5 flex flex-wrap gap-3 md:mt-7 lg:pointer-events-auto lg:w-fit">
               <Link href="/home" className="btn btn-go border-dusk-ink bg-dusk-ink text-dusk">
@@ -53,7 +60,7 @@ export function HomePage() {
         </section>
         <div className="wrap flex flex-wrap items-baseline justify-between gap-x-10 gap-y-1 py-5 text-ink-soft">
           <p className="m-0 max-w-4xl">
-            Simulated: the AC load of 1,000 homes on one Delhi feeder on a hot May evening. The peak is 31.7% lower with ThandaGrid.
+            Simulated: the AC load of 1,000 homes on one Delhi feeder on a hot May evening. The peak is 14.6% lower with ThandaGrid, and 22.4% lower if every home also says yes to a help request.
           </p>
           <Link href="/about-data" className="link">
             How we got these numbers
@@ -84,14 +91,18 @@ export function HomePage() {
               </li>
             ))}
           </ol>
-          <div className="mt-10 grid gap-6 border-t border-line pt-6 md:mt-4 md:grid-cols-2 md:gap-12">
+          <div className="mt-10 grid gap-6 border-t border-line pt-6 md:mt-4 md:grid-cols-3 md:gap-12">
             <p className="m-0 max-w-lg">
-              <b className="font-semibold">The family is in charge.</b> Change the temperature on the remote or in the app and the
-              puck leaves it alone for 2 hours.
+              <b className="font-semibold">Set 16 °C to cool down fast?</b> The AC gets your 16 °C at once. When the room reaches the
+              temperature you like, the puck holds it there.
             </p>
             <p className="m-0 max-w-lg">
-              <b className="font-semibold">Comfort comes first.</b> If the room stays at 28.5 °C for 10 minutes, the puck sets the AC to
-              26 °C, even during the peak.
+              <b className="font-semibold">The family is in charge.</b> Choose any other temperature on the remote or in the app and the
+              puck keeps it for 2 hours, and learns from it.
+            </p>
+            <p className="m-0 max-w-lg">
+              <b className="font-semibold">Comfort comes first.</b> If the room stays too warm for 10 minutes, the puck cools it, even
+              during the peak.
             </p>
           </div>
         </section>
@@ -139,20 +150,26 @@ export function HomePage() {
         <section aria-labelledby="results" className="glow-band mt-20 text-white md:mt-28">
           <div className="wrap py-16 md:py-20">
             <h2 id="results" className={h2}>
-              One summer, one home in Delhi
+              One summer, one AC in Delhi
             </h2>
             <div className="mt-8 grid items-end gap-x-20 gap-y-10 md:mt-10 md:grid-cols-[auto_minmax(0,1fr)]">
-              <p className="m-0">
-                <b className="block text-6xl leading-none font-semibold md:text-8xl">Rs 1,977</b>
-                <span className="mt-2 block text-lg">less on the electricity bill, at Rs 7 a unit</span>
-              </p>
+              <div className="flex flex-col gap-6">
+                <p className="m-0">
+                  <b className="block text-6xl leading-none font-semibold md:text-8xl">Rs 5,149</b>
+                  <span className="mt-2 block text-lg">less, if you leave it at 18 °C today</span>
+                </p>
+                <p className="m-0">
+                  <b className="block text-4xl leading-none font-semibold md:text-5xl">Rs 596</b>
+                  <span className="mt-2 block text-lg">less, if you already set 24 °C</span>
+                </p>
+              </div>
               <dl className="m-0 flex flex-col gap-4">
                 {SUMMER.map((s, i) => (
                   <div key={s.label}>
                     <dt className="text-lg">{s.label}</dt>
                     <dd className="m-0 mt-1 flex items-center gap-4">
                       <span className="flex-1">
-                        <span aria-hidden className={`block h-9 rounded-sm ${i ? "bg-white" : "bg-[#f08a5d]"}`} style={{ width: `${(s.kwh / SUMMER[0].kwh) * 100}%` }} />
+                        <span aria-hidden className={`block h-9 rounded-sm ${i === 2 ? "bg-white" : "bg-[#f08a5d]"}`} style={{ width: `${(s.kwh / SUMMER[0].kwh) * 100}%` }} />
                       </span>
                       <b className="w-24 text-right text-xl font-semibold">{s.kwh} kWh</b>
                     </dd>
@@ -161,10 +178,11 @@ export function HomePage() {
               </dl>
             </div>
             <p className="mt-8 mb-0 max-w-3xl text-lg text-pretty">
-              That is 30% less AC electricity, and the room was never above the comfort limit while the family was in it.
+              Someone who sets 18 °C usually wants the room cool quickly, not 18 °C until morning. The price of the saving: for about 4
+              hours a night, mostly in the evening peak, the room is a little warmer than the family likes best.
             </p>
             <p className="mt-3 mb-0 max-w-3xl text-white/85">
-              These are simulated results for a 1.5 ton inverter AC, compared with 22 °C and the fan off.{" "}
+              These are simulated results for a 1.5 ton inverter AC, at Rs 7 a unit.{" "}
               <Link href="/lab" className="text-white underline underline-offset-4">
                 Try your own city and AC size
               </Link>

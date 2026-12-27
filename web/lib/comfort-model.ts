@@ -76,7 +76,7 @@ export function fitProfile(choices: Choice[], now: number): CloudProfile | null 
     const x = [1, f[1], f[2], ...new Array<number>(PROFILE_BANDS).fill(0)];
     x[3 + bandOf(c.minute)] = 1;
     const wt = Math.pow(0.5, Math.max(0, now - c.ts) / 86400 / HALF_LIFE_DAYS);
-    const y = clamp(c.y, -6, 4);
+    const y = clamp(c.y, -6, 6);
     for (let i = 0; i < k; i++) {
       b[i] += wt * x[i] * y;
       for (let j = 0; j < k; j++) A[i][j] += wt * x[i] * x[j];

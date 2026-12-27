@@ -1,5 +1,5 @@
 // Writes lib/site/evening-curve.json, the curve on the front page: Feeder 1 from our Python simulation
-// (simulation/feeder.py), so the front page shows the same 746 kW and 509 kW as our proposal.
+// (simulation/feeder.py), so the front page shows the same 665 kW and 567 kW as our proposal.
 //   npx tsx scripts/evening-curve.ts
 import { readFileSync, writeFileSync } from "node:fs";
 import { roll } from "../lib/sim/feeder";

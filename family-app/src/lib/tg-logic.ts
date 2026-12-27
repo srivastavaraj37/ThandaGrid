@@ -53,7 +53,7 @@ export interface Config {
 export const DEFAULT_CONFIG: Readonly<Config> = Object.freeze({
   startSet: 24,
   wishMin: 18,
-  wishMax: 28,
+  wishMax: 30,
   humidDrop: 1,
   humidRH: 80,
   humidOffRH: 75,

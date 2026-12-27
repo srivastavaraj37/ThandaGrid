@@ -16,7 +16,6 @@ export const H_AIR_MASS = 180.0; // W/K, surfaces to room air
 export const Q_MAX = 5300.0; // W cooling at 35 C outside
 export const Q_MIN = 0.3 * Q_MAX; // inverter lowest stable output
 export const COP_REF = 3.6; // at 35 C outside, 27 C room
-export const FAN_W = 60.0; // ceiling fan, low speed
 export const TARIFF = 7.0; // Rs per kWh
 
 export type CityName = "Delhi" | "Ahmedabad" | "Chennai" | "Kolkata";
@@ -59,54 +58,39 @@ export const internalGain = (h: number, acOn: boolean) => (acOn ? 150 : 60) + (h
 export const cop = (tOut: number, tRoom: number) =>
   clip(COP_REF * (1 - 0.025 * (tOut - 35)) * (1 + 0.03 * (tRoom - 27)), 1.8, 6.5);
 
+/** A setting of 16 to 20 C in a warm room means "cool me fast" (tg-logic.ts) ... */
+export const FAST_MAX = 20;
+/** ... and that family is taken to be comfortable at 24 C until the puck learns more. */
+export const START_SET = 24;
+const raised = (own: number, up: number, most: number) => (own >= most ? own : Math.min(own + up, most));
+/** The temperature a family that sets `baseSet` is comfortable at. */
+export const ownTemp = (baseSet: number) => (baseSet <= FAST_MAX ? START_SET : baseSet);
+
 export type Habit = "base" | "tg";
 
-/** Setpoint per minute (NaN = AC off) and fan on per minute. Baseline set temperature is 22 C unless given. */
-export function schedule(mode: Habit, baseSet = 22): { sp: Float64Array; fan: Uint8Array } {
-  const sp = new Float64Array(STEPS).fill(NaN);
-  const fan = new Uint8Array(STEPS);
-  for (let k = 0; k < STEPS; k++) {
-    const h = k / 60;
-    const on = h >= 18 || h < 7;
-    if (mode === "base") {
-      if (on) sp[k] = baseSet;
-    } else {
-      if (h >= 17.5 && h < 18) sp[k] = 25;
-      if (on) sp[k] = 27;
-      if (h >= 19 && h < 23) sp[k] = 28;
-      if (on) fan[k] = 1;
-    }
-  }
-  return { sp, fan };
-}
-
-/** Same AC hours as the baseline (6 PM to 7 AM), one constant setting, fan on or off. */
-export function fixedSchedule(set: number, withFan: boolean): { sp: Float64Array; fan: Uint8Array } {
-  const sp = new Float64Array(STEPS).fill(NaN);
-  const fan = new Uint8Array(STEPS);
-  for (let k = 0; k < STEPS; k++) {
-    const h = k / 60;
-    if (h >= 18 || h < 7) {
-      sp[k] = set;
-      fan[k] = withFan ? 1 : 0;
-    }
-  }
-  return { sp, fan };
+/** ThandaGrid's setting at hour h for a family that likes `own`. */
+export function planAt(h: number, own: number): number {
+  if (h >= 19 && h < 23) return raised(own, 2, 26);
+  if (h >= 2 && h < 7) return raised(own, 1, 30);
+  return own;
 }
 
 export interface DayResult {
   P: Float64Array; // W per minute
   TA: Float64Array; // room air C per minute
-  unc: number; // uncomfortable minutes
+  /** minutes with the AC on and the room more than 0.7 C warmer than the family likes (the price of the saving) */
+  warm: number;
+  /** minutes with the AC on and the room more than 1.5 C colder than they like (waking up cold) */
+  cold: number;
   ta: number;
   tm: number;
 }
 
 export interface RoomOptions {
-  baseSet?: number; // baseline habit set temperature (Python uses 22)
+  baseSet?: number; // what the family sets on their remote (24 C if not given)
   qMaxScale?: number; // AC size relative to 1.5 ton (1 = 1.5 ton)
-  /** Fixed setting all AC hours (6 PM to 7 AM), replaces the schedule. Used by the validation panel. */
-  fixed?: { set: number; fan: boolean };
+  /** Fixed setting all AC hours (6 PM to 7 AM), replaces everything else. Used by the validation panel. */
+  fixed?: number;
 }
 
 export function runDay(
@@ -119,7 +103,9 @@ export function runDay(
   opts: RoomOptions = {},
 ): DayResult {
   const to = outdoor(tmax, tmin);
-  const { sp, fan } = opts.fixed ? fixedSchedule(opts.fixed.set, opts.fixed.fan) : schedule(mode, opts.baseSet ?? 22);
+  const baseSet = opts.baseSet ?? START_SET;
+  const own = ownTemp(baseSet);
+  const fast = mode === "tg" && baseSet <= FAST_MAX;
   const qs = opts.qMaxScale ?? 1;
   const qMax = Q_MAX * qs;
   const qMin = Q_MIN * qs;
@@ -127,21 +113,24 @@ export function runDay(
   let tm = tmIn;
   const P = new Float64Array(STEPS);
   const TA = new Float64Array(STEPS);
-  let unc = 0;
+  let warm = 0;
+  let cold = 0;
+  let cooling = false;
   const latent = humid ? 260 : 90; // moisture load, W
   for (let k = 0; k < STEPS; k++) {
     const h = k / 60;
-    const acOn = !Number.isNaN(sp[k]);
+    const acOn = h >= 18 || h < 7;
+    if (k === 18 * 60) cooling = fast; // they switch it on
+    if (ta <= own + 0.3) cooling = false; // the room sensor says it is cool: back to their temperature
     const g = solarGain(h) + internalGain(h, acOn);
     let q = 0;
     if (acOn) {
-      const need = UA_AIR_OUT * (to[k] - ta) + H_AIR_MASS * (tm - ta) + 0.7 * g + 2500 * (ta - sp[k]);
-      q = ta > sp[k] - 0.5 ? clip(need, qMin, qMax * (1 - 0.01 * Math.max(0, to[k] - 35))) : 0;
-      const elec = (q + (q > 0 ? latent : 0)) / cop(to[k], ta);
-      P[k] = elec + (fan[k] ? FAN_W : 0);
-      const limit = fan[k] ? 28 : 26;
-      const occupied = h >= 18 || h < 7;
-      if (occupied && ta > limit + 0.2) unc++;
+      const sp = opts.fixed ?? (mode === "base" || cooling ? baseSet : planAt(h, own));
+      const need = UA_AIR_OUT * (to[k] - ta) + H_AIR_MASS * (tm - ta) + 0.7 * g + 2500 * (ta - sp);
+      q = ta > sp - 0.5 ? clip(need, qMin, qMax * (1 - 0.01 * Math.max(0, to[k] - 35))) : 0;
+      P[k] = (q + (q > 0 ? latent : 0)) / cop(to[k], ta);
+      if (ta > own + 0.7) warm++;
+      if (ta < own - 1.5) cold++;
     }
     const dta = (UA_AIR_OUT * (to[k] - ta) + H_AIR_MASS * (tm - ta) + g * 0.7 - q) / C_AIR;
     const dtm = (UA_MASS_OUT * (to[k] - tm) + H_AIR_MASS * (ta - tm) + g * 0.3) / C_MASS;
@@ -149,25 +138,27 @@ export function runDay(
     tm += dtm * DT;
     TA[k] = ta;
   }
-  return { P, TA, unc, ta, tm };
+  return { P, TA, warm, cold, ta, tm };
 }
 
 export interface CityResult {
   kwh: number; // season kWh, April to September
-  uncHours: number;
-  comfortPct: number;
+  warmHours: number; // season hours warmer than the family likes, see DayResult
+  coldHours: number; // season hours colder than they like
   peakKwMay: number; // mean kW 7 to 11 PM, May
   peakKwAvg: number;
   monthlyKwh: number[];
   /** May evening and night, 5 PM to 7 AM (840 minutes): power W and room temperature C */
   mayNight: { P: number[]; TA: number[] };
 }
+/** Nights in the season, for "hours a night". */
+export const NIGHTS = DAYS.reduce((a, b) => a + b, 0);
 
 export function runCity(name: CityName, mode: Habit, opts: RoomOptions = {}): CityResult {
   const c = CITIES[name];
   let kwh = 0;
-  let uncH = 0;
-  let onHours = 0;
+  let warm = 0;
+  let cold = 0;
   const peakKw: number[] = [];
   const monthlyKwh: number[] = [];
   let mayNight = { P: [] as number[], TA: [] as number[] };
@@ -186,8 +177,8 @@ export function runCity(name: CityName, mode: Habit, opts: RoomOptions = {}): Ci
     const dayKwh = r.P.reduce((s, x) => s + x, 0) / 60 / 1000;
     monthlyKwh.push(dayKwh * DAYS[m]);
     kwh += dayKwh * DAYS[m];
-    uncH += (r.unc / 60) * DAYS[m];
-    onHours += 13 * DAYS[m];
+    warm += (r.warm / 60) * DAYS[m];
+    cold += (r.cold / 60) * DAYS[m];
     let sum = 0;
     for (let k = 19 * 60; k < 23 * 60; k++) sum += r.P[k];
     peakKw.push(sum / 240 / 1000);
@@ -198,13 +189,5 @@ export function runCity(name: CityName, mode: Habit, opts: RoomOptions = {}): Ci
       };
     }
   }
-  return {
-    kwh,
-    uncHours: uncH,
-    comfortPct: 100 * (1 - uncH / onHours),
-    peakKwMay: peakKw[1],
-    peakKwAvg: peakKw.reduce((s, x) => s + x, 0) / peakKw.length,
-    monthlyKwh,
-    mayNight,
-  };
+  return { kwh, warmHours: warm, coldHours: cold, peakKwMay: peakKw[1], peakKwAvg: peakKw.reduce((s, x) => s + x, 0) / peakKw.length, monthlyKwh, mayNight };
 }

@@ -15,10 +15,12 @@ import { translate, type Language } from "../../family-app/src/i18n/translate";
 
 describe("Grid help request", () => {
   const say = (l: Language) => (["message", "yes", "no"] as const).map((k) => translate(l, `gridAsk.${k}`));
-  it("is written in the family's own language, with the same 28 °C and 6:30", () => {
+  it("is written in the family's own language, with the same 6:30, 3 °C and 27 °C", () => {
     for (const l of ["hindi", "tamil"] as const) {
       say(l).forEach((text, i) => expect(text).not.toBe(say("english")[i]));
-      expect(say(l)[0]).toMatch(/6:30.*28 °C/);
+      expect(say(l)[0]).toMatch(/6:30/);
+      expect(say(l)[0]).toMatch(/3 °C/);
+      expect(say(l)[0]).toMatch(/27 °C/);
     }
   });
   it("shows the English text the request carries word for word", () => {
@@ -33,11 +35,11 @@ describe("Savings, one week of real weather", () => {
     expect(est.week.reduce((s, d) => s + d.rs, 0)).toBe(est.weekRs);
   });
   it("follows the weather: the hot start saves more than the cooler end", () => {
-    expect(est.week.map((d) => d.rs)).toEqual([16, 15, 15, 13, 11, 10, 9]);
+    expect(est.week.map((d) => d.rs)).toEqual([5, 4, 4, 4, 3, 3, 3]);
   });
-  it("leaves the season estimate as it was", () => {
-    expect(est.seasonRs).toBe(1977);
-    expect(est.monthlyRs).toEqual([274, 367, 371, 338, 329, 298]);
+  it("season estimate for a home at 24 °C all night", () => {
+    expect(est.seasonRs).toBe(596);
+    expect(est.monthlyRs).toEqual([89, 108, 107, 102, 98, 92]);
   });
 });
 
@@ -85,9 +87,9 @@ describe("honesty guards", () => {
 });
 
 describe("lab and forecast", () => {
-  it("validation run: 28 °C with fan uses less than 24 °C without", () => {
-    const a = runCity("Delhi", "base", { fixed: { set: 24, fan: false } });
-    const b = runCity("Delhi", "base", { fixed: { set: 28, fan: true } });
+  it("validation run: 28 °C uses less than 24 °C", () => {
+    const a = runCity("Delhi", "base", { fixed: 24 });
+    const b = runCity("Delhi", "base", { fixed: 28 });
     const saving = 1 - b.kwh / a.kwh;
     expect(saving).toBeGreaterThan(0.15);
     expect(saving).toBeLessThan(0.44);
@@ -191,6 +193,11 @@ describe("family app: a choice stays on screen until the puck applies it", () =>
     expect(withFamilyRequest({ ...reading, puckMode: "USER_HOLD" }, hot, at + 200_000).next.pendingSet).toBe(25);
     expect(withFamilyRequest(reading, hot, at + 200_000)).toEqual({ next: reading, done: true });
     expect(withFamilyRequest(reading, { ...hot, setC: 27 }, at + 5_000)).toEqual({ next: reading, done: true });
+  });
+  it("16 to 20 °C may become fast cooling: no 2 hours are promised, and the puck's answer ends the wait", () => {
+    const low = { setC: 16, acOn: true, at };
+    expect(withFamilyRequest(reading, low, at + 1_000).next).toMatchObject({ pendingSet: 16, overrideUntil: null });
+    expect(withFamilyRequest({ ...reading, setTemp: 16, puckMode: "COOL_FAST" }, low, at + 2_000).done).toBe(true);
   });
   it("AC on and off work the same way", () => {
     expect(withFamilyRequest(reading, { acOn: false, at }, at + 5_000).next.acOn).toBe(false);

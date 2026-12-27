@@ -616,7 +616,7 @@ body {
   .story-cool {
     opacity: clamp(0, (var(--s0, 1) - 0.4) * 8, 1);
   }
-  /* points at the AC target when it drops from 27 to 25 */
+  /* points at the AC target when it goes from 16 to 24 */
   .story-mark {
     position: absolute;
     inset: 55.6% 2% 36%;

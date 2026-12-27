@@ -9,8 +9,8 @@ const N = 4;
 // feels it learn at once; heavier on room, humidity and evening, which need a few examples to tell apart.
 const RIDGE = [0.1, 1.0, 1.0, 1.0];
 const FORGET = 0.93; // an example from about 10 choices ago counts half
-const MIN_PREF = -6; // 18 to 28 C around the 24 C start
-const MAX_PREF = 4;
+const MIN_PREF = -6; // 18 to 30 C around the 24 C start
+const MAX_PREF = 6;
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 /** C's lroundf: halves round away from zero */

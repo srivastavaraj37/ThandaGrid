@@ -44,14 +44,14 @@ const SOURCES: { name: string; kind: Kind; what: string; where: string }[] = [
   {
     name: "Simulated feeders (simulation/feeder.py, ported)",
     kind: "simulated",
-    what: "Feeder 1: 1,000 homes on a Delhi feeder, each with its own room size, preferred setting (18 to 24 °C) and switch-on time. Feeders 2 and 3: 640 and 320 homes built the same way with other random seeds. Seeded, so results repeat.",
+    what: "Feeder 1: 1,000 homes on a Delhi feeder, each with its own room size, usual temperature and switch-on time. The temperatures follow the AEEE survey below. Feeders 2 and 3: 640 and 320 homes built the same way with other random seeds. Seeded, so results repeat.",
     where: "DISCOM dashboard, Planning",
   },
   {
-    name: "OpenDSS power flow (simulation/dss_feeder.py)",
+    name: "Power flow (simulation/power_flow.py)",
     kind: "simulated",
-    what: "Feeder 1 solved on an 11 kV feeder with 4 × 400 kVA transformers, minute by minute: worst transformer loading 77% → 67%, line losses about 30% lower with ThandaGrid.",
-    where: "Feeder 1 loading definition, deck",
+    what: "Feeder 1 on an 11 kV feeder with 4 × 400 kVA transformers, solved minute by minute: the worst transformer goes from 73% loaded to 67% with ThandaGrid and 63% if every home helps, and line losses fall by about 11% and 17%. This is our own solver. On our earlier homes it gave the same transformer loading as OpenDSS, and losses about 7% higher.",
+    where: "Feeder loading, deck",
   },
   {
     name: "City climate (monthly mean max and min, April to September)",
@@ -62,8 +62,20 @@ const SOURCES: { name: string; kind: Kind; what: string; where: string }[] = [
   {
     name: "Field study (Gokarakonda et al., Energies 2023)",
     kind: "sample",
-    what: "Measured in 15 homes in Visakhapatnam and Hyderabad: 44% less energy at 28 °C than at 24 °C, with the ceiling fan on. Comfort at 28 °C was predicted by India's comfort model for homes (IMAC-R), not asked from people. Used as the comfort basis and compared against our model in the Lab (our model gives less: 23 to 26%).",
-    where: "Comfort rules, Simulation lab validation",
+    what: "Measured in 15 homes in Visakhapatnam and Hyderabad: 44% less energy at 28 °C than at 24 °C, with the ceiling fan on. Comfort at 28 °C was predicted by India's comfort model for homes (IMAC-R), not asked from people. Compared against our model in the Lab, which gives 42 to 46%. ThandaGrid itself does not go to 28 °C.",
+    where: "Simulation lab validation",
+  },
+  {
+    name: "Survey of 975 homes with an AC (AEEE, 2018)",
+    kind: "sample",
+    what: "The temperature Indian families set. 24 °C was the most common (20%), and 78% set 25 °C or lower. We read the shares from the chart in the report, so they are accurate to about 1 point.",
+    where: "The 24 °C start, every simulated home",
+  },
+  {
+    name: "ASHRAE Global Thermal Comfort Database II",
+    kind: "sample",
+    what: "7,598 comfort votes given in India in the hot season. At 24 °C, 69% wanted no change; at 28 °C, 44% did. We also trained a start temperature on these votes and tested it on 8 cities it had not seen: a plain 24 °C did slightly better, so the puck starts at 24 °C and learns from the family.",
+    where: "The 24 °C start",
   },
   {
     name: "Tariff, rewards and emission factors",
@@ -74,14 +86,14 @@ const SOURCES: { name: string; kind: Kind; what: string; where: string }[] = [
 ];
 
 const ASSUMPTIONS: [string, string][] = [
-  ["Usual family", "AC from 6 PM to 7 AM at 22 °C with the fan off (Lab lets you pick 18 to 24 °C)."],
-  ["With ThandaGrid", "Pre-cool 25 °C from 5:30 PM, 27 °C with the fan, 28 °C from 7 to 11 PM, return spread over 45 minutes."],
-  ["Comfort limit", "Room above 28 °C with a fan (26 °C without) while the family is in the room counts as too warm."],
-  ["Ceiling fan", "60 W at low speed, 75 W at medium (medium is our assumption, used only by the comfort guard)."],
+  ["Usual family", "AC from 6 PM to 7 AM at one setting all night (the Lab lets you pick 18 to 26 °C). A family that sets 18 or 20 °C is taken to be comfortable at 24 °C."],
+  ["With ThandaGrid", "The family's own temperature, 2 °C more from 7 to 11 PM (never above 26 °C), 1 °C more from 2 to 7 AM, return spread over 45 minutes. A setting of 16 to 20 °C cools the room fast first."],
+  ["Comfort", "We count the hours when the room is more than 0.7 °C above the family's own temperature (about 4 a night with ThandaGrid, the price of the saving) and more than 1.5 °C below it."],
+  ["Ceiling fan", "Not counted. The puck does not control the fan, and families use it as before."],
   ["The AC", "5.3 kW cooling at 35 °C outside, lowest stable output 30%, COP 3.6 at 35 °C outside and 27 °C inside, changing with temperature."],
-  ["Feeder loading", "Feeder loading = (AC load + normal house load) / 0.95 power factor / transformer kVA. House load from dss_feeder.py."],
-  ["Feeder numbers", "Published feeder numbers (746 kW → 509 kW, 31.7%) are the peak of the 9 minute average from 7 to 11 PM, from our Python simulation. The dashboard runs a TypeScript copy with its own random homes, so Feeder 1 there is within 1% of these."],
-  ["A DISCOM request", "A DISCOM event holds 28 °C from 6:30 PM to midnight (each home ends within its 45 min slot) with the ceiling fan on low. Simulated on a hot May day in Delhi, Feeder 1: about 23 kW lower at 6:30 to 7 PM and 25 to 30 kW lower from 11 PM to 1 AM. From 7 to 11 PM the peak is about the same (477 against 475 kW), because homes are already at 28 °C. Minute by minute there is a short bump of up to 32 kW around 7 PM and a small catch-up of up to 13 kW after 12:45 AM. Energy from 6:30 PM to midnight is 2.5% lower. Comfort hours unchanged. Source: web/scripts/sim-event-alt.ts."],
+  ["Feeder loading", "Feeder loading = (AC load + normal house load) / 0.95 power factor / transformer kVA. House load as in power_flow.py."],
+  ["Feeder numbers", "Published feeder numbers (665 kW → 567 kW, 14.6% lower, and 515 kW, 22.4% lower, if every home helps) are the peak of the 9 minute average from 7 to 11 PM, from our Python simulation. The dashboard runs a TypeScript copy with its own random homes, so Feeder 1 there is within 2% of these."],
+  ["A DISCOM request", "Homes that say yes go 3 °C above their own temperature, never above 27 °C, from 6:30 PM to midnight. Simulated on a hot May day in Delhi with every home saying yes, Feeder 1 is on average 41 kW lower from 6:30 to 7 PM, 39 kW lower from 7 to 11 PM and 124 kW lower from 11 PM to midnight, with a short rise of up to 12 kW around 7 PM and a catch-up of up to 40 kW after 12:45 AM. Real homes will not all say yes. Source: web/scripts/sim-report.ts."],
   ["People", "Simulated homes do not model people pressing their remote or declining a DISCOM request."],
   ["AI text", "AI text (Saathi, feeder brief) is generated by Gemini only from the numbers we pass it; any other number is flagged on screen."],
 ];

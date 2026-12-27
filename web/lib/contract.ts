@@ -8,7 +8,7 @@ export const topics = {
   dr: (feederId: string) => `thandagrid/v1/feeder/${feederId}/dr`,
 };
 
-export type DeviceMode = "OFF" | "NORMAL" | "PRE_COOL" | "PEAK" | "EVENT" | "COMFORT_GUARD" | "USER_HOLD";
+export type DeviceMode = "OFF" | "NORMAL" | "PRE_COOL" | "PEAK" | "EVENT" | "COMFORT_GUARD" | "USER_HOLD" | "COOL_FAST";
 
 /** device -> cloud every 5 s (firmware 0.3.1+; every 60 s before). `demo` and `minute` are sent only by firmware 0.3.0+. */
 export interface Telemetry {
@@ -29,18 +29,19 @@ export interface Telemetry {
   simC?: number; // TEST mode: SIMULATED room temperature used by the rules only; roomC is still the real reading
   held?: boolean; // a rule change is waiting: the device is not sure the AC is on
   learnN?: number; // personal comfort: choices the device learned from
-  learnC?: number; // personal comfort: learned preference for now, C against the plan (minus = cooler)
+  learnC?: number; // personal comfort: learned preference for now, C against the 24 C start (minus = cooler)
+  wish?: number; // firmware 1.1.0+: the family's own temperature now, C; the plan moves around it
   nudge?: number; // a "Too cold" / "Too warm" tap in force, C
   timerAt?: number; // firmware 0.9.0+: the family's timer, unix seconds, with timerOn (AC on or off then)
   timerOn?: boolean;
   profAt?: number; // firmware 0.9.1+: the cloud comfort profile in use (made at, unix seconds), with profN choices
   profN?: number;
-  lim?: number; // firmware 0.8.1+: the plan's limit is reached now, 1 = no cooler, 2 = no warmer, 3 = neither
-  teach?: number[]; // taught remote: rule temperatures (25 to 28) not taught yet
+  lim?: number; // firmware 0.8.1+: a tap can change nothing now, 1 = no cooler, 2 = no warmer
+  teach?: number[]; // taught remote: temperatures the rules use for this family, not taught yet
 }
 
 export type DeviceEventType = "IR_SENT" | "USER_OVERRIDE" | "COMFORT_GUARD" | "EVENT_START" | "EVENT_END" | "BOOT" | "FEEL_HOT" | "EVENT_REPLY" | "SENSOR_ERROR" | "SENSOR_OK"
-  | "FEEDBACK" | "LEARNED" | "LEARN_RESET" | "BACK_TO_PLAN" | "TIMER" | "PROFILE" | "RULE_HELD" | "PAIRED" | "ROOM";
+  | "FEEDBACK" | "LEARNED" | "LEARN_RESET" | "BACK_TO_PLAN" | "TIMER" | "PROFILE" | "RULE_HELD" | "PAIRED" | "ROOM" | "COOL_FAST" | "COOL_DONE";
 export interface DeviceEvent {
   ts: number;
   type: DeviceEventType;

@@ -32,7 +32,7 @@ int main() {
     CHECK(sends <= 2, "humidity hovering around 80%: the AC is not told again and again"); }
   { Controller k(1); auto o = runTo(k, 14 * H, 14 * H + 10, 24.0f, 50, false, -9);
     Controller j(1); auto p = runTo(j, 14 * H, 14 * H + 10, 28.0f, 50, false, 9);
-    CHECK(o.setC == 18 && p.setC == 28, "the learned temperature stays between 18 and 28 C"); }
+    CHECK(o.setC == 18 && p.setC == 30, "the learned temperature stays between 18 and 30 C"); }
 
   std::printf("-- evening peak and grid help --\n");
   { Controller k(1); auto o = runTo(k, 20 * H, 20 * H + 10, 25.5f, 50);
@@ -43,6 +43,8 @@ int main() {
     CHECK(o.setC == 26, "8 PM, likes 25 C: 26 C, never above it"); }
   { Controller k(1); auto o = runTo(k, 20 * H, 20 * H + 10, 27.0f, 50, false, 3);
     CHECK(o.setC == 27 && o.mode == PEAK, "8 PM, likes 27 C already: left alone"); }
+  { Controller k(1); auto o = runTo(k, 20 * H, 20 * H + 10, 29.0f, 50, true, 5);
+    CHECK(o.setC == 29, "a family that likes 29 C is never pulled cooler"); }
   { Controller k(1); auto o = runTo(k, 20 * H, 20 * H + 10, 25.5f, 50, true);
     CHECK(o.mode == EVENT && o.setC == 27 && o.fanSpeed == 1, "grid help, likes 24 C: 27 C, fan stays low"); }
   { Controller k(1); auto o = runTo(k, 20 * H, 20 * H + 10, 24.5f, 50, true, -2);

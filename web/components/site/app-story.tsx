@@ -15,10 +15,10 @@ const LANGS = [
 type Lang = (typeof LANGS)[number]["id"];
 
 const STEPS = [
-  { at: "5:30 PM", title: "The room cools early", text: "The AC goes from 27 °C to 25 °C before the rush, and the app tells you why." },
+  { at: "6 PM", title: "Cool it fast, then hold it", text: "You set 16 °C in a hot room. The AC cools fast, then the puck holds the 24 °C you like, so you never wake up cold." },
   { at: "7 PM", title: "The grid asks for help", text: "On a hard evening the DISCOM can ask for help. The family always says yes or no." },
   { at: "9 PM", title: "Ask Saathi why", text: "Ask in Hindi, Tamil or English. Saathi answers from the room’s own readings." },
-  { at: "End of summer", title: "See what you saved", text: "Rs 1,977 for one home in Delhi. This is a simulated result, and the app says so." },
+  { at: "End of summer", title: "See what you saved", text: "Rs 596 for a Delhi home that used to stay at 24 °C all night. This is a simulated result, and the app says so." },
 ] as const;
 
 /** Where each message card sits, the step that lights it, its side of the phone, and how far it follows the cursor. */
@@ -40,23 +40,23 @@ function PhoneScreen({ step, lang }: { step: number; lang: Lang }) {
   );
   const parts = [
     <>
-      {shot("cool-0", undefined, "Family app: the AC aims for 27 °C")}
-      {shot("cool-1", "story-cool", "Family app: cooling the room to 25 °C before the evening peak")}
+      {shot("cool-0", undefined, "Family app: cooling fast after the family set 16 °C")}
+      {shot("cool-1", "story-cool", "Family app: the room is cool, the AC holds 24 °C")}
       <span aria-hidden className="story-mark" style={lang === "tamil" ? { translate: "0 -24%" } : undefined} />
     </>,
     <>
-      {shot("grid-0", undefined, "Family app at the evening peak: AC at 28 °C with the fan on")}
+      {shot("grid-0", undefined, "Family app at the evening peak: AC at 26 °C")}
       <span aria-hidden className="story-dim" />
       <Image key={`ask-${lang}`} src={`/site/app-grid-ask-${lang}.webp`} alt="A grid help request with two answers: Help, or Not tonight" width={546} height={lang === "tamil" ? 493 : 426} unoptimized loading="eager" className="story-ask" />
     </>,
     <>
       {shot("saathi-0")}
       {shot("saathi-1", "story-question")}
-      {shot("saathi-2", "story-answer", "Saathi explains why the AC is at 28 °C")}
+      {shot("saathi-2", "story-answer", "Saathi explains what happens tonight")}
     </>,
     <>
       {shot("saved-0")}
-      {shot("saved-1", "story-graph", "Savings: Rs 1,977 in a summer, marked simulated, with a graph by month")}
+      {shot("saved-1", "story-graph", "Savings: Rs 596 in a summer, marked simulated, with a graph by month")}
     </>,
   ];
   return parts.map((part, i) => (

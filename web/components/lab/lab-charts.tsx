@@ -24,7 +24,7 @@ export function MonthTowers({ monthly, habit }: { monthly: { m: string; base: nu
         <thead>
           <tr>
             <th scope="col">Month</th>
-            <th scope="col">{habit} °C, fan off</th>
+            <th scope="col">{habit} °C all night</th>
             <th scope="col">ThandaGrid</th>
           </tr>
         </thead>
@@ -54,7 +54,7 @@ export function NightChart({ city, habit, base, tg }: { city: string; habit: num
   const at = 118; // 2:50 AM, where the two lines run flat
   return (
     <Plot
-      label={`Room temperature on a simulated May night in ${city}, with ${habit} °C and no fan, and with ThandaGrid`}
+      label={`Room temperature on a simulated May night in ${city}, with ${habit} °C all night, and with ThandaGrid`}
       className="h-80 md:h-[27rem]"
       xs={was.map((_, i) => i * STEP)}
       range={[16, 16 + 4 * steps]}
@@ -65,8 +65,8 @@ export function NightChart({ city, habit, base, tg }: { city: string; habit: num
       time={clockLabel}
       format={(v) => (Number.isInteger(v) ? fmtInt(v) : fmt1(v))}
       series={[
-        { name: `${habit} °C, no fan`, color: "var(--chart-base)", values: was, tag: { at, below: true } },
-        { name: "ThandaGrid, fan on", color: "var(--chart-tg)", values: now, tag: { at } },
+        { name: `${habit} °C all night`, color: "var(--chart-base)", values: was, tag: { at, below: true } },
+        { name: "ThandaGrid", color: "var(--chart-tg)", values: now, tag: { at } },
       ]}
     />
   );

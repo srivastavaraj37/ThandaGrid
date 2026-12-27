@@ -3,27 +3,35 @@ import { ChevronLeft } from 'lucide-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { spacing, typeScale, useColors } from '@/theme';
 import { formatClock, toDisplayTemp } from '@/lib/format';
+import { DEFAULT_CONFIG, helpSetFor, peakSetFor, raised } from '@/lib/tg-logic';
 import { useApp } from '@/state/AppProvider';
 import { useTranslation } from '@/i18n';
 import { Screen } from '@/components/layout/Screen';
 import { DayStrip } from '@/components/plan/DayStrip';
 import { T } from '@/components/ui/T';
 
-/** The comfort guard in the puck's rules (tg_logic.h): above this for 10 minutes, the AC cools straight away. */
-const COMFORT_GUARD_C = 28.5;
-/** The evening peak setting. */
-const PEAK_SET_C = 28;
-
 /**
- * Today's plan, as the puck runs it. The times are the same in every ThandaGrid home so the DISCOM can plan
- * around them, which is why they are shown here rather than edited.
+ * Today's plan, as the puck runs it around the family's own temperature. Shown, not edited: the puck learns the
+ * temperature from their choices, and the peak hours are the same in every home so the DISCOM can plan.
  */
 export default function PlanScreen() {
   const colors = useColors();
   const { settings, plan, telemetry } = useApp();
   const { t } = useTranslation();
-  const unitLabel = settings.unit === 'fahrenheit' ? '°F' : '°C';
-  const show = (c: number) => (settings.unit === 'fahrenheit' ? toDisplayTemp(c, 'fahrenheit') : c);
+  const deg = (c: number) => (settings.unit === 'fahrenheit' ? `${toDisplayTemp(c, 'fahrenheit')} °F` : `${c} °C`);
+  const c = DEFAULT_CONFIG;
+  const wish = telemetry.wish ?? c.startSet;
+  const own = deg(wish);
+  const hour = (minute: number) => String(((Math.floor(minute / 60) + 11) % 12) + 1);
+  const peak = peakSetFor(wish);
+  const rows: [string, string][] = [
+    [t('plan.peakTitle', { start: hour(plan.peakStart), end: hour(plan.peakEnd) }), t(peak === wish ? 'plan.peakSame' : 'plan.peakLine', { temp: deg(peak) })],
+    [t('plan.helpTitle'), t('plan.helpLine', { temp: deg(helpSetFor(wish)), time: formatClock(c.eventStart) })],
+    [t('plan.lateTitle', { start: hour(c.lateStart), end: hour(c.lateEnd) }), t('plan.lateLine', { temp: deg(raised(wish, c.lateRaise, c.wishMax)) })],
+    [t('plan.fastTitle'), t('plan.fastLine', { from: deg(16), to: deg(c.fastMax), temp: own })],
+    [t('plan.humidTitle'), t('plan.humidLine')],
+    [t('plan.guardTitle'), t('plan.guardLine')],
+  ];
 
   return (
     <Screen scroll tabBar={false}>
@@ -41,33 +49,32 @@ export default function PlanScreen() {
         </T>
       </View>
 
-      <DayStrip plan={plan} />
-      <T variant="caption" tone="faint" style={styles.hint}>
-        {t('plan.rulesNote')}
-      </T>
-
-      <T variant="body" style={styles.summary}>
-        {t('plan.summary', {
-          precool: formatClock(plan.precoolAt),
-          peakStart: formatClock(plan.peakStart, true),
-          peakEnd: formatClock(plan.peakEnd),
-          limit: show(PEAK_SET_C),
-          unit: unitLabel,
-        })}
-      </T>
-      <T variant="body" tone="muted" style={styles.paragraph}>
-        {t('plan.returnAt', { time: formatClock(23 * 60 + (telemetry.slot ?? 0)) })}
-      </T>
-
-      <View style={styles.section}>
-        <T variant="section">{t('plan.comfortLimit')}</T>
-        <T variant="display" style={styles.limit}>
-          {String(show(COMFORT_GUARD_C))} {unitLabel}
+      <View style={styles.own}>
+        <T variant="section">{t('plan.yourTemp')}</T>
+        <T variant="display" style={styles.temp}>
+          {own}
         </T>
         <T variant="body" tone="muted">
-          {t('plan.comfortLimitNote')}
+          {t(telemetry.learnN || telemetry.profN ? 'plan.yourTempLearned' : 'plan.yourTempStart')}
         </T>
       </View>
+
+      <DayStrip plan={plan} />
+
+      <View style={styles.rows}>
+        {rows.map(([title, line]) => (
+          <View key={title} style={styles.item}>
+            <T variant="section">{title}</T>
+            <T variant="body" tone="muted">
+              {line}
+            </T>
+          </View>
+        ))}
+      </View>
+
+      <T variant="caption" tone="faint" style={styles.note}>
+        {t('plan.returnAt', { time: formatClock(plan.peakEnd + (telemetry.slot ?? 0)), temp: own })} {t('plan.rulesNote')}
+      </T>
     </Screen>
   );
 }
@@ -75,9 +82,9 @@ export default function PlanScreen() {
 const styles = StyleSheet.create({
   back: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, alignSelf: 'flex-start', minHeight: 44 },
   titleBlock: { marginTop: spacing.lg, gap: spacing.xxs },
-  hint: { marginTop: spacing.sm },
-  summary: { marginTop: spacing.xxl },
-  paragraph: { marginTop: spacing.sm },
-  section: { marginTop: spacing.xxxl, gap: spacing.xs },
-  limit: { fontSize: typeScale.display, lineHeight: 54, letterSpacing: -1.5, marginVertical: spacing.sm },
+  own: { marginTop: spacing.xl, gap: spacing.xs },
+  temp: { fontSize: typeScale.display, lineHeight: 54, letterSpacing: -1.5 },
+  rows: { marginTop: spacing.xl, gap: spacing.lg },
+  item: { gap: spacing.xxs },
+  note: { marginTop: spacing.xl },
 });

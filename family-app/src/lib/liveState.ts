@@ -1,5 +1,6 @@
 // Small pure decisions behind the live (real puck) screens, kept here so they are tested
 // (web/lib/app.test.ts runs them; App A has no test runner of its own).
+import { DEFAULT_CONFIG } from './tg-logic';
 import type { ConnectionState, Telemetry } from './types';
 
 /** A live reading older than this is not shown as the room's temperature (covers firmware that sends once a minute). */
@@ -96,8 +97,10 @@ export function withFamilyRequest(incoming: Telemetry, req: FamilyRequest | null
     if (age >= (incoming.puckMode === 'USER_HOLD' ? REQUEST_IR_WAIT_MS : REQUEST_GRACE_MS)) return { next: incoming, done: true };
   }
   if (req.setC === undefined) return { next: { ...incoming, acOn: req.acOn }, done: false };
+  // 16 to 20 °C may turn out to be "cool me fast", so 2 hours are promised only for other choices
+  const overrideUntil = req.setC <= DEFAULT_CONFIG.fastMax ? null : req.at + HOLD_MS;
   return {
-    next: { ...incoming, acOn: req.acOn, puckMode: 'USER_HOLD', pendingSet: req.setC, overrideUntil: req.at + HOLD_MS },
+    next: { ...incoming, acOn: req.acOn, puckMode: 'USER_HOLD', pendingSet: req.setC, overrideUntil },
     done: false,
   };
 }

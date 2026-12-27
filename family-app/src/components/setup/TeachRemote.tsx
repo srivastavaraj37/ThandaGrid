@@ -36,7 +36,7 @@ interface Props {
 }
 
 // the puck's own rules choose between these, so they matter most
-const RULE_TEMPS = [25, 26, 27, 28];
+const RULE_TEMPS = [23, 24, 25, 26, 27];
 
 export function TeachRemote({ puckId, onDone, onBack, skip, keep = false }: Props) {
   const { t } = useTranslation();

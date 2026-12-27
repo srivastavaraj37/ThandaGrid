@@ -25,7 +25,7 @@ export const FEEDER_ID = 'f1';
 export const topicId = (deviceId: string) => deviceId.toLowerCase();
 
 /** Modes from the comfort rules (tg_logic.h). */
-export type PuckMode = 'OFF' | 'NORMAL' | 'PRE_COOL' | 'PEAK' | 'EVENT' | 'COMFORT_GUARD' | 'USER_HOLD';
+export type PuckMode = 'OFF' | 'NORMAL' | 'PRE_COOL' | 'PEAK' | 'EVENT' | 'COMFORT_GUARD' | 'USER_HOLD' | 'COOL_FAST';
 
 /** Telemetry exactly as the firmware sends it. */
 export interface PuckTelemetry {
@@ -55,15 +55,17 @@ export interface PuckTelemetry {
   simC?: number;
   /** a rule change is waiting: the puck is not sure the AC is on, so it sent nothing */
   held?: boolean;
-  /** taught remote: temperatures the rules use (25 to 28) that were not taught */
+  /** taught remote: temperatures the rules use for this family that were not taught */
   teach?: number[];
   /** personal comfort (firmware 0.8.0+): how many of the family's choices the puck has learned from */
   learnN?: number;
-  /** personal comfort: what it learned for the room right now, C against the plan (minus = cooler) */
+  /** personal comfort: what it learned for the room right now, C against the 24 C start (minus = cooler) */
   learnC?: number;
+  /** firmware 1.1.0+: the family's own temperature now, C; the plan moves around it */
+  wish?: number;
   /** a "Too cold" / "Too warm" tap in force right now, C, until the plan changes mode */
   nudge?: number;
-  /** firmware 0.8.1+: the plan's limit is reached right now, 1 = no cooler, 2 = no warmer, 3 = neither */
+  /** firmware 0.8.1+: a tap can change nothing now, 1 = no cooler, 2 = no warmer */
   lim?: number;
   /** firmware 0.9.0+: the family's timer, unix seconds (puck clock), and whether the AC goes on or off then */
   timerAt?: number;
@@ -90,7 +92,7 @@ export type PuckCmd =
   | { type: 'TIMER'; inMin: number; on: boolean }
   | { type: 'TIMER_CANCEL' }
   /** firmware 0.9.1+: the comfort profile the cloud learned from the family's history (or switch it off) */
-  | { type: 'PROFILE'; at: number; n: number; w: [number, number, number]; band: number[] }
+  | { type: 'PROFILE'; v: 2; at: number; n: number; w: [number, number, number]; band: number[] }
   | { type: 'PROFILE_CLEAR' }
   /** firmware 0.9.4+: use this room's remote signals and comfort learning */
   | { type: 'ROOM'; room: number }
@@ -148,6 +150,7 @@ export function fromPuckTelemetry(raw: PuckTelemetry, previousOverrideUntil: num
     teach: Array.isArray(raw.teach) ? raw.teach.filter((c): c is number => typeof c === 'number') : undefined,
     learnN: typeof raw.learnN === 'number' ? raw.learnN : undefined,
     learnC: typeof raw.learnC === 'number' ? raw.learnC : undefined,
+    wish: typeof raw.wish === 'number' ? raw.wish : undefined,
     nudge: typeof raw.nudge === 'number' ? raw.nudge : undefined,
     lim: typeof raw.lim === 'number' ? raw.lim : undefined,
     timerAt: typeof raw.timerAt === 'number' && raw.timerAt > 0 ? raw.timerAt * 1000 : undefined,

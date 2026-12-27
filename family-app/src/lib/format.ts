@@ -96,8 +96,10 @@ export function statusLine(
         return boosting
           ? `${translate(language, 'home.statusHold', p)} ${formatCountdown(t.overrideUntil!, now, language)}.`
           : translate(language, 'home.statusHold', p);
+      case 'COOL_FAST':
+        return translate(language, 'home.statusFast', { temp: toDisplayTemp(t.wish ?? 24, unit), unit: unitLabel });
       case 'NORMAL':
-        return translate(language, 'home.statusNormal', p);
+        return translate(language, t.temp > t.setTemp + 1 ? 'home.statusCooling' : 'home.statusNormal', p);
     }
   }
   if (boosting) {

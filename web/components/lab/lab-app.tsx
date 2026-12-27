@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { SiteFooter } from "@/components/site/site-footer";
 import { SiteHeader } from "@/components/site/site-header";
 import { cn, fmt1, fmtInt } from "@/lib/format";
-import { CITIES, type CityName, type CityResult, MONTHS, TARIFF } from "@/lib/sim/room";
+import { CITIES, type CityName, type CityResult, FAST_MAX, MONTHS, NIGHTS, ownTemp, planAt, TARIFF } from "@/lib/sim/room";
 import type { LabRequest } from "@/lib/sim/lab.worker";
 import { MonthTowers, NightChart, StudyBars } from "./lab-charts";
 
@@ -13,7 +13,7 @@ const SIZES = [
   { id: "1.5", label: "1.5 ton", scale: 1 },
   { id: "2.0", label: "2 ton", scale: 4 / 3 },
 ] as const;
-const HABITS = [18, 20, 22, 24] as const;
+const HABITS = [18, 20, 22, 24, 26] as const;
 const FIELD_STUDY_SAVING = 44; // %, Gokarakonda et al., Energies 2023
 
 /** Choices on the coloured band: the chosen one is solid, the rest are outlines. */
@@ -44,8 +44,9 @@ function Seg<T extends string | number>({ label, value, options, onChange }: { l
 export function LabApp() {
   const [city, setCity] = useState<CityName>("Delhi");
   const [size, setSize] = useState<(typeof SIZES)[number]["id"]>("1.5");
-  const [habit, setHabit] = useState<(typeof HABITS)[number]>(22);
+  const [habit, setHabit] = useState<(typeof HABITS)[number]>(24);
 
+  const own = ownTemp(habit);
   const scale = SIZES.find((s) => s.id === size)!.scale;
   const [r, setR] = useState<{ base: CityResult; tg: CityResult } | null>(null);
   const [validation, setValidation] = useState<{ name: string; kwh24: number; kwh28: number; saving: number }[]>([]);
@@ -92,7 +93,7 @@ export function LabApp() {
               </div>
               <Seg label="City" value={city} onChange={setCity} options={(Object.keys(CITIES) as CityName[]).map((n) => ({ id: n, label: n }))} />
               <Seg label="AC size, inverter split" value={size} onChange={setSize} options={SIZES.map((s) => ({ id: s.id, label: s.label }))} />
-              <Seg label="Usual setting, fan off" value={habit} onChange={setHabit} options={HABITS.map((h) => ({ id: h, label: `${h} °C` }))} />
+              <Seg label="What the family sets, all night" value={habit} onChange={setHabit} options={HABITS.map((h) => ({ id: h, label: `${h} °C` }))} />
             </div>
 
             <div aria-busy={!r} className="flex min-w-0 flex-col justify-between gap-10">
@@ -106,7 +107,7 @@ export function LabApp() {
                 <p className="mt-0 mb-6 flex flex-wrap items-center gap-x-6 gap-y-1 text-lg">
                   <b className="font-semibold">kWh a month</b>
                   <span className="flex items-center gap-2">
-                    <span aria-hidden className="h-5 w-4 border-2 border-[var(--heat-line)] bg-[color-mix(in_srgb,var(--heat)_22%,transparent)]" /> {habit} °C, no fan
+                    <span aria-hidden className="h-5 w-4 border-2 border-[var(--heat-line)] bg-[color-mix(in_srgb,var(--heat)_22%,transparent)]" /> {habit} °C all night
                   </span>
                   <span className="flex items-center gap-2">
                     <span aria-hidden className="h-5 w-4 bg-[var(--calm)]" /> With ThandaGrid
@@ -132,7 +133,10 @@ export function LabApp() {
             One May night in {city}
           </h2>
           <p className="mt-3 mb-8 max-w-2xl text-lg text-ink-soft">
-            With ThandaGrid the room is warmer and the fan makes up for it. From 7 to 11 PM the AC is set to 28 °C.
+            {habit <= FAST_MAX
+              ? `A setting of ${habit} °C means "cool me fast". ThandaGrid does that, then holds ${own} °C`
+              : `ThandaGrid holds the family's own ${own} °C`}
+            , with {planAt(20, own)} °C from 7 to 11 PM and {planAt(3, own)} °C after 2 AM.
           </p>
           {base && tg ? <NightChart city={city} habit={habit} base={base} tg={tg} /> : <div className="h-80 bg-surface-2 md:h-[27rem]" aria-hidden />}
         </section>
@@ -145,7 +149,7 @@ export function LabApp() {
             <thead>
               <tr className="border-b-2 border-ink align-bottom">
                 <td className="py-3" />
-                <th scope="col" className="py-3 pr-3 font-semibold">{habit} °C, no fan</th>
+                <th scope="col" className="py-3 pr-3 font-semibold">{habit} °C all night</th>
                 <th scope="col" className="py-3 pr-3 font-semibold">ThandaGrid</th>
                 <th scope="col" className="py-3 font-semibold max-sm:hidden">Difference</th>
               </tr>
@@ -153,21 +157,20 @@ export function LabApp() {
             <tbody>
               <Row title="AC electricity" unit="kWh, April to September" was={base && fmtInt(base.kwh)} now={tg && fmtInt(tg.kwh)} diff={`${fmt1(Math.abs(kwhCut))}% ${kwhCut >= 0 ? "less" : "more"}`} />
               <Row title="Evening draw" unit="kW on average, 7 to 11 PM in May" was={base?.peakKwMay.toFixed(2)} now={tg?.peakKwMay.toFixed(2)} diff={`${fmt1(Math.abs(peakCut))}% ${peakCut >= 0 ? "less" : "more"}`} />
-              <Row
-                title="Hours too warm"
-                unit="while the family is in the room"
-                was={base && fmtHours(base.uncHours)}
-                now={tg && fmtHours(tg.uncHours)}
-                diff={!base || !tg || tg.uncHours === base.uncHours ? "The same" : `${fmtHours(Math.abs(base.uncHours - tg.uncHours))} ${tg.uncHours < base.uncHours ? "fewer" : "more"}`}
-              />
+              <Row title="Too cold" unit={`hours a night, more than 1.5 °C below ${own} °C`} was={base && night(base.coldHours)} now={tg && night(tg.coldHours)} diff={base && tg ? change(base.coldHours, tg.coldHours) : ""} />
+              <Row title="A little warm" unit={`hours a night, more than 0.7 °C above ${own} °C`} was={base && night(base.warmHours)} now={tg && night(tg.warmHours)} diff={base && tg ? change(base.warmHours, tg.warmHours) : ""} />
             </tbody>
           </table>
+          <p className="mt-5 mb-0 max-w-2xl text-ink-soft">
+            {own} °C is taken as the temperature this family is comfortable at. The warmer hours are the price of the saving, mostly in the evening peak. A real
+            puck learns the temperature from each family.
+          </p>
         </section>
 
         <section aria-labelledby="val-title" className="wrap grid gap-x-20 gap-y-10 pt-16 md:pt-24 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
           <div>
             <h2 id="val-title" className={h2}>
-              Real homes saved more than our model does
+              Our room model agrees with real homes
             </h2>
             <p className="mt-4 mb-0 text-lg">
               A field study in Indian homes (Gokarakonda et al., Energies 2023) measured {FIELD_STUDY_SAVING}% less energy at
@@ -176,14 +179,13 @@ export function LabApp() {
             </p>
             {validation.length > 0 && (
               <p className="mt-4 mb-0 text-lg">
-                Our model gives <b className="font-semibold">{fmt1(avgSaving)}% on average, about {fmtInt(FIELD_STUDY_SAVING - avgSaving)} points below the study.</b>{" "}
-                So our savings figures are on the cautious side.
+                Our model gives <b className="font-semibold">{fmt1(avgSaving)}% on average, close to the study.</b>{" "}
+                That is why we trust it for the savings on this page.
               </p>
             )}
             <p className="mt-4 mb-0 text-ink-soft">
-              Likely reasons: our 24 °C case has the fan off, so the 60 W fan counts against 28 °C. Our model keeps a fixed moisture load
-              that does not fall with a warmer setting, and our room is a leaky middle-floor flat with a west window. The study measured
-              15 bedrooms in Visakhapatnam and Hyderabad, in the daytime.
+              It is not a perfect match: the study measured 15 bedrooms in Visakhapatnam and Hyderabad, in the daytime. We tested 28 °C
+              only to check the model. ThandaGrid itself does not go that high.
             </p>
           </div>
           {validation.length > 0 ? (
@@ -198,7 +200,8 @@ export function LabApp() {
   );
 }
 
-const fmtHours = (h: number) => (h < 0.05 ? "0" : fmt1(h));
+const night = (seasonHours: number) => fmt1(seasonHours / NIGHTS);
+const change = (was: number, now: number) => (Math.abs(was - now) / NIGHTS < 0.05 ? "The same" : `${night(Math.abs(was - now))} ${now < was ? "fewer" : "more"}`);
 
 const h2 = "m-0 text-3xl leading-[1.1] font-semibold text-balance md:text-[2.75rem]";
 

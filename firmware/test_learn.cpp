@@ -99,7 +99,7 @@ int main() {
     CloudProfile none; none.clear();
     CHECK(blendOffset(L2, none, 27, 60, 20 * 60) == L2.offset(27, 60, 20 * 60), "no profile: exactly the puck's own learning");
     P.w[0] = 4.0f; P.band[6] = 4.0f;
-    CHECK(P.predict(27, 60, 20 * 60) <= 4.0f, "profile never past 4 C warmer");
+    CHECK(P.predict(27, 60, 20 * 60) <= 6.0f, "profile never past 6 C warmer");
   }
 
   printf("%d of %d learning tests passed\n", passed, passed + failures);

@@ -5,13 +5,16 @@ One typical Indian bedroom (12 ft x 12 ft, 10 ft high, middle floor flat, one ou
 with a window). Simple 2 node thermal model: room air and room mass (walls, floor, furniture).
 1.5 ton inverter split AC. Cooling season April to September, one typical day per month.
 
-Baseline family: AC on 6 PM to 7 AM at 22 C, no ceiling fan.
-ThandaGrid family: same hours. Pre cool to 25 C from 5:30 PM, then 27 C with ceiling fan,
-28 C during the evening peak (7 to 11 PM), fan on whenever AC is on.
+The AC is on from 6 PM to 7 AM. Two kinds of families are shown (firmware/ThandaPuck/tg_logic.h has the rules):
+  "24"  sets 24 C, the most common setting in India, and leaves it there all night.
+        ThandaGrid: 24 C, 26 C from 7 to 11 PM, 25 C from 2 AM.
+  "18"  sets 18 C so the room cools fast, leaves it there all night, and is really comfortable at 24 C.
+        ThandaGrid: 18 C until the room is at 24 C, then the same as above.
+The ceiling fan is not counted: the family uses it as before, in both cases.
 
-Comfort check: room above 26 C without fan, or above 28 C with fan, while AC hours are on,
-counts as uncomfortable (upper limit with fan taken from an Indian field study in Vizag and
-Hyderabad that found 28 C plus fan comfortable under IMAC R).
+Two honest measures next to the energy, while the AC is on, against the temperature the family likes:
+  warm hours  the room is more than 0.7 C warmer (the price of the saving, mostly 7 to 11 PM)
+  cold hours  the room is more than 1.5 C colder (waking up cold)
 """
 import numpy as np, json
 
@@ -28,7 +31,6 @@ H_AIR_MASS = 180.0              # W/K, surfaces to room air
 Q_MAX = 5300.0                  # W cooling at 35 C outside
 Q_MIN = 0.3 * Q_MAX             # inverter lowest stable output
 COP_REF = 3.6                   # at 35 C outside, 27 C room
-FAN_W = 60.0                    # ordinary ceiling fan at low speed
 TARIFF = 7.0                    # Rs per kWh, typical slab for an AC home
 
 # approximate monthly mean daily max and min (C) and humid flag, April to September
@@ -60,74 +62,72 @@ def internal_gain(h, ac_on):
 def cop(t_out, t_room):
     return float(np.clip(COP_REF * (1 - 0.025 * (t_out - 35)) * (1 + 0.03 * (t_room - 27)), 1.8, 6.5))
 
-def schedule(mode):
-    """returns setpoint array (nan = AC off) and fan on array"""
-    h = np.arange(STEPS) / 60.0
-    on = (h >= 18) | (h < 7)
-    sp = np.full(STEPS, np.nan)
-    fan = np.zeros(STEPS, dtype=bool)
-    if mode == "base":
-        sp[on] = 22.0
-    else:
-        pre = (h >= 17.5) & (h < 18)
-        sp[pre] = 25.0
-        sp[on] = 27.0
-        peak = (h >= 19) & (h < 23)
-        sp[peak] = 28.0
-        fan[on] = True
-    return sp, fan
+FAST_MAX = 20                   # a setting of 16 to 20 C in a warm room means "cool me fast"
+START_SET = 24                  # and the family is taken to be comfortable at this until the puck learns more
 
-def run_day(tmax, tmin, humid, mode, t_air0, t_mass0, peak_offset=0.0):
-    to = outdoor(tmax, tmin); h = np.arange(STEPS) / 60.0
-    sp, fan = schedule(mode)
-    if peak_offset:
-        sp[(h >= 20) & (h < 22)] += peak_offset
+def raised(own, up, most):
+    return own if own >= most else min(own + up, most)
+
+def own_temp(base_set):
+    return START_SET if base_set <= FAST_MAX else base_set
+
+def plan(h, own):
+    """ThandaGrid's setting at hour h for a family that likes `own`."""
+    if 19 <= h < 23: return raised(own, 2, 26)
+    if 2 <= h < 7: return raised(own, 1, 30)
+    return own
+
+def run_day(tmax, tmin, humid, mode, base_set, t_air0, t_mass0):
+    to = outdoor(tmax, tmin)
+    own = own_temp(base_set); fast = mode == "tg" and base_set <= FAST_MAX
     ta, tm = t_air0, t_mass0
-    P = np.zeros(STEPS); TA = np.zeros(STEPS); unc = 0
+    P = np.zeros(STEPS); TA = np.zeros(STEPS); warm = cold = 0
     latent = 260.0 if humid else 90.0        # moisture load the AC removes, W, not affected by setpoint
+    cooling = False
     for k in range(STEPS):
-        ac_on = not np.isnan(sp[k])
-        g = solar_gain(h[k]) + internal_gain(h[k], ac_on)
+        h = k / 60.0
+        ac_on = h >= 18 or h < 7
+        if k == 18 * 60: cooling = fast      # they switch it on
+        if ta <= own + 0.3: cooling = False  # the room sensor says it is cool: back to their temperature
+        g = solar_gain(h) + internal_gain(h, ac_on)
         q = 0.0
         if ac_on:
+            sp = base_set if mode == "base" or cooling else plan(h, own)
             # inverter AC: cover the heat coming in, plus a push to reach the set temperature
-            need = UA_AIR_OUT * (to[k] - ta) + H_AIR_MASS * (tm - ta) + 0.7 * g + 2500.0 * (ta - sp[k])
-            q = float(np.clip(need, Q_MIN, Q_MAX * (1 - 0.01 * max(0, to[k] - 35)))) if ta > sp[k] - 0.5 else 0.0
-            elec = (q + (latent if q > 0 else 0)) / cop(to[k], ta)
-            P[k] = elec + (FAN_W if fan[k] else 0)
-            limit = 28.0 if fan[k] else 26.0
-            occupied = h[k] >= 18 or h[k] < 7          # family in the room
-            if occupied and ta > limit + 0.2: unc += 1
+            need = UA_AIR_OUT * (to[k] - ta) + H_AIR_MASS * (tm - ta) + 0.7 * g + 2500.0 * (ta - sp)
+            q = float(np.clip(need, Q_MIN, Q_MAX * (1 - 0.01 * max(0, to[k] - 35)))) if ta > sp - 0.5 else 0.0
+            P[k] = (q + (latent if q > 0 else 0)) / cop(to[k], ta)
+            warm += ta > own + 0.7; cold += ta < own - 1.5
         dta = (UA_AIR_OUT * (to[k] - ta) + H_AIR_MASS * (tm - ta) + g * 0.7 - q) / C_AIR
         dtm = (UA_MASS_OUT * (to[k] - tm) + H_AIR_MASS * (ta - tm) + g * 0.3) / C_MASS
         ta += dta * DT; tm += dtm * DT
         TA[k] = ta
-    return P, TA, unc, ta, tm
+    return P, TA, warm / 60, cold / 60, ta, tm
 
-def run_city(name, mode, peak_offset=0.0):
-    c = CITIES[name]; kwh = 0.0; unc_h = 0.0; peak_kw = []; on_hours = 0
-    days_out = {}
+def run_city(name, mode, base_set=24):
+    c = CITIES[name]; kwh = warm_h = cold_h = 0.0; peak_kw = []; days_out = {}
     for m in range(6):
         ta, tm = 30.0, 31.0
-        for _ in range(3):           # settle the room for a few days
-            P0, TA0 = (P, TA) if _ > 0 else (None, None)
-            P, TA, unc, ta, tm = run_day(c["max"][m], c["min"][m], c["humid"], mode, ta, tm, peak_offset)
+        for d in range(3):           # settle the room for a few days
+            if d: P0, TA0 = P, TA
+            P, TA, warm, cold, ta, tm = run_day(c["max"][m], c["min"][m], c["humid"], mode, base_set, ta, tm)
         kwh += P.sum() / 60 / 1000 * DAYS[m]
-        unc_h += unc / 60 * DAYS[m]
-        on_hours += 13 * DAYS[m]
+        warm_h += warm * DAYS[m]; cold_h += cold * DAYS[m]
         peak_kw.append(P[19*60:23*60].mean() / 1000)
         days_out[m] = (np.r_[P0[1020:], P[:420]].tolist(), np.r_[TA0[1020:], TA[:420]].tolist())
-    return dict(kwh=kwh, unc_hours=unc_h, comfort_pct=100 * (1 - unc_h / on_hours),
+    return dict(kwh=kwh, warm_hours=warm_h, cold_hours=cold_h,
                 peak_kw_may=peak_kw[1], peak_kw_avg=float(np.mean(peak_kw)), days=days_out)
 
 if __name__ == "__main__":
     out = {}
     for city in CITIES:
-        b, t = run_city(city, "base"), run_city(city, "tg")
-        out[city] = {"base": {k: v for k, v in b.items() if k != "days"}, "tg": {k: v for k, v in t.items() if k != "days"},
-                     "may_day": {"base": b["days"][1], "tg": t["days"][1]}}
-        s = 100 * (1 - t["kwh"] / b["kwh"]); pk = 100 * (1 - t["peak_kw_may"] / b["peak_kw_may"])
-        print(f"{city:10s} season kWh {b['kwh']:6.0f} -> {t['kwh']:6.0f} ({s:4.1f}% less) | "
-              f"May 7-11 PM kW {b['peak_kw_may']:.2f} -> {t['peak_kw_may']:.2f} ({pk:4.1f}% less) | "
-              f"comfort {b['comfort_pct']:.1f}% -> {t['comfort_pct']:.1f}% | bill saved Rs {(b['kwh']-t['kwh'])*TARIFF:,.0f}")
+        out[city] = {}
+        for fam in (24, 18):
+            b, t = run_city(city, "base", fam), run_city(city, "tg", fam)
+            out[city][str(fam)] = {"base": {k: v for k, v in b.items() if k != "days"}, "tg": {k: v for k, v in t.items() if k != "days"},
+                                   "may_day": {"base": b["days"][1], "tg": t["days"][1]}}
+            s = 100 * (1 - t["kwh"] / b["kwh"]); pk = 100 * (1 - t["peak_kw_may"] / b["peak_kw_may"]); n = sum(DAYS)
+            print(f"{city:10s} sets {fam}: season kWh {b['kwh']:5.0f} -> {t['kwh']:5.0f} ({s:4.1f}% less, Rs {(b['kwh']-t['kwh'])*TARIFF:,.0f}) | "
+                  f"May 7-11 PM kW {b['peak_kw_may']:.2f} -> {t['peak_kw_may']:.2f} ({pk:4.1f}% less) | per night warm h "
+                  f"{b['warm_hours']/n:.1f} -> {t['warm_hours']/n:.1f}, cold h {b['cold_hours']/n:.1f} -> {t['cold_hours']/n:.1f}")
     json.dump(out, open("room_results.json", "w"))

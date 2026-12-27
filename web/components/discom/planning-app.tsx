@@ -216,7 +216,7 @@ export function PlanningApp({ user }: { user: DiscomUser | null }) {
                     <b className="font-semibold">
                       Trial request, {clockLabel(selEvent.startIdx)} to {clockLabel(selEvent.endIdx)}.
                     </b>{" "}
-                    Homes hold 28 °C to midnight, with the fan on low.{" "}
+                    Homes go 3 °C above their own temperature, 27 °C at most, until midnight. Every family is taken to say yes.{" "}
                     {selEvent.delta ? eventEffect(selEvent.delta, selEvent.startIdx) : "Simulating homes…"}
                   </div>
                 )}
@@ -279,7 +279,7 @@ export function PlanningApp({ user }: { user: DiscomUser | null }) {
 
           <p className="mt-10 mb-0 max-w-3xl border-t border-line pt-5 text-ink-soft">
             All feeders and homes in Planning are simulated, on a hot May day in Delhi. Our room model is calibrated to a BEE 3 star
-            1.5 ton inverter AC. Feeder 1 is the same 1,000 home feeder we checked in OpenDSS. Loading includes normal house load at
+            1.5 ton inverter AC. Each home has its own usual temperature, spread as in a survey of 975 Indian homes with an AC (AEEE, 2018). Loading includes normal house load at
             power factor 0.95.
           </p>
         </div>
@@ -297,21 +297,14 @@ export function PlanningApp({ user }: { user: DiscomUser | null }) {
 
 /** Simulated effect of grid help, compared with the same evening without a request. */
 function eventEffect(delta: Float64Array, from: number): string {
-  let low = 0;
-  let rise = 0;
-  let sum = 0;
-  const start = Math.max(from, PEAK_FROM);
-  for (let i = from; i < delta.length; i++) {
-    low = Math.min(low, delta[i]);
-    if (i >= start && i < PEAK_TO) {
-      rise = Math.max(rise, delta[i]);
-      sum += delta[i];
-    }
-  }
-  const mean = start < PEAK_TO ? sum / (PEAK_TO - start) : 0;
-  const same = Math.abs(mean) < 5 ? "about the same" : `${fmtInt(Math.abs(mean))} kW ${mean > 0 ? "higher" : "lower"}`;
-  const short = rise >= 10 ? `, with a short rise of up to ${fmtInt(rise)} kW` : "";
-  return `Simulated: up to ${fmtInt(-low)} kW lower outside 7 to 11 PM. Inside it the load is ${same} on average${short}.`;
+  const mean = (a: number, b: number) => {
+    let sum = 0;
+    for (let i = a; i < b; i++) sum += delta[i];
+    return b > a ? sum / (b - a) : 0;
+  };
+  const say = (kw: number) => (Math.abs(kw) < 5 ? "about the same" : `${fmtInt(Math.abs(kw))} kW ${kw > 0 ? "higher" : "lower"}`);
+  const peak = from < PEAK_TO ? `${say(mean(Math.max(from, PEAK_FROM), PEAK_TO))} on average from 7 to 11 PM and ` : "";
+  return `Simulated: the load is ${peak}${say(mean(Math.max(from, PEAK_TO), PEAK_TO + 60))} from 11 PM to midnight.`;
 }
 
 function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {

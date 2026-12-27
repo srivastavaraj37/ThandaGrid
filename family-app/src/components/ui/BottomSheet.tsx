@@ -14,7 +14,7 @@ interface Props {
   children: ReactNode;
 }
 
-/** Shared bottom sheet matching the quiet creamLight surface of TimePickerSheet. */
+/** Shared bottom sheet on the quiet creamLight surface. */
 export function BottomSheet({ visible, title, onClose, closeLabel = 'Close', children }: Props) {
   const colors = useColors();
   const styles = useThemedStyles(makeStyles);
