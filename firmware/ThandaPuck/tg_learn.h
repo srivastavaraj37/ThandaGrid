@@ -1,17 +1,19 @@
 // Personal comfort learning. Pure C++, no Arduino calls, so it is tested on a laptop (firmware/test_learn.cpp).
 //
 // Every time the family chooses a temperature (their remote, the app, "I feel hot") or taps "Too cold" /
-// "Too warm", the puck notes how far their choice was from the plan, together with the room temperature,
-// the humidity and the time of day. A small model learns from those examples how this family likes the room:
+// "Too warm", the puck notes how far their choice was from the start (24 C, tg_logic.h), together with the room
+// temperature, the humidity and the time of day. A small model learns from those examples their own temperature:
 //
-//   preference (C against the plan) = w0 + w1 * room + w2 * humidity + w3 * evening
+//   preference (C against the start) = w0 + w1 * room + w2 * humidity + w3 * evening
 //
 // It is fitted by ridge regression with fading memory (linear regression where older examples count less), one
 // example at a time, so it runs on the puck itself with no cloud and no stored history: only a 4 x 4 summary of
 // the examples is kept. The model starts at "no preference" and moves only as far as the examples show: one
 // choice moves it a little, the same choice again moves it further. An example from about 10 choices ago counts
 // half, so it follows a family whose taste changes with the season.
-// The comfort rules (tg_logic.h) decide how much of the learned preference each mode may use.
+// How fast it learns was set before it reaches a home: on simulated families whose temperatures follow a survey of
+// 975 Indian AC homes, 95% were comfortable after two choices or fewer (ml/tune_learning.py).
+// The comfort rules (tg_logic.h) then move around the learned temperature.
 #pragma once
 #include <math.h>
 #include <stdint.h>
@@ -35,19 +37,19 @@ class ComfortLearner {
   /** The features of a moment: always 1, room and humidity around the usual, and evening (5 PM to 2 AM). */
   static void features(float roomC, uint8_t rh, uint16_t minute, float x[N]) {
     x[0] = 1.0f;
-    x[1] = clampf((roomC - 27.0f) / 3.0f, -2.0f, 2.0f);
+    x[1] = clampf((roomC - 25.0f) / 3.0f, -2.0f, 2.0f);
     x[2] = clampf(((float)rh - 60.0f) / 20.0f, -2.0f, 2.0f);
     x[3] = (minute >= 17 * 60 || minute < 2 * 60) ? 1.0f : 0.0f;
   }
 
-  /** The learned preference for this moment, in C against the plan (minus = cooler). 0 before any example. */
+  /** The learned preference for this moment, in C against the start (minus = cooler). 0 before any example. */
   float predict(float roomC, uint8_t rh, uint16_t minute) const {
     if (!count) return 0.0f;
     float x[N];
     features(roomC, rh, minute, x);
     float y = 0;
     for (int i = 0; i < N; i++) y += w[i] * x[i];
-    return clampf(y, -MAX_PREF, MAX_PREF);
+    return clampf(y, MIN_PREF, MAX_PREF);
   }
 
   /** The preference rounded to whole degrees, as the AC takes it. */
@@ -55,12 +57,12 @@ class ComfortLearner {
     return (int8_t)lroundf(predict(roomC, rh, minute));
   }
 
-  /** One example: at this moment the family wanted `wanted` C against the plan. */
+  /** One example: at this moment the family wanted `wanted` C against the start. */
   void learn(float roomC, uint8_t rh, uint16_t minute, float wanted) {
     if (isnan(roomC)) return;
     float x[N];
     features(roomC, rh, minute, x);
-    wanted = clampf(wanted, -4.0f, 4.0f);
+    wanted = clampf(wanted, MIN_PREF, MAX_PREF);
     for (int i = 0; i < N; i++) {                 // older examples fade, the new one is added
       b[i] = b[i] * FORGET + x[i] * wanted;
       for (int j = 0; j < N; j++) A[i][j] = A[i][j] * FORGET + x[i] * x[j];
@@ -77,12 +79,13 @@ class ComfortLearner {
   float w[N];
   uint16_t count;
 
+  static constexpr float MIN_PREF = -6.0f, MAX_PREF = 4.0f;   // 18 to 28 C around the 24 C start
+
  private:
-  // Pulls toward "no preference". Light on the overall preference, so one tap counts about 80% and the family
+  // Pulls toward "no preference". Light on the overall preference, so one choice counts for most and the family
   // feels it learn at once; heavier on room, humidity and evening, which need a few examples to tell apart.
-  static float ridge(int i) { return i == 0 ? 0.25f : 2.0f; }
+  static float ridge(int i) { return i == 0 ? 0.1f : 1.0f; }
   static constexpr float FORGET = 0.93f;   // an example from about 10 choices ago counts half
-  static constexpr float MAX_PREF = 4.0f;
   static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 
   // w = (A + RIDGE * I)^-1 b, by Gaussian elimination on a 4 x 4 system
@@ -117,7 +120,7 @@ struct CloudProfile {
   static const int BANDS = 8;
   uint32_t at;        // when the cloud made it (epoch seconds), 0 = none
   uint16_t n;         // how many choices it was learned from
-  float w[3];         // overall, room, humidity (C against the plan)
+  float w[3];         // overall, room, humidity (C against the start)
   float band[BANDS];  // added for each 3-hour part of the day, 0-3 h first
 
   void clear() { memset(this, 0, sizeof *this); }
@@ -130,7 +133,7 @@ struct CloudProfile {
     float x[ComfortLearner::N];
     ComfortLearner::features(roomC, rh, minute, x);
     const float y = w[0] + w[1] * x[1] + w[2] * x[2] + band[bandOf(minute)];
-    return y < -4.0f ? -4.0f : y > 4.0f ? 4.0f : y;
+    return y < ComfortLearner::MIN_PREF ? ComfortLearner::MIN_PREF : y > ComfortLearner::MAX_PREF ? ComfortLearner::MAX_PREF : y;
   }
 
   /** How much it counts next to the puck's own learning: 8 cloud choices count like 1 recent tap, at most 3, so
@@ -147,7 +150,7 @@ inline float blendPref(const ComfortLearner& own, const CloudProfile& cloud, flo
   const float cloudW = cloud.weight();
   if (ownW + cloudW <= 0.0f) return 0.0f;
   const float y = (ownW * own.predict(roomC, rh, minute) + cloudW * cloud.predict(roomC, rh, minute)) / (ownW + cloudW);
-  return y < -4.0f ? -4.0f : y > 4.0f ? 4.0f : y;
+  return y < ComfortLearner::MIN_PREF ? ComfortLearner::MIN_PREF : y > ComfortLearner::MAX_PREF ? ComfortLearner::MAX_PREF : y;
 }
 
 inline int8_t blendOffset(const ComfortLearner& own, const CloudProfile& cloud, float roomC, uint8_t rh, uint16_t minute) {

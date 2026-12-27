@@ -53,24 +53,35 @@ int main() {
     CHECK(L.offset(27, 60, 21 * 60) == 0, "follows a family that changed its mind");
   }
 
-  // the rules decide how much of the preference each mode may use
+  // the rules and the learning together: a new family at 24 C that likes it cooler
   {
-    auto run = [](int8_t pref, uint16_t minute, float room, bool event) {
-      Controller k(1);
-      Outputs o{};
-      for (int m = 0; m < 30; m++) o = k.step(Inputs{room, 50, true, -1, event, (uint16_t)(minute + m), pref});
+    ComfortLearner L; Controller k(1);
+    auto minute = [&](int m, int user = -1) {
+      const uint16_t t = (uint16_t)(m % 1440);
+      const Outputs o = k.step(Inputs{24.5f, 50, true, (int8_t)user, false, t, L.offset(24.5f, 50, t), 0, false});
+      if (k.lessonC() >= 0) L.learn(24.5f, 50, t, (float)k.lessonC() - k.baseSet());
       return o;
     };
-    CHECK(run(-4, 13 * 60, 26, false).setC == 23, "normal hours: 4 C cooler allowed (27 -> 23)");
-    CHECK(run(+3, 13 * 60, 26, false).setC == 30, "normal hours: 3 C warmer allowed (27 -> 30)");
-    CHECK(run(-6, 13 * 60, 26, false).setC == 23, "normal hours: never more than 4 C cooler");
-    CHECK(run(+6, 13 * 60, 26, false).setC == 30, "normal hours: never more than 3 C warmer, never above 30 C");
-    CHECK(run(-2, 20 * 60, 26, false).setC == 27, "peak: at most 1 C cooler (28 -> 27)");
-    CHECK(run(+3, 20 * 60, 26, false).setC == 30, "peak: at most 2 C warmer (28 -> 30)");
-    CHECK(run(-2, 20 * 60, 26, true).setC == 27, "DISCOM event: at most 1 C cooler");
-    CHECK(run(+3, 20 * 60, 26, true).setC == 30, "DISCOM event: at most 2 C warmer");
-    CHECK(run(+2, 17 * 60 + 40, 28, false).setC == 25, "pre cool: never warmer than 25 C");
-    CHECK(run(0, 20 * 60, 26, false).setC == 28, "no preference: the plan as before");
+    CHECK(minute(14 * 60).setC == 24, "day 1: starts at 24 C");
+    minute(14 * 60 + 1, 21);
+    Outputs o{};
+    for (int m = 2; m < 130; m++) o = minute(14 * 60 + m);
+    CHECK(o.mode != USER_HOLD && o.setC == 21, "after one choice of 21 C the puck itself holds 21 C");
+    for (int m = 0; m < 20; m++) o = minute(20 * 60 + m);
+    CHECK(o.setC == 23, "and the evening peak is 2 C above their own 21 C");
+  }
+  { // a family that keeps asking for 16 C in a cool room is taken down step by step, never below 18 C
+    ComfortLearner L; int last = 24;
+    for (int n = 0; n < 12; n++) {
+      Controller k(1);
+      k.step(Inputs{17.0f, 50, true, 16, false, 60, L.offset(17.0f, 50, 60), 0, false});
+      if (k.lessonC() >= 0) L.learn(17.0f, 50, 60, (float)k.lessonC() - k.baseSet());
+      const int is = 24 + L.offset(17.0f, 50, 60);
+      if (n == 0) CHECK(is == 22, "16 C once in a cool room: 22 C from now on");
+      CHECK(is <= last && is >= 18, "16 C again and again: cooler, never below 18 C");
+      last = is;
+    }
+    printf("   asks for 16 C in a cool room 12 times: the puck holds %d C\n", last);
   }
 
   {
@@ -88,7 +99,7 @@ int main() {
     CloudProfile none; none.clear();
     CHECK(blendOffset(L2, none, 27, 60, 20 * 60) == L2.offset(27, 60, 20 * 60), "no profile: exactly the puck's own learning");
     P.w[0] = 4.0f; P.band[6] = 4.0f;
-    CHECK(P.predict(27, 60, 20 * 60) <= 4.0f, "profile never past 4 C");
+    CHECK(P.predict(27, 60, 20 * 60) <= 4.0f, "profile never past 4 C warmer");
   }
 
   printf("%d of %d learning tests passed\n", passed, passed + failures);

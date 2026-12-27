@@ -4,14 +4,14 @@ import { blendOffset, ComfortLearner, profilePredict } from "./tg-learn";
 
 const NOW = 1_800_000_000;
 const day = 86400;
-const ch = (y: number, minute: number, daysAgo = 1, roomC = 27, rh = 60): Choice => ({ ts: NOW - daysAgo * day, y, roomC, rh, minute });
+const ch = (y: number, minute: number, daysAgo = 1, roomC = 25, rh = 60): Choice => ({ ts: NOW - daysAgo * day, y, roomC, rh, minute });
 
 describe("cloud comfort model", () => {
   it("keeps each room of one puck apart", () => {
     const L = (y: number, r?: number) =>
-      `family chose ${y} C [y=${y}.0 room=27.0 rh=60 min=600${r === undefined ? "" : ` r=${r}`}]`;
+      `family chose ${y} C [y=${y}.0 room=27.0 rh=60 min=600${r === undefined ? "" : ` r=${r}`} v=2]`;
     const list = [
-      { ts: "2026-12-01T10:00:00Z", type: "LEARNED", detail: L(-1) },          // before rooms: the first room
+      { ts: "2026-12-01T10:00:00Z", type: "LEARNED", detail: L(-1) },          // no room: the first room
       { ts: "2026-12-02T10:00:00Z", type: "LEARNED", detail: L(2, 1) },
       { ts: "2026-12-03T10:00:00Z", type: "LEARNED", detail: L(-2, 0) },
       { ts: "2026-12-04T10:00:00Z", type: "LEARN_RESET", detail: "cleared [r=1]" }, // only room 1
@@ -25,11 +25,12 @@ describe("cloud comfort model", () => {
   });
 
   it("reads the puck's LEARNED event", () => {
-    expect(parseLearned("family chose -1 C against the plan (5 choices learned) [y=-1.0 room=27.5 rh=60 min=1290]", NOW)).toEqual({
+    expect(parseLearned("family chose -1 C against the plan (5 choices learned) [y=-1.0 room=27.5 rh=60 min=1290 r=0 v=2]", NOW)).toEqual({
       ts: NOW, y: -1, roomC: 27.5, rh: 60, minute: 1290,
     });
     expect(parseLearned("family chose -1 C against the plan (5 choices learned)", NOW)).toBeNull(); // older firmware
-    expect(parseLearned("[y=-99 room=27 rh=60 min=10]", NOW)).toBeNull();
+    expect(parseLearned("x [y=-1.0 room=27.5 rh=60 min=1290 r=0]", NOW)).toBeNull(); // against the old 27 / 28 C plan
+    expect(parseLearned("[y=-99 room=27 rh=60 min=10 v=2]", NOW)).toBeNull();
   });
 
   it("needs a few choices before it makes a profile", () => {
@@ -58,7 +59,7 @@ describe("cloud comfort model", () => {
     const ev = (t: number, type: string, y = -2) => ({
       ts: new Date((NOW - t * day) * 1000).toISOString(),
       type,
-      detail: type === "LEARNED" ? `x [y=${y}.0 room=27.0 rh=60 min=1260]` : null,
+      detail: type === "LEARNED" ? `x [y=${y}.0 room=27.0 rh=60 min=1260 v=2]` : null,
     });
     const list = [ev(5, "LEARNED"), ev(4, "LEARNED"), ev(3, "LEARN_RESET"), ev(2, "LEARNED", 1), ev(1, "IR_SENT")];
     const c = choicesSinceReset(list);

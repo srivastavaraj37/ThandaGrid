@@ -170,7 +170,7 @@ uint32_t optedOutStart = 0;        // DR request the family declined ("Not today
 bool acWanted = true;              // follows the family's remote, the app and the AC command
 int8_t pendingUserSet = -1;        // set by the family's remote or "I feel hot", consumed by the next step
 float lastC = NAN; int lastRH = -1; uint32_t lastReadMs = 0;
-tg::Outputs out{false, 27, 0, false, tg::OFF};
+tg::Outputs out{false, 24, 0, false, tg::OFF};
 tg::Mode prevMode = tg::OFF;
 // Personal comfort (tg_learn.h): learned from this family's own choices, kept in flash across restarts.
 tg::ComfortLearner learner;
@@ -191,7 +191,9 @@ int8_t nudge = 0;                   // "Too cold" / "Too warm" right now, on top
 // A timer the family set (in the app or by asking Saathi): switch the AC off or on at a time. Kept in flash, so a
 // restart does not lose it. Run once, then cleared. More than 30 minutes late (the puck was off) and it is dropped.
 struct AcTimer { uint32_t at; uint8_t on; } acTimer = {0, 0};
-struct PendingChoice { bool on; float y, roomC; uint8_t rh; uint16_t minute; uint32_t atMs; bool tap; } pendingChoice = {false, 0, 0, 0, 0, 0, false};
+// A choice not yet learned: their own temperature it speaks for (want, -1 = it says nothing), against the start (base).
+struct PendingChoice { bool on; int8_t want; uint8_t base, target; float roomC; uint8_t rh; uint16_t minute; uint32_t atMs; bool tap; }
+  pendingChoice = {false, -1, 24, 24, 0, 0, 0, 0, false};
 // TEST mode: a whole day run fast on the real AC so the rules can be watched. Started from the app's Settings or
 // the serial line. Everything it reports is marked "test", the simulated room temperature is never sent as a
 // reading, and nothing from a test is stored in the history database.
@@ -263,6 +265,7 @@ const char* contractMode(tg::Mode m) {
     case tg::EVENT: return "EVENT";
     case tg::COMFORT_GUARD: return "COMFORT_GUARD";
     case tg::USER_HOLD: return "USER_HOLD";
+    case tg::COOL_FAST: return "COOL_FAST";
   }
   return "OFF";
 }
@@ -768,7 +771,7 @@ void handleBleActions() {
 #endif
   if (pendingTest) {
     pendingTest = false;
-    tg::Outputs test{true, (uint8_t)(out.acOn ? out.setC : 27), out.fanSpeed, true, out.mode};
+    tg::Outputs test{true, (uint8_t)(out.acOn ? out.setC : 24), out.fanSpeed, true, out.mode};
     sendReason = "setup test";
     sendToAc(test);   // the family hears the AC beep
     bleSend("{\"type\":\"test\",\"ok\":true}");
@@ -1391,7 +1394,7 @@ void handleCommand(JsonDocument& d, const char* via) {
   stepReason = String("app command ") + type + " via " + via;
   if (!strcmp(type, "FEEL_HOT")) {
     acWanted = true;
-    int base = out.acOn ? out.setC : 27;
+    int base = out.acOn ? out.setC : ctrl.wishSet();
     pendingUserSet = (int8_t)max(16, base - FEEL_HOT_DROP_C);
     sendEvent("FEEL_HOT", String("family pressed I feel hot: ") + (int)pendingUserSet + " C for 2 hours");
     stepNow = true;
@@ -1425,33 +1428,31 @@ void handleCommand(JsonDocument& d, const char* via) {
     // "Too cold" (+1) or "Too warm" (-1): the setting moves 1 C now, without a 2-hour hold, and the puck learns it.
     const int dir = (int)(d["dir"] | 0) > 0 ? 1 : -1;
     if (!out.acOn || testOn) { sendEvent("FEEDBACK", "ignored: the AC is off or a test is running"); return; }
-    const int target = constrain((int)out.setC + dir, 16, 30);
-    const float wanted = (float)target - (float)ctrl.planSet();
-    if (!isnan(lastC) && currentMinute() >= 0) {
-      const uint8_t rh = (uint8_t)constrain(lastRH, 0, 100);
-      const uint16_t m = (uint16_t)currentMinute();
-      // the AC moves now; the choice is learned once the taps stop (several quick taps are one choice, like the remote)
-      nudge = (int8_t)constrain((int)lroundf(wanted) - tg::blendOffset(learner, cloudProf, lastC, rh, m), -8, 8);   // can always undo what was learned
-      pendingChoice = {true, wanted, lastC, rh, m, millis(), true};
-    }
-    if (ctrl.holdUntil > ctrl.tick) { ctrl.holdUntil = 0; }          // a tap also ends a 2-hour choice
-    ctrl.sendNow();                                                   // reaches the AC at once
-    sendEvent("FEEDBACK", String(dir > 0 ? "too cold" : "too warm") + ": " + target + " C now, learned in 10 seconds");
+    const uint8_t rh = (uint8_t)constrain(lastRH, 0, 100);
+    const uint16_t m = (uint16_t)max(0, currentMinute());
+    // the AC moves now; the choice is learned once the taps stop (several quick taps are one choice, like the remote)
+    int8_t want = pendingChoice.on ? pendingChoice.want : -1;
+    const int8_t pref = isnan(lastC) ? 0 : tg::blendOffset(learner, cloudProf, lastC, rh, m);
+    nudge = ctrl.tap(dir, pref, nudge, want);
+    const int target = constrain((int)ctrl.planFor(pref) + nudge, 16, 30);
+    pendingChoice = {want >= 0 && !isnan(lastC) && currentMinute() >= 0, want, ctrl.baseSet(), (uint8_t)target, lastC, rh, m, millis(), true};
+    sendEvent("FEEDBACK", String(dir > 0 ? "too cold" : "too warm") + ": " + target + " C now" + (pendingChoice.on ? ", learned in 10 seconds" : ""));
     stepNow = true;
   } else if (!strcmp(type, "PROFILE")) {
     // The cloud's comfort profile, brought by the family app. Checked before use; anything odd is refused.
     JsonArrayConst w = d["w"].as<JsonArrayConst>(), band = d["band"].as<JsonArrayConst>();
     const uint32_t at = d["at"] | 0;
     const int n = d["n"] | 0;
-    bool ok = at > 1700000000UL && n >= 1 && n <= 10000 && w.size() == 3 && band.size() == tg::CloudProfile::BANDS;
+    // v 2: measured against the 24 C start. An older one was against another plan and would teach the wrong thing.
+    bool ok = (d["v"] | 0) == 2 && at > 1700000000UL && n >= 1 && n <= 10000 && w.size() == 3 && band.size() == tg::CloudProfile::BANDS;
     tg::CloudProfile p; p.clear();
     for (int i = 0; ok && i < 3; i++) { const float v = w[i] | NAN; ok = !isnan(v) && fabsf(v) <= 8.0f; p.w[i] = v; }
-    for (int i = 0; ok && i < tg::CloudProfile::BANDS; i++) { const float v = band[i] | NAN; ok = !isnan(v) && fabsf(v) <= 4.0f; p.band[i] = v; }
+    for (int i = 0; ok && i < tg::CloudProfile::BANDS; i++) { const float v = band[i] | NAN; ok = !isnan(v) && fabsf(v) <= 6.0f; p.band[i] = v; }
     if (!ok) { sendEvent("PROFILE", "ignored: the comfort profile was not valid"); return; }
     if (at == cloudProf.at && n == cloudProf.n) return;   // already in use
     p.at = at; p.n = (uint16_t)n;
     cloudProf = p;
-    prefs.putBytes(RK("prof"), &cloudProf, sizeof(cloudProf));
+    prefs.putBytes(RK("prof2"), &cloudProf, sizeof(cloudProf));
     sendEvent("PROFILE", String("comfort profile from the cloud in use: learned from ") + n + " choices");
     stepNow = true; sendNow = true;
   } else if (!strcmp(type, "ROOM")) {
@@ -1464,29 +1465,28 @@ void handleCommand(JsonDocument& d, const char* via) {
     }
     stepNow = true; sendNow = true;
   } else if (!strcmp(type, "PROFILE_CLEAR")) {
-    cloudProf.clear(); prefs.remove(RK("prof"));
+    cloudProf.clear(); prefs.remove(RK("prof2"));
     sendEvent("PROFILE", "family switched off the cloud comfort profile");
     stepNow = true; sendNow = true;
   } else if (!strcmp(type, "TIME")) {
     // nothing to do: the paired phone's signed request has already set the clock if it was missing (checkSigned)
   } else if (!strcmp(type, "LEARN_RESET")) {
     learner.reset(); nudge = 0; pendingChoice.on = false;
-    prefs.putBytes(RK("learn"), &learner, sizeof(learner));
-    cloudProf.clear(); prefs.remove(RK("prof"));          // the cloud starts again from this reset too
-    sendEvent("LEARN_RESET", String("family cleared what the puck learned: the plan as it is again [r=") + roomNo + "]");
+    prefs.putBytes(RK("learn2"), &learner, sizeof(learner));
+    cloudProf.clear(); prefs.remove(RK("prof2"));          // the cloud starts again from this reset too
+    sendEvent("LEARN_RESET", String("family cleared what the puck learned: starts at 24 C again [r=") + roomNo + "]");
     ctrl.sendNow();                                    // the plan reaches the AC at once, not after the 5-minute gap
     stepNow = true; sendNow = true;
   } else if (!strcmp(type, "PLAN")) {
     // The family wants the plan again now, not when their 2 hours end. Their hold ends at once and the plan's
     // setting reaches the AC in this step (as a family command, so the 5-minute gap does not delay it).
-    // The comfort rules themselves (tg_logic.h) are unchanged: only the hold timer is ended early.
+    // The comfort rules themselves (tg_logic.h) are unchanged: only the hold (or the fast cooling) is ended early.
     tg::Controller& c = testOn ? testCtrl : ctrl;
     const bool hadNudge = nudge != 0;
     nudge = 0;
     if (pendingChoice.on && pendingChoice.tap) pendingChoice.on = false;   // a tap undone at once is not learned
-    if (c.holdUntil > c.tick || hadNudge) {
+    if (c.endHold() || hadNudge) {
       // also after a "Too cold" / "Too warm" tap: without this the 5-minute gap kept the old setting on the AC
-      c.holdUntil = 0;
       c.sendNow();
       sendEvent("BACK_TO_PLAN", "family asked to go back to the plan now");
     }
@@ -1512,6 +1512,11 @@ void handleCommand(JsonDocument& d, const char* via) {
   } else if (!strcmp(type, "EVENT_REPLY")) {
     bool accept = d["accept"] | true;
     optedOutStart = accept ? 0 : dr.start;
+    // "Help" is their newest choice: the AC helps at once, also when a 2-hour setting or a tap was still running
+    if (accept && !testOn && dr.active && currentMinute() >= 0 && ctrl.helpWindow((uint16_t)currentMinute())) {
+      if (ctrl.endHold() || nudge) { nudge = 0; ctrl.sendNow(); }
+      if (pendingChoice.on && pendingChoice.tap) pendingChoice.on = false;
+    }
     stepNow = true;
     sendEvent("EVENT_REPLY", accept ? "family accepted the DISCOM request" : "family said not today");
   }
@@ -1740,24 +1745,25 @@ void sendTelemetry() {
     if (!isnan(testRoomC)) d["simC"] = testRoomC;   // SIMULATED, only for the rules in a test; roomC above stays the real reading
   }
   if (ruleHeld) d["held"] = true;                   // a rule change is waiting: the puck is not sure the AC is on
-  // personal comfort: what was learned (C against the plan, minus = cooler) and from how many choices
+  // personal comfort: what was learned (C against the 24 C start, minus = cooler) and from how many choices
   d["learnN"] = learner.examples();
   if ((learner.examples() || cloudProf.valid()) && !isnan(lastC) && currentMinute() >= 0)
     d["learnC"] = tg::blendOffset(learner, cloudProf, lastC, (uint8_t)constrain(lastRH, 0, 100), (uint16_t)currentMinute());
   if (cloudProf.valid()) { d["profAt"] = cloudProf.at; d["profN"] = cloudProf.n; }   // the cloud profile in use
   if (nudge) d["nudge"] = nudge;
+  d["wish"] = (testOn ? testCtrl : ctrl).wishSet();     // the family's own temperature now; the plan moves around it
   if (acTimer.at) { d["timerAt"] = acTimer.at; d["timerOn"] = acTimer.on == 1; }   // the family's timer, puck time
-  // how far the plan lets the family's preference go right now: 1 = no cooler, 2 = no warmer, 3 = neither
-  if (out.acOn && !testOn && out.mode != tg::USER_HOLD && out.mode != tg::OFF) {
-    const int off = (int)out.setC - (int)ctrl.planSet();
-    const int lim = (off <= ctrl.allowedOffset(out.mode, -100) ? 1 : 0) | (off >= ctrl.allowedOffset(out.mode, 100) ? 2 : 0);
+  // where a tap can change nothing: 1 = no cooler (already the coldest, or cooling fast), 2 = no warmer
+  if (out.acOn && !testOn) {
+    const int lim = out.setC <= 16 || out.mode == tg::COOL_FAST ? 1 : out.setC >= 30 ? 2 : 0;
     if (lim) d["lim"] = lim;
   }
 #ifdef USE_IR
   if (taught) {
-    // the rules can choose 25 to 28 C: any of those not taught is listed so the app can ask for it
+    // the settings the rules can choose for this family: any of those not taught is listed so the app can ask for it
+    const int wish = ctrl.wishSet();
     JsonArray miss = d["teach"].to<JsonArray>();
-    for (int c = 25; c <= 28; c++) if (!(taughtMask & (1UL << c))) miss.add(c);
+    for (int c = max(16, wish - 1); c <= max(wish + 1, min(wish + 3, 27)); c++) if (!(taughtMask & (1UL << c))) miss.add(c);
   }
 #endif
   d["ip"] = WiFi.localIP().toString();
@@ -1811,30 +1817,15 @@ void draw() {
 #endif
 
 // ---------- one minute of the comfort rules ----------
-// One step of the rules. An extra step (the family pressed something between two minutes) must not count as a
-// minute: the controller's minute counter and everything measured in minutes is put back afterwards.
-tg::Outputs rulesStep(tg::Controller& c, const tg::Inputs& in, bool extra) {
-  if (!extra) return c.step(in);
-  const uint16_t hot = c.hotMinutes;
-  const uint32_t holdBefore = c.holdUntil;
-  tg::Outputs o = c.step(in);
-  c.tick--;
-  if (c.lastSend > c.tick) c.lastSend = c.tick;
-  if (c.holdUntil != holdBefore && c.holdUntil > 0) c.holdUntil--;   // a new 2-hour hold starts from this minute
-  if (c.hotMinutes > hot) c.hotMinutes = hot;
-  return o;
-}
-
 // Why the rules chose this setting, in plain words, for the log of every automatic send.
 String ruleWhy(tg::Mode m, tg::Mode before) {
   String w;
   if (before == tg::USER_HOLD && m != tg::USER_HOLD) w = "your 2-hour setting ended, ";
   switch (m) {
-    case tg::PRE_COOL: return w + "pre-cool before the evening peak (5:30 to 7 PM, room above 27 C)";
-    case tg::PEAK: return w + "evening peak (7 to 11 PM): 28 C saves power";
-    case tg::EVENT: return w + "the DISCOM asked for help: 28 C until midnight";
-    case tg::COMFORT_GUARD: return w + "comfort guard: the room stayed above 28.5 C for 10 minutes";
-    case tg::NORMAL: return w + "normal hours";
+    case tg::PEAK: return w + "evening peak (7 to 11 PM): 2 C above your temperature, never above 26 C";
+    case tg::EVENT: return w + "you are helping the grid: 3 C above your temperature, never above 27 C";
+    case tg::COMFORT_GUARD: return w + "comfort first: the room stayed too warm for 10 minutes";
+    case tg::NORMAL: return w + (before == tg::COOL_FAST ? "the room is cool now, holding your temperature" : "holding your temperature");
     default: return w + tg::modeName(m);
   }
 }
@@ -1886,31 +1877,37 @@ void stepMinute(bool quick = false, bool extra = false) {
   static bool lastEventSignal = false;
   if (!testOn && eventSignal != lastEventSignal) { lastEventSignal = eventSignal; ctrl.sendNow(); }
 
-  // This family's learned preference (never in a TEST: the quick demo shows the plan itself), plus a "Too cold" /
+  // This family's learned preference (never in a TEST: the quick demo shows a new home), plus a "Too cold" /
   // "Too warm" tap. Learned from the real room only, never from a simulated one.
   const uint8_t rhNow = (uint8_t)constrain(lastRH, 0, 100);
-  int pref = 0;
-  if (!testOn && !isnan(lastC)) pref = tg::blendOffset(learner, cloudProf, lastC, rhNow, (uint16_t)minute) + nudge;
-  pref = constrain(pref, -4, 4);
+  const int8_t pref = !testOn && !isnan(lastC) ? tg::blendOffset(learner, cloudProf, lastC, rhNow, (uint16_t)minute) : 0;
   const int8_t userChoice = pendingUserSet;
-  tg::Inputs in{roomC, rhNow, acWanted, pendingUserSet, eventSignal, (uint16_t)minute, (int8_t)pref};
-  out = rulesStep(testOn ? testCtrl : ctrl, in, extra);
+  const bool fromRemote = userChoice >= 16 && remoteSetC >= 16;
+  tg::Controller& rules = testOn ? testCtrl : ctrl;
+  out = rules.step(tg::Inputs{roomC, rhNow, acWanted, userChoice, eventSignal, (uint16_t)minute, pref,
+                              (int8_t)(testOn ? 0 : nudge), fromRemote}, extra);
   pendingUserSet = -1;
-  // The family chose a temperature: remember how far it was from the plan. Several presses in a row (the remote's
-  // up button pressed three times) count as one choice: it is learned 10 s after the last press.
-  if (!testOn && userChoice >= 16 && !isnan(lastC) && out.acOn) {
-    pendingChoice = {true, (float)userChoice - (float)ctrl.planSet(), lastC, rhNow, (uint16_t)minute, millis(), false};
+  if (!testOn && rules.nudgeOver()) nudge = 0;       // the plan has moved on, for example from normal hours to the peak
+  // The family chose a temperature: what it says about their own temperature is learned. Several presses in a row (the
+  // remote's up button pressed three times) count as one choice: it is learned 10 s after the last press.
+  if (!testOn && userChoice >= 16) {
+    nudge = 0;
+    if (rules.lessonC() < 0 && out.mode == tg::USER_HOLD) pendingChoice.atMs = millis();   // 16, then 17: still the same wish
+    else pendingChoice = {rules.lessonC() >= 0 && !isnan(lastC) && out.acOn, rules.lessonC(), rules.baseSet(), out.setC, lastC, rhNow, (uint16_t)minute, millis(), false};
   }
+  // TEST mode with a simulated room: it cools while the AC cools fast, so the whole "cool me fast" can be watched
+  if (testOn && !extra && !isnan(testRoomC) && out.mode == tg::COOL_FAST) testRoomC -= 0.4f;
   const bool automatic = !quick;                     // nobody pressed anything: the rules decided this
   // The family's own remote already told the AC: sending the same setting again would only talk over their next press.
-  const bool sameAsRemote = (remoteOff && !out.acOn) || (remoteSetC >= 16 && out.acOn && out.setC == remoteSetC);
+  // The rules may also answer with another setting (their remote still shows 16 C, the puck holds 24 C): the same wait.
+  const bool sameAsRemote = (remoteOff && !out.acOn) || (remoteSetC >= 16 && out.acOn);
   remoteSetC = -1; remoteOff = false;
   // The family's remote was heard. The puck repeats that setting to the AC once they stop pressing, so the AC and
   // the app always agree even if the remote was not pointing at the AC. It waits for the pause so that its own
   // signal never talks over the next press.
   if (out.sendIr && sameAsRemote) {
     relayAtMs = millis() + REMOTE_RELAY_PAUSE_MS;
-    Serial.printf("[ir] heard the family's remote (%s %d C), will repeat it to the AC after they stop pressing\n", out.acOn ? "on" : "off", out.setC);
+    Serial.printf("[ir] heard the family's remote (%s %d C), will send it to the AC after they stop pressing\n", out.acOn ? "on" : "off", out.setC);
   } else if (out.sendIr && automatic && !acPowerBelief) {
     // The rules never switch the AC on, and a temperature signal sent to an AC that may be off could do that.
     // So nothing is sent until the family switches the AC on; the app says why.
@@ -1931,14 +1928,14 @@ void stepMinute(bool quick = false, bool extra = false) {
   if (!out.acOn) ruleHeld = false;
   stepReason = "";
 
-  // a "Too cold" / "Too warm" tap lasts until the plan itself moves on (for example from normal hours to the peak)
-  if (nudge && out.mode != prevMode && out.mode != tg::USER_HOLD && prevMode != tg::USER_HOLD) nudge = 0;
   if (out.mode != prevMode) {
-    if (out.mode == tg::COMFORT_GUARD) sendEvent("COMFORT_GUARD", String("room above 28.5 C for 10 min, AC to ") + out.setC + " C");
+    if (out.mode == tg::COMFORT_GUARD) sendEvent("COMFORT_GUARD", String("room too warm for 10 min, AC to ") + out.setC + " C");
+    if (out.mode == tg::COOL_FAST) sendEvent("COOL_FAST", String("cooling fast at ") + out.setC + " C until the room is " + rules.wishSet() + " C");
+    if (prevMode == tg::COOL_FAST && out.acOn) sendEvent("COOL_DONE", String("room ") + String(roomC, 1) + " C" + (testOn && !isnan(testRoomC) ? " (SIMULATED)" : "") + ", AC to " + out.setC + " C");
     if (out.mode == tg::USER_HOLD && prevMode != tg::USER_HOLD) sendEvent("USER_OVERRIDE", String("family setting ") + out.setC + " C held for 2 hours");
   }
   bool inEvent = out.mode == tg::EVENT;
-  if (inEvent != prevEvent) sendEvent(inEvent ? "EVENT_START" : "EVENT_END", inEvent ? "DISCOM help: 28 C held to midnight" : "DISCOM help ended");
+  if (inEvent != prevEvent) sendEvent(inEvent ? "EVENT_START" : "EVENT_END", inEvent ? String("DISCOM help: AC at ") + out.setC + " C" : String("DISCOM help ended"));
   prevMode = out.mode;
   prevEvent = inEvent;
 
@@ -1979,20 +1976,24 @@ void switchRoom(uint8_t r) {
   if (back.at && now > back.at) {
     const uint32_t away = (now - back.at) / 60;
     back.c.holdLeftMin = away >= back.c.holdLeftMin ? 0 : (uint16_t)(back.c.holdLeftMin - away);
+    back.c.fastLeftMin = away >= back.c.fastLeftMin ? 0 : (uint16_t)(back.c.fastLeftMin - away);
   }
   ctrl.restore(back.c);
   acWanted = back.acWanted;
   pendingUserSet = -1; remoteSetC = -1; remoteOff = false; relayAtMs = 0;   // a press heard for the old room stays there
   out.acOn = back.c.lastOn; out.setC = back.c.lastSet; out.fanSpeed = back.c.lastFan; out.sendIr = false;
-  out.mode = !back.c.lastOn ? tg::OFF : back.c.holdLeftMin ? tg::USER_HOLD : tg::NORMAL;
+  out.mode = !back.c.lastOn ? tg::OFF : back.c.fastLeftMin ? tg::COOL_FAST : back.c.holdLeftMin ? tg::USER_HOLD : tg::NORMAL;
   Serial.printf("[room] room %d in use: AC %s, %d C\n", r, out.acOn ? "on" : "off", (int)out.setC);
 }
 
 void loadRoom() {
   learner.reset(); nudge = 0; pendingChoice.on = false;
   cloudProf.clear();
-  if (prefs.getBytesLength(RK("learn")) == sizeof(learner)) prefs.getBytes(RK("learn"), &learner, sizeof(learner));
-  if (prefs.getBytesLength(RK("prof")) == sizeof(cloudProf)) prefs.getBytes(RK("prof"), &cloudProf, sizeof(cloudProf));
+  // learned by firmware before 1.1 against the old 27 / 28 C plan: no longer true, cleared
+  if (prefs.isKey(RK("learn"))) prefs.remove(RK("learn"));
+  if (prefs.isKey(RK("prof"))) prefs.remove(RK("prof"));
+  if (prefs.getBytesLength(RK("learn2")) == sizeof(learner)) prefs.getBytes(RK("learn2"), &learner, sizeof(learner));
+  if (prefs.getBytesLength(RK("prof2")) == sizeof(cloudProf)) prefs.getBytes(RK("prof2"), &cloudProf, sizeof(cloudProf));
   if (!cloudProf.valid()) cloudProf.clear();
 #ifdef USE_IR
   taught = false; taughtToggle = false; rawMode = false; teaching = false; capLen = 0; capPrevLen = 0;
@@ -2359,15 +2360,16 @@ void loop() {
   // a temperature the family chose, learned once they stop pressing (one choice, not one per press)
   if (pendingChoice.on && millis() - pendingChoice.atMs > 10000UL) {
     pendingChoice.on = false;
-    learner.learn(pendingChoice.roomC, pendingChoice.rh, pendingChoice.minute, pendingChoice.y);
-    prefs.putBytes(RK("learn"), &learner, sizeof(learner));
+    const float y = (float)pendingChoice.want - (float)pendingChoice.base;
+    learner.learn(pendingChoice.roomC, pendingChoice.rh, pendingChoice.minute, y);
+    prefs.putBytes(RK("learn2"), &learner, sizeof(learner));
     // the tap's own nudge shrinks by what was just learned, so the setting stays where the family put it
-    if (pendingChoice.tap && nudge)
-      nudge = (int8_t)constrain((int)lroundf(pendingChoice.y) - tg::blendOffset(learner, cloudProf, pendingChoice.roomC, pendingChoice.rh, pendingChoice.minute), -8, 8);
-    // the part in [ ] is read by the cloud to learn the family's longer habits; keep its format
-    sendEvent("LEARNED", String("family chose ") + String(pendingChoice.y, 0) + " C against the plan (" + learner.examples() +
-                             " choices learned) [y=" + String(pendingChoice.y, 1) + " room=" + String(pendingChoice.roomC, 1) +
-                             " rh=" + pendingChoice.rh + " min=" + pendingChoice.minute + " r=" + roomNo + "]");
+    if (pendingChoice.tap && out.acOn && !isnan(lastC) && currentMinute() >= 0)
+      nudge = (int8_t)((int)pendingChoice.target - (int)ctrl.planFor(tg::blendOffset(learner, cloudProf, lastC, (uint8_t)constrain(lastRH, 0, 100), (uint16_t)currentMinute())));
+    // the part in [ ] is read by the cloud to learn the family's longer habits; keep its format (v=2: against 24 C)
+    sendEvent("LEARNED", String("family likes ") + (int)pendingChoice.want + " C (" + learner.examples() +
+                             " choices learned) [y=" + String(y, 1) + " room=" + String(pendingChoice.roomC, 1) +
+                             " rh=" + pendingChoice.rh + " min=" + pendingChoice.minute + " r=" + roomNo + " v=2]");
     sendNow = true;
   }
   if (due || stepNow) {

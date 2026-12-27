@@ -1,0 +1,101 @@
+{
+ "data": "ASHRAE Global Thermal Comfort Database II v2.1, doi:10.6078/D1F671, CC BY 4.0",
+ "india_records": 18714,
+ "used": 7598,
+ "homes": 1985,
+ "buildings": 198,
+ "cities_tested": [
+  "ahmedabad",
+  "bangalore",
+  "chennai",
+  "delhi",
+  "hyderabad",
+  "jaipur",
+  "mumbai",
+  "shimla"
+ ],
+ "start60": 23.48,
+ "start60_ci": [
+  22.91,
+  24.01
+ ],
+ "per20rh": -0.25,
+ "per20rh_ci": [
+  -0.67,
+  0.11
+ ],
+ "unseen_cities": {
+  "model": {
+   "votes": 833,
+   "no_change": 0.675,
+   "cooler": 0.164
+  },
+  "plain 24": {
+   "votes": 1031,
+   "no_change": 0.694,
+   "cooler": 0.171
+  },
+  "27": {
+   "votes": 1191,
+   "no_change": 0.449,
+   "cooler": 0.439
+  },
+  "28": {
+   "votes": 960,
+   "no_change": 0.436,
+   "cooler": 0.47
+  }
+ },
+ "votes_near": {
+  "21": {
+   "votes": 156.0,
+   "no_change": 0.66,
+   "cooler": 0.077
+  },
+  "22": {
+   "votes": 298.0,
+   "no_change": 0.738,
+   "cooler": 0.084
+  },
+  "23": {
+   "votes": 605.0,
+   "no_change": 0.699,
+   "cooler": 0.127
+  },
+  "24": {
+   "votes": 1033.0,
+   "no_change": 0.694,
+   "cooler": 0.17
+  },
+  "25": {
+   "votes": 1294.0,
+   "no_change": 0.632,
+   "cooler": 0.251
+  },
+  "26": {
+   "votes": 1328.0,
+   "no_change": 0.487,
+   "cooler": 0.386
+  },
+  "27": {
+   "votes": 1198.0,
+   "no_change": 0.452,
+   "cooler": 0.437
+  },
+  "28": {
+   "votes": 966.0,
+   "no_change": 0.44,
+   "cooler": 0.467
+  },
+  "29": {
+   "votes": 922.0,
+   "no_change": 0.443,
+   "cooler": 0.492
+  },
+  "30": {
+   "votes": 863.0,
+   "no_change": 0.367,
+   "cooler": 0.587
+  }
+ }
+}

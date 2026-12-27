@@ -8,7 +8,7 @@
 // the day in eight 3-hour parts (for example warmer in the early morning while sleeping), and the learning
 // comes back after a reset of the puck or on a new puck.
 //
-//   preference (C against the plan) = w0 + w1 * room + w2 * humidity + band[part of the day]
+//   preference (C against the 24 C start) = w0 + w1 * room + w2 * humidity + band[part of the day]
 //
 // Fitted by weighted ridge regression: a choice from 30 days ago counts half.
 
@@ -16,7 +16,7 @@ import { features, PROFILE_BANDS, bandOf, type CloudProfile } from "./tg-learn";
 
 export interface Choice {
   ts: number; // unix seconds
-  y: number; // C against the plan the family wanted
+  y: number; // the family's own temperature against the 24 C start, in C
   roomC: number;
   rh: number;
   minute: number; // minute of the day at the home
@@ -26,17 +26,18 @@ const HALF_LIFE_DAYS = 30;
 const MIN_CHOICES = 3; // fewer than this: no profile, the puck's own learning is enough
 // Pulls toward "no preference": light on the overall wish, heavier on room and humidity, and the parts of the
 // day need a couple of choices each before they move.
-const RIDGE = [0.25, 2.0, 2.0, ...new Array<number>(PROFILE_BANDS).fill(1.5)];
+const RIDGE = [0.1, 1.0, 1.0, ...new Array<number>(PROFILE_BANDS).fill(1.5)];
 
-/** One LEARNED event detail from the puck (firmware 0.9.1+): "... [y=-1.0 room=27.5 rh=60 min=1290]".
- *  Firmware 0.9.7+ adds " r=<n>", the room of a puck used in several rooms; without it, the puck's first room. */
+/** One LEARNED event detail from the puck (firmware 1.1+): "... [y=-1.0 room=24.5 rh=60 min=1290 r=0 v=2]".
+ *  r is the room of a puck used in several rooms. Without v=2 the choice was measured against the old 27 / 28 C plan
+ *  and is not used. */
 export function learnedRoom(detail: string | null | undefined): number {
-  const m = / r=(\d)\]/.exec(detail ?? "");
+  const m = / r=(\d) v=2\]/.exec(detail ?? "");
   return m ? Number(m[1]) : 0;
 }
 
 export function parseLearned(detail: string | null | undefined, ts: number): Choice | null {
-  const m = /\[y=(-?\d+(?:\.\d+)?) room=(-?\d+(?:\.\d+)?) rh=(\d+) min=(\d+)(?: r=\d)?\]/.exec(detail ?? "");
+  const m = /\[y=(-?\d+(?:\.\d+)?) room=(-?\d+(?:\.\d+)?) rh=(\d+) min=(\d+)(?: r=\d)? v=2\]/.exec(detail ?? "");
   if (!m) return null;
   const c = { ts, y: Number(m[1]), roomC: Number(m[2]), rh: Number(m[3]), minute: Number(m[4]) };
   const ok = Math.abs(c.y) <= 8 && c.roomC > -10 && c.roomC < 60 && c.rh <= 100 && c.minute < 1440 && Number.isFinite(c.ts);
@@ -75,7 +76,7 @@ export function fitProfile(choices: Choice[], now: number): CloudProfile | null 
     const x = [1, f[1], f[2], ...new Array<number>(PROFILE_BANDS).fill(0)];
     x[3 + bandOf(c.minute)] = 1;
     const wt = Math.pow(0.5, Math.max(0, now - c.ts) / 86400 / HALF_LIFE_DAYS);
-    const y = clamp(c.y, -4, 4);
+    const y = clamp(c.y, -6, 4);
     for (let i = 0; i < k; i++) {
       b[i] += wt * x[i] * y;
       for (let j = 0; j < k; j++) A[i][j] += wt * x[i] * x[j];
@@ -84,10 +85,11 @@ export function fitProfile(choices: Choice[], now: number): CloudProfile | null 
   const w = solve(A, b);
   if (!w) return null;
   return {
+    v: 2,
     at: now,
     n: Math.min(use.length, 10000),
     w: [round2(clamp(w[0], -8, 8)), round2(clamp(w[1], -8, 8)), round2(clamp(w[2], -8, 8))],
-    band: w.slice(3).map((v) => round2(clamp(v, -4, 4))),
+    band: w.slice(3).map((v) => round2(clamp(v, -6, 6))),
   };
 }
 
