@@ -22,6 +22,11 @@ export function SiteFooter() {
               </Link>
             </li>
           ))}
+          <li>
+            <Link href="/order" className="flex min-h-9 items-center text-white no-underline hover:underline">
+              Order a ThandaPuck
+            </Link>
+          </li>
           {config.demoVideo && (
             <li>
               <a href={config.demoVideo} target="_blank" rel="noreferrer" className="flex min-h-9 items-center text-white no-underline hover:underline">

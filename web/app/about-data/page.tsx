@@ -104,6 +104,15 @@ const KINDS: { id: Kind; title: string; text: string }[] = [
   { id: "sample", title: "Published", text: "Typical or published values we use as inputs." },
 ];
 
+// Photos inside the puck on the order page. Their licences ask for the name of the photographer and a link.
+const COMMONS = "https://commons.wikimedia.org/wiki/File:";
+const TERMS = "https://creativecommons.org/";
+const PHOTOS = [
+  { name: "power socket", by: "Dantor", page: `${COMMONS}2p12p5buchep.jpg`, licence: "CC BY-SA 3.0", terms: `${TERMS}licenses/by-sa/3.0/` },
+  { name: "DHT11 sensor", by: "Edwiyanto", page: `${COMMONS}Dht11.jpg`, licence: "CC BY-SA 4.0", terms: `${TERMS}licenses/by-sa/4.0/` },
+  { name: "battery cells", by: "Sevenethics", page: `${COMMONS}18650_and_21700_lithium_ion_battery_cell.jpg`, licence: "CC0", terms: `${TERMS}publicdomain/zero/1.0/` },
+];
+
 export default function AboutDataPage() {
   return (
     <div className="min-h-dvh bg-canvas">
@@ -156,6 +165,23 @@ export default function AboutDataPage() {
             ))}
           </dl>
         </section>
+        <p className="m-0 mt-10 text-sm text-ink-soft">
+          Photos on the order page, cut out and recoloured by us:{" "}
+          {PHOTOS.map((p, i) => (
+            <span key={p.name}>
+              {i > 0 && ", "}
+              <a className="underline underline-offset-2" href={p.page}>
+                {p.name}
+              </a>{" "}
+              by {p.by} (
+              <a className="underline underline-offset-2" href={p.terms}>
+                {p.licence}
+              </a>
+              )
+            </span>
+          ))}
+          .
+        </p>
         </div>
       </main>
       <SiteFooter />

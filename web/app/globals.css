@@ -58,6 +58,7 @@
   --calm-area: #0e5e45;
   --trial: #9ad4f2;
   --room-area: #e3efe8;
+  --star: #e59a1a;
   --lit: rgb(14 94 69 / 0.09);
   --lit-edge: rgb(14 94 69 / 0.45);
 }
@@ -124,6 +125,7 @@
   --calm-area: #0d4a33;
   --trial: #a9dcf6;
   --room-area: #0c2419;
+  --star: #f0b445;
   --lit: rgb(255 255 255 / 0.09);
   --lit-edge: rgb(255 255 255 / 0.4);
 }
@@ -452,6 +454,9 @@ body {
     .sheet[open] {
       animation: sheet-in 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
     }
+    .order-open {
+      animation: sheet-in 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
     .chart-draw {
       animation: chart-draw 1.5s cubic-bezier(0.3, 0, 0.2, 1) both;
     }
@@ -537,6 +542,8 @@ body {
     --line-strong: #666e73;
     --surface-2: #15181a;
     --brand: #f4f5f5;
+    --brand-hover: #d9dcdc;
+    --on-brand: #101312;
   }
 
   .hand-glow {
@@ -619,7 +626,7 @@ body {
   /* points at the AC target when it goes from 16 to 24 */
   .story-mark {
     position: absolute;
-    inset: 54.1% 2% 37.7%;
+    inset: 54.5% 2% 37.3%;
     border: 2px solid #3f86bd;
     border-radius: 12px;
     opacity: clamp(0, (var(--s0, 1) - 0.4) * 8, 1);

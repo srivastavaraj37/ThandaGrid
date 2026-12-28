@@ -46,15 +46,17 @@ export function HomePage() {
               when India’s grid is under the most strain.
             </p>
             <div className="mt-5 flex flex-wrap gap-3 md:mt-7 lg:pointer-events-auto lg:w-fit">
-              <Link href="/home" className="btn btn-go border-dusk-ink bg-dusk-ink text-dusk">
+              <Link href="/order" className="btn btn-go border-dusk-ink bg-dusk-ink text-dusk">
+                Order a ThandaPuck
+              </Link>
+              <Link href="/home" className="btn border-dusk-ink text-dusk-ink hover:bg-dusk-ink hover:text-dusk">
                 <span className="max-sm:hidden">Try the family app</span>
                 <span className="sm:hidden">Family app</span>
               </Link>
-              <Link href="/discom" className="btn border-dusk-ink text-dusk-ink hover:bg-dusk-ink hover:text-dusk">
-                <span className="max-sm:hidden">Open the DISCOM dashboard</span>
-                <span className="sm:hidden">DISCOM view</span>
-              </Link>
             </div>
+            <Link href="/discom" className="mt-2 flex min-h-11 w-fit items-center text-dusk-ink underline underline-offset-4 lg:pointer-events-auto">
+              Open the DISCOM dashboard
+            </Link>
           </div>
           <EveningChart />
         </section>
@@ -112,12 +114,12 @@ export function HomePage() {
         <section aria-labelledby="puck" className="rise-in wrap grid items-center gap-10 pt-20 md:grid-cols-[5fr_6fr] md:gap-20 md:pt-28">
           <div className="tilt puck-light">
           <Image
-            src="/site/puck-exploded.webp"
-            alt="Drawing of the ThandaPuck opened up: round cover, green circuit board and wall plate"
-            width={780}
-            height={1338}
+            src="/site/puck.webp"
+            alt="The ThandaPuck: a low round white device with a dark band and a small blue sensor window"
+            width={1100}
+            height={991}
             unoptimized
-            className="tilt-inner mx-auto h-auto w-[min(22rem,75%)]"
+            className="tilt-inner mx-auto h-auto w-[min(30rem,88%)]"
           />
           </div>
           <div className="flex flex-col items-start gap-5">
@@ -132,8 +134,8 @@ export function HomePage() {
               {[
                 ["Senses", "Room temperature and humidity"],
                 ["Listens", "Hears your own remote, and respects it"],
-                ["Expected cost", "About Rs 650 each when 10,000 are made"],
-                ["Today", "A working breadboard prototype. The case and board shown here are designed, not yet made."],
+                ["Cost to make", "About Rs 650 each when 10,000 are made"],
+                ["Today", "A working breadboard prototype. The case shown here is designed, not yet made."],
               ].map(([k, v]) => (
                 <div key={k} className="lit -mx-3 grid gap-x-6 border-t border-line px-3 py-3 sm:grid-cols-[9rem_1fr]">
                   <dt className="font-semibold">{k}</dt>
@@ -141,9 +143,15 @@ export function HomePage() {
                 </div>
               ))}
             </dl>
-            <Link href="/device" className="btn btn-go">
-              See the prototype’s live readings
-            </Link>
+            <p className="m-0 text-xl font-semibold">Want one in your home?</p>
+            <div className="flex flex-wrap gap-3">
+              <Link href="/order" className="btn btn-main btn-go">
+                Order a ThandaPuck
+              </Link>
+              <Link href="/device" className="btn">
+                See the prototype’s live readings
+              </Link>
+            </div>
           </div>
         </section>
 

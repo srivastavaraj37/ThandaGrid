@@ -119,6 +119,27 @@ npm run dev            # http://localhost:3000, try /home -> Saathi, /discom, /d
    `"configured": true` and every table `true`.
 5. Our site is https://thanda-grid.vercel.app; you need the URL below.
 
+## 5b. Orders (the /order page)
+
+An order is saved in Supabase first. Then the server sends it to the team's Telegram. Without steps 2 to 4 orders are
+still saved; they are only not sent.
+
+1. Supabase -> SQL Editor -> paste all of `web/supabase/orders.sql` -> Run. Orders show in Table Editor -> `orders`.
+   Do the same with `web/supabase/reviews.sql` for the reviews.
+2. Telegram -> open the verified `BotFather` chat -> `/newbot` -> give a name and a username ending in `bot`. Copy the token
+   -> `TELEGRAM_BOT_TOKEN`.
+3. Open the new bot, press Start and send it any message (a bot cannot write to you first). The id of that chat ->
+   `TELEGRAM_CHAT_ID`: it is `message.chat.id` in the answer of the bot's `getUpdates` method. For the whole team, add the
+   bot to a group and use the group's id (it starts with a minus sign).
+4. Put both values in Vercel, the token as a Sensitive variable, and redeploy. An order that was not sent goes out with the next one.
+
+Reviews: each new review comes to the same Telegram chat with a private link. Open the link and press Show or Hide. A
+review is on the website only after Show.
+
+Pictures: save a new photo over the same name in `web/public/site` (`puck`, `puck-room`, `puck-wide`, `puck-sensor`,
+`puck-switch`, `puck-sensor-close`, `puck-switch-close`, all `.webp`).
+The parts of the puck that opens are the `part-` pictures; their sizes are in `web/components/order/puck-opener.tsx`.
+
 ## 6. The ThandaPuck
 
 1. `secrets.h`: `WIFI_SSID`, `WIFI_PASSWORD`, the EMQX values from step 1,

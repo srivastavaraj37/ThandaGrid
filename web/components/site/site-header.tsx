@@ -32,7 +32,7 @@ export function SiteHeader({ className, account }: { className?: string; account
         </Link>
 
         {!isDiscomApp && (
-          <nav aria-label="Main" className="hidden h-full gap-7 lg:flex">
+          <nav aria-label="Main" className="hidden h-full gap-5 whitespace-nowrap lg:flex xl:gap-7">
             {PAGES.map((p) => (
               <Link
                 key={p.href}
@@ -61,12 +61,17 @@ export function SiteHeader({ className, account }: { className?: string; account
               onClick={() => window.dispatchEvent(new Event(SHORTCUTS_OPEN))}
               aria-label="Keyboard shortcuts"
               title="Keyboard shortcuts (?)"
-              className="hidden h-11 w-11 items-center justify-center rounded-md text-ink transition-colors hover:bg-surface-2 lg:flex"
+              className="hidden h-11 w-11 items-center justify-center rounded-md text-ink transition-colors hover:bg-surface-2 xl:flex"
             >
               <Keyboard size={20} aria-hidden />
             </button>
           )}
           <ThemeToggle />
+          {!isDiscomApp && !account && (
+            <Link href={path === "/order" ? "#order" : "/order"} className="btn btn-main max-sm:px-3.5 sm:ml-2 max-lg:mr-1">
+              Order
+            </Link>
+          )}
           {account}
           {!isDiscomApp && (
             <button
@@ -78,7 +83,7 @@ export function SiteHeader({ className, account }: { className?: string; account
               className="-mr-2 flex h-11 min-w-11 items-center justify-center gap-2 rounded-md px-2 font-semibold hover:bg-surface-2 lg:hidden"
             >
               {open ? <X size={20} aria-hidden /> : <Menu size={20} aria-hidden />}
-              <span className={cn(!!account && "max-sm:hidden")}>Menu</span>
+              <span className="max-sm:hidden">Menu</span>
             </button>
           )}
         </div>
