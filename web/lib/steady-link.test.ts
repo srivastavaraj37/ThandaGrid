@@ -14,14 +14,17 @@ import { POST } from "@/app/api/telemetry/route";
 const T = 1_000_000_000;
 describe("the connection the family sees", () => {
   it("stays online while a line opens again, and through a short leave", () => {
-    for (const quiet of [0, 5_000, 20_000, PUCK_HOLD_MS - 1]) expect(connectionNow(T, T - 600_000, T + quiet)).toBe("online");
+    for (const quiet of [0, 5_000, PUCK_HOLD_MS - 1]) expect(connectionNow(T, T - 600_000, T + quiet)).toBe("online");
   });
   it("is online at once after a long time away, with the last reading marked as old, not as live", () => {
     expect(connectionNow(T, T + 600_000, T + 601_000)).toBe("online");
     expect(puckView(false, { live: true, receivedAt: T }, "online", T + 601_000, T + 600_000)).toBe("connecting");
   });
   it("still says so when the puck is really gone", () => {
-    expect(connectionNow(T, T - 1, T + PUCK_HOLD_MS)).toBe("offline");
+    expect(PUCK_HOLD_MS).toBeLessThanOrEqual(20_000); // switched off: not "Live" for long
+    // a puck that is only starting again, or changing its Wi-Fi, is never called offline at once
+    expect(connectionNow(T, T - 1, T + PUCK_HOLD_MS)).toBe("connecting");
+    expect(connectionNow(T, T - 1, T + PUCK_GONE_MS)).toBe("offline");
     expect(connectionNow(T, T + 600_000, T + 600_000 + PUCK_GONE_MS)).toBe("offline");
     expect(connectionNow(0, T, T + 5_000)).toBe("connecting");
     expect(connectionNow(0, T, T + PUCK_GONE_MS)).toBe("offline");

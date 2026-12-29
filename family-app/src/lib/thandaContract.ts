@@ -98,7 +98,7 @@ export interface PuckTelemetry {
   /** firmware 1.4.0+: the ids of the last commands it carried out, newest last */
   ack?: string[];
   /** firmware 1.5.0+: saved Wi-Fi networks for 40 s after a WIFI_ command: name, home, in use, password refused */
-  nets?: { s?: unknown; h?: unknown; on?: unknown; bad?: unknown }[];
+  nets?: { s?: unknown; h?: unknown; on?: unknown; bad?: unknown; no?: unknown }[];
 }
 
 /** App -> puck. SET is the family choosing a temperature: held for 2 hours, like their own remote. */
@@ -137,6 +137,8 @@ export type PuckCmd =
   | { type: 'WIFI_ADD'; ssid: string; home: boolean; n: string; p: string }
   | { type: 'WIFI_FORGET'; ssid: string }
   | { type: 'WIFI_KIND'; ssid: string; home: boolean }
+  /** firmware 1.5.7+: go to this saved network now, if it is around */
+  | { type: 'WIFI_USE'; ssid: string }
   | { type: 'EVENT_REPLY'; accept: boolean }
   /** firmware 1.0.1+: the DISCOM request passed on by the app when MQTT is blocked */
   | { type: 'DR'; active: boolean; start: number; end: number }
@@ -215,7 +217,7 @@ export function fromPuckTelemetry(raw: PuckTelemetry, previousOverrideUntil: num
     nets: Array.isArray(raw.nets)
       ? raw.nets
           .filter((n) => !!n && typeof n.s === 'string' && n.s !== '')
-          .map((n) => ({ name: n.s as string, home: !!n.h, inUse: !!n.on, wrongPassword: !!n.bad }))
+          .map((n) => ({ name: n.s as string, home: !!n.h, inUse: !!n.on, wrongPassword: !!n.bad, notSeen: !!n.no }))
       : undefined,
     puckClock: raw.ts > 0,
     live: true,

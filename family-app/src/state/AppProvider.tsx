@@ -128,6 +128,8 @@ interface AppContextValue {
   /** an online puck switches its Bluetooth setup on (firmware 1.5.1+), wherever the phone is */
   wakeBluetooth: () => void;
   wifiKind: (name: string, home: boolean) => void;
+  /** the puck goes to this saved network now (firmware 1.5.7+) */
+  wifiUse: (name: string) => void;
   /** the AC's own fan: the family's choice, and the extra signals of a taught remote */
   fanCommand: (cmd: Extract<PuckCmd, { type: 'FAN' | 'FAN_TEACH' | 'FAN_SAVE' }>) => void;
   triggerGridRequest: () => void;
@@ -148,7 +150,7 @@ const NO_DEVICE: Device = { id: 'none', name: 'ThandaPuck', room: 'Home', online
 const AppContext = createContext<AppContextValue | null>(null);
 
 /** What the app sends on its own: when one of these is lost it is simply asked again, the family is not told. */
-const OWN_WORK = new Set(['PROFILE', 'PROFILE_CLEAR', 'ROOM', 'TIME', 'DR', 'FAN_TEACH', 'WIFI_LIST', 'WIFI_ADD', 'WIFI_FORGET', 'WIFI_KIND', 'BLUETOOTH']);
+const OWN_WORK = new Set(['PROFILE', 'PROFILE_CLEAR', 'ROOM', 'TIME', 'DR', 'FAN_TEACH', 'WIFI_LIST', 'WIFI_ADD', 'WIFI_FORGET', 'WIFI_KIND', 'WIFI_USE', 'BLUETOOTH']);
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [isReady, setReady] = useState(false);
@@ -844,6 +846,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       wifiForget: (name) => command({ type: 'WIFI_FORGET', ssid: name }, demoNets((nets) => nets.filter((n) => n.name !== name))),
       wifiKind: (name, home) => 
         command({ type: 'WIFI_KIND', ssid: name, home }, demoNets((nets) => nets.map((n) => (n.name === name ? { ...n, home } : n)))),
+      wifiUse: (name) =>
+        command({ type: 'WIFI_USE', ssid: name }, demoNets((nets) => nets.map((n) => ({ ...n, inUse: n.name === name })))),
       fanCommand: (cmd) => command(cmd),
       setTimer: (inMin, on) => command({ type: 'TIMER', inMin: Math.round(inMin), on }),
       cancelTimer: () => command({ type: 'TIMER_CANCEL' }),

@@ -17,6 +17,14 @@ import { TextField } from '@/components/ui/TextField';
 const MAX_NETWORKS = 6;
 const ASK_MS = 20_000; // the puck keeps the list in its readings for 40 s after each request
 const ANSWER_MS = 22_000;
+const SWITCH_MS = 60_000; // looking around, joining, and the cloud again
+const CAN_SWITCH = [1, 5, 7]; // the puck software that takes the order
+
+const fwAtLeast = (have: string | undefined, need: number[]) => {
+  const parts = (have ?? '').split('.').map((n) => parseInt(n, 10) || 0);
+  const i = need.findIndex((n, at) => (parts[at] ?? 0) !== n);
+  return i < 0 || (parts[i] ?? 0) > need[i];
+};
 
 type Kind = 'home' | 'hotspot';
 
@@ -25,12 +33,33 @@ export default function WifiNetworksScreen() {
   const colors = useColors();
   const styles = useThemedStyles(makeStyles);
   const { t } = useTranslation();
-  const { telemetry, connection, wifiList, wifiAdd, wifiForget, wifiKind } = useApp();
+  const { telemetry, connection, wifiList, wifiAdd, wifiForget, wifiKind, wifiUse, settings } = useApp();
+  const canSwitch = settings.mockMode || fwAtLeast(telemetry.firmware, CAN_SWITCH);
   const online = connection === 'online';
 
   // the list comes only with some readings: the last one stays on screen
   const [nets, setNets] = useState<PuckNetwork[] | null>(telemetry.nets ?? null);
-  if (telemetry.nets && telemetry.nets !== nets) setNets(telemetry.nets);
+  const [heard, setHeard] = useState(telemetry.nets);
+  if (telemetry.nets && telemetry.nets !== heard) {
+    setHeard(telemetry.nets);
+    setNets(telemetry.nets);
+  }
+
+  // done only when the puck itself says so: it is on the new network, or it does not see it
+  const [target, setTarget] = useState<{ name: string; failed: boolean; asked: boolean } | null>(null);
+  const goal = target ? nets?.find((n) => n.name === target.name) : undefined;
+  if (target && online && (goal?.inUse || (goal?.notSeen && target.asked))) setTarget(null);
+  const switching = target !== null && !target.failed;
+  useEffect(() => {
+    if (!switching) return;
+    // a list sent just before the order may still carry the last "not found"
+    const asked = setTimeout(() => setTarget((now) => now && { ...now, asked: true }), 2000);
+    const timer = setTimeout(() => setTarget((now) => now && { ...now, failed: true }), SWITCH_MS);
+    return () => {
+      clearTimeout(asked);
+      clearTimeout(timer);
+    };
+  }, [switching]);
 
   const ask = useRef(wifiList);
   useEffect(() => {
@@ -47,6 +76,13 @@ export default function WifiNetworksScreen() {
   const [open, setOpen] = useState<string | null>(null);
   const picked = nets?.find((n) => n.name === open) ?? null;
   const full = (nets?.length ?? 0) >= MAX_NETWORKS;
+  const about = (net: PuckNetwork) => {
+    if (target?.name === net.name) return target.failed ? t('wifi.notSwitched') : t('wifi.switching');
+    if (net.wrongPassword) return t('wifi.wrongPassword');
+    if (net.notSeen) return t('wifi.notSeen');
+    if (net.inUse && online && !switching) return t('wifi.inUse');
+    return t(net.home ? 'setup.wifiHome' : 'setup.wifiHotspot');
+  };
   const kindOptions = [
     { value: 'home' as Kind, label: t('setup.wifiHome') },
     { value: 'hotspot' as Kind, label: t('setup.wifiHotspot') },
@@ -74,7 +110,7 @@ export default function WifiNetworksScreen() {
           return (
             <Pressable
               key={net.name}
-              disabled={!online}
+              disabled={!online || switching}
               onPress={() => {
                 haptic.tap();
                 setOpen(net.name);
@@ -87,8 +123,11 @@ export default function WifiNetworksScreen() {
                 <T variant="body" numberOfLines={1}>
                   {net.name}
                 </T>
-                <T variant="caption" tone={net.wrongPassword ? 'peach' : net.inUse ? 'blue' : 'muted'}>
-                  {net.wrongPassword ? t('wifi.wrongPassword') : net.inUse && online ? t('wifi.inUse') : t(net.home ? 'setup.wifiHome' : 'setup.wifiHotspot')}
+                <T
+                  variant="caption"
+                  accessibilityLiveRegion="polite"
+                  tone={net.wrongPassword || net.notSeen || (target?.failed && target.name === net.name) ? 'peach' : net.inUse || target?.name === net.name ? 'blue' : 'muted'}>
+                  {about(net)}
                 </T>
               </View>
               <ChevronRight size={18} strokeWidth={1.75} color={colors.ink40} />
@@ -103,12 +142,12 @@ export default function WifiNetworksScreen() {
       </ScrollView>
 
       <View style={styles.footer}>
-        {online ? (
+        {online || switching ? (
           <Button
             label={t('wifi.add')}
             variant="blue"
             fullWidth
-            disabled={!nets || full}
+            disabled={!nets || full || switching}
             icon={<Plus size={20} strokeWidth={1.75} color={colors.onBlue} />}
             onPress={() => {
               haptic.tap();
@@ -129,6 +168,21 @@ export default function WifiNetworksScreen() {
       <BottomSheet visible={picked !== null} title={picked?.name ?? ''} closeLabel={t('common.close')} onClose={() => setOpen(null)}>
         {picked ? (
           <View style={styles.sheet}>
+            {picked.inUse ? null : (
+              <Button
+                label={t(canSwitch ? 'wifi.use' : 'wifi.updateFirst')}
+                variant="blue"
+                fullWidth
+                disabled={!canSwitch}
+                onPress={() => {
+                  haptic.confirm();
+                  wifiUse(picked.name);
+                  setNets((list) => list?.map((n) => ({ ...n, notSeen: false })) ?? null);
+                  setTarget({ name: picked.name, failed: false, asked: false });
+                  setOpen(null);
+                }}
+              />
+            )}
             <SegmentedControl
               options={kindOptions}
               value={picked.home ? 'home' : 'hotspot'}

@@ -125,7 +125,7 @@ struct WebLink;                     // one secure connection to the website (bel
   // A puck that is set up and back on its Wi-Fi after a power cut goes to the cloud sooner: the app can ask an online puck
   // for Bluetooth, and a puck without Wi-Fi keeps it on. The full minute stays for a first setup, once an app has connected,
   // and when Bluetooth was asked for.
-  static const uint32_t BLE_SHORT_WINDOW_MS = 20UL * 1000UL;
+  static const uint32_t BLE_SHORT_WINDOW_MS = 10UL * 1000UL;
   bool bleFullWindow = true;
   volatile bool pendingWifi = false, pendingTest = false, pendingScan = false;
   volatile bool pendingTeachKeep = false;   // teach more temperatures: keep the signals already stored
@@ -146,6 +146,9 @@ struct WebLink;                     // one secure connection to the website (bel
   uint8_t wifiCount = 1;              // networks saved
   uint8_t wifiWrong = 0, wifiGood = 0; // bit n: network n refused its password / let the puck in since power-on
   uint32_t wifiMoves = 0;             // how often the puck went to another network since power-on
+  uint32_t wifiUseAt = 0; int8_t wifiUseNext = -1; // picked in the app: go there once the app has its answer
+  int8_t wifiNotSeen = -1;            // the picked network was not around
+  char wifiLookNote[64] = "";         // the last search, for the /ir page
   uint32_t wifiListUntil = 0;         // the app shows the list: it goes with each reading until then
   bool netAnswers();                  // the internet answers on this Wi-Fi
   // Setup also works over the home Wi-Fi (http://<puck>/setup) once Bluetooth is off: the same requests and the
@@ -187,6 +190,8 @@ static const String T_DR = String("thandagrid/v1/feeder/") + FEEDER_ID + "/dr";
 // the puck then crashed in the middle of a send. Here a closed connection is marked as closed. Use only this class.
 class PuckTls : public WiFiClientSecure {
  public:
+  // The library waits 120 s for an answer that never comes, when the Wi-Fi changes in the middle of opening a connection.
+  PuckTls() { setHandshakeTimeout(10); }
   ~PuckTls() { stop(); }
   void stop() override { WiFiClientSecure::stop(); sslclient->socket = -1; }
 };
@@ -276,15 +281,24 @@ QueueHandle_t cloudOutQ = nullptr, cloudPostQ = nullptr, cloudInQ = nullptr;
 volatile bool cloudUp = false;     // MQTT connected (written by the cloud task, read anywhere)
 volatile bool lineUp = false;      // the live line over port 443 is open instead (this router blocks the MQTT ports)
 volatile bool useLine = false;     // use the live line on this Wi-Fi
-// The Wi-Fi where only the live line worked is remembered, so after a power cut it is opened first there, without
+// The Wi-Fi networks where only the live line worked are remembered, so after a power cut it is opened first there, without
 // waiting for MQTT to fail again. Set by the cloud task, written to flash by the main loop.
 volatile int8_t lineNetNote = -1;  // 1: this Wi-Fi needs the line, 0: MQTT works here
+volatile uint32_t ownDns = 0; volatile bool dnsAsk = false;   // the network's own name server; both are to be asked
+volatile bool netSeen = false;     // the main loop has set the names and the line for the Wi-Fi just joined
+volatile uint32_t netLostMs = 0, netMoveMs = 0;   // when the connection was lost, how long the last change of network took
 uint32_t wifiHash() { uint32_t h = 2166136261UL; for (char c : WiFi.SSID()) h = (h ^ (uint8_t)c) * 16777619UL; return h ? h : 1; }
 volatile bool mqttWorkedHere = false;            // MQTT has connected on this Wi-Fi: a failure is a passing one
 volatile bool answerWaiting = false;             // the family's answer to the DISCOM waits to be saved: it does not wait for taps
 volatile uint32_t rowSaved = 0;    // the row an open app has just saved on the website for the puck (its number)
 uint32_t appCloudMs = 0;           // an app far away is open: last heard through the cloud
 bool appListening() { return appCloudMs && millis() - appCloudMs < 30000UL; }
+// Just back in the cloud: an open app says hello within 3 s. Saving on the website closes the only connection for some
+// seconds, so it waits this long first; before, the hello was lost and the app said "offline" 20 s too long.
+volatile uint32_t cloudBackMs = 0;
+bool pausedToSave = false;             // the puck closed the connection itself, only to save (cloud task only)
+void cloudIsBack() { if (!pausedToSave) cloudBackMs = millis() | 1; pausedToSave = false; }
+bool justBack() { return cloudBackMs && millis() - cloudBackMs < 8000UL; }
 static const char* T_LINE = "line:cmd";
 
 // One puck, many rooms: each room keeps its own remote signals, AC brand and comfort learning. Room 0 uses the
@@ -374,6 +388,7 @@ void tlsProbe(const char* label, const char* host, uint16_t port, const char* ca
   WiFi.hostByName(host, ip);
   Serial.printf("[tls] %s: Wi-Fi \"%s\", %s resolves to %s\n", label, WiFi.SSID().c_str(), host, ip.toString().c_str());
   PuckTls probe;
+  probe.setTimeout(5);
   probe.setInsecure();   // only to read the certificate, nothing is sent
   if (!probe.connect(host, port)) {
     Serial.printf("[tls] %s: could not open %s:%u\n", label, host, port);
@@ -486,7 +501,7 @@ static void cloudPut(QueueHandle_t q, const char* topic, const String& body, boo
 // A web post takes 1 to 3 seconds (a new secure connection each time): the cloud task sends it.
 void queuePost(const String& body) { cloudPut(cloudPostQ, nullptr, body, false); }
 void cloudPublish(const String& topic, const String& body, bool retain = false) {
-  if (cloudUp || (lineUp && topic == T_TELEMETRY && appListening())) cloudPut(cloudOutQ, topic.c_str(), body, retain);
+  if (cloudUp || (lineUp && topic == T_TELEMETRY && (appListening() || justBack()))) cloudPut(cloudOutQ, topic.c_str(), body, retain);
 }
 
 void sendEvent(const char* type, const String& detail) {
@@ -698,13 +713,14 @@ bool heardOwnSignal();
 String wifiKey(const char* what, int n) { return n ? String(what) + (n + 1) : String(what); }   // ssid, ssid2, ssid3 ...
 String wifiName(int n) { return prefs.getString(wifiKey("ssid", n).c_str(), n < 2 ? WIFI_SSID : ""); }
 String wifiPass(int n) { return prefs.getString(wifiKey("pass", n).c_str(), n < 2 ? WIFI_PASSWORD : ""); }
-void joinSaved(int n) {
+void joinSaved(int n, int channel = 0) {   // channel: where the search saw it, so joining does not search again
   const String ssid = wifiName(n), pass = wifiPass(n);
   wifiLostReason = 0;
   wifiKeeper.use = n;
   wifiKeeper.since = millis();
+  wifiKeeper.refused = false;
   WiFi.setAutoReconnect(true);
-  WiFi.begin(ssid.c_str(), pass.c_str());
+  WiFi.begin(ssid.c_str(), pass.c_str(), channel);
 }
 void countSaved() {
   wifiCount = 1;
@@ -761,6 +777,16 @@ void writeWifi(std::function<String(int)> name, std::function<String(int)> pass,
   prefs.putUChar("wifiuse", wifiKeeper.use);
 }
 
+// Looks at what is around, beside everything else. The library gives up after 20 x the time per channel (2.4 s). A puck that is
+// connected goes back to its own channel between the others and needs longer: a cut-off search then looked like "not there".
+struct WifiLook : WiFiScanClass { static void patient() { _scanTimeout = 9000; } };
+void lookAround(int only) {   // only: ask for this saved network by its name, -1 = everything
+  static char name[33];       // the driver reads it while it searches
+  strlcpy(name, only >= 0 ? wifiName(only).c_str() : "", sizeof name);
+  WiFi.scanNetworks(true, false, false, bleOn ? 300 : 120, 0, name[0] ? name : nullptr);
+  WifiLook::patient();
+}
+
 // Keeps the puck online by itself: when a phone leaves with its hotspot, the puck looks once at what is around and joins the
 // home Wi-Fi or the strongest hotspot of someone still at home. The search runs beside everything else.
 void keepWifi() {
@@ -770,41 +796,63 @@ void keepWifi() {
     return;
   }
   const bool up = WiFi.status() == WL_CONNECTED;
+  if (wifiUseAt && !wifiKeeper.searching && (int32_t)(millis() - wifiUseAt) >= 0) { wifiUseAt = 0; wifiKeeper.want = wifiUseNext; }
   static bool wasUp = false;
-  static uint32_t searchedAt = 0;
+  static uint32_t searchedAt = 0, firstLookMs = 0;
+  static uint8_t looks = 0;
   if (up && !wasUp) {
     wifiWrong &= ~(1 << wifiKeeper.use);
     wifiGood |= 1 << wifiKeeper.use;
+    wifiLostReason = 0;
     if (prefs.getUChar("wifiuse", 0) != wifiKeeper.use) prefs.putUChar("wifiuse", wifiKeeper.use);   // first after a power cut
   }
   wasUp = up;
   if (wifiKeeper.searching) {
-    const int seen = WiFi.scanComplete();            // -1 = still looking
-    if (seen == WIFI_SCAN_RUNNING && millis() - searchedAt < 8000UL) return;
+    const int asked = wifiKeeper.want;
+    const int seen = WiFi.scanComplete();            // -1 = still looking, -2 = it did not work
+    if (seen == WIFI_SCAN_RUNNING && millis() - searchedAt < 10000UL) return;
+    if (seen < 0 && looks < 4) {                     // the radio was still busy with the lost network: again
+      if (millis() - searchedAt < 400UL) return;
+      looks++; searchedAt = millis();
+      lookAround(asked);
+      return;
+    }
     int8_t dbm[tg::WifiKeeper::MAX];
+    int channel[tg::WifiKeeper::MAX] = {};
     for (int i = 0; i < tg::WifiKeeper::MAX; i++) {
       dbm[i] = tg::WifiKeeper::UNSEEN;
       if (i >= wifiCount || seen <= 0) continue;
       const String name = wifiName(i);
-      for (int j = 0; j < seen; j++) if (WiFi.SSID(j) == name && WiFi.RSSI(j) > dbm[i]) dbm[i] = (int8_t)WiFi.RSSI(j);
+      for (int j = 0; j < seen; j++) if (WiFi.SSID(j) == name && WiFi.RSSI(j) > dbm[i]) { dbm[i] = (int8_t)WiFi.RSSI(j); channel[i] = WiFi.channel(j); }
     }
     WiFi.scanDelete();
+    if (asked >= 0 && asked < wifiCount && seen >= 0 && dbm[asked] == tg::WifiKeeper::UNSEEN && looks < 4) {
+      looks = 4; searchedAt = millis();              // one missed answer is not "not there": a second look, at everything
+      lookAround(-1);
+      return;
+    }
+    snprintf(wifiLookNote, sizeof wifiLookNote, "%d found, %d looks, %lu ms%s", seen, (int)looks, (unsigned long)(millis() - firstLookMs),
+             asked < 0 ? "" : dbm[asked] == tg::WifiKeeper::UNSEEN ? ", picked one not seen" : ", picked one seen");
     const int n = wifiKeeper.found(dbm, wifiCount, millis());
-    if (n < 0) return;
+    if (n < 0) {
+      if (asked >= 0 && seen >= 0) { wifiNotSeen = (int8_t)asked; sendNow = true; Serial.println("[wifi] the picked network is not around: staying"); }
+      return;
+    }
     wifiMoves++;
     Serial.printf("[wifi] to saved network %d of %d (%d dBm)\n", n + 1, wifiCount, dbm[n]);
     if (up) WiFi.disconnect();
-    joinSaved(n);
+    joinSaved(n, channel[n]);
     return;
   }
   const uint8_t r = wifiLostReason;
   // a hotspot that is just being switched off can answer the same way: its password worked before, so it is not blamed
   if (!up && (r == 15 || r == 202 || r == 204) && !(wifiGood >> wifiKeeper.use & 1)) wifiWrong |= 1 << wifiKeeper.use;
+  wifiKeeper.refused = !up && (r == 2 || r == 15 || r == 202 || r == 203 || r == 204);
   const bool idle = !appListening() && !(appAskedMs && millis() - appAskedMs < 60000UL) && !setupActive();
   if (wifiKeeper.tick(up, r == 201, wifiCount, netAnswers(), idle, millis()) != tg::WifiKeeper::SEARCH) return;   // 201 = not found
   if (!up) { WiFi.setAutoReconnect(false); WiFi.disconnect(); }     // the driver's own tries would stop the search
-  WiFi.scanNetworks(true, false, false, bleOn ? 300 : 120);     // about 2 s for all channels
-  searchedAt = millis();
+  lookAround(wifiKeeper.want);                                 // about 2 s for all channels, 3 s while connected
+  searchedAt = firstLookMs = millis(); looks = 1;
 }
 
 // Wi-Fi details from the app: try them, keep them only if they work, and tell the app.
@@ -1941,7 +1989,7 @@ void handleCommand(JsonDocument& d, const char* via) {
 #ifdef USE_BLE_SETUP
     pendingBluetooth = true;                       // from a paired phone, from anywhere: setup needs no unplugging
 #endif
-  } else if (!strcmp(type, "WIFI_LIST") || !strcmp(type, "WIFI_ADD") || !strcmp(type, "WIFI_FORGET") || !strcmp(type, "WIFI_KIND")) {
+  } else if (!strcmp(type, "WIFI_LIST") || !strcmp(type, "WIFI_ADD") || !strcmp(type, "WIFI_FORGET") || !strcmp(type, "WIFI_KIND") || !strcmp(type, "WIFI_USE")) {
     // the family's Wi-Fi list, from the app. The password comes locked with the pairing key (unlockText).
 #ifdef USE_BLE_SETUP
     wifiListUntil = millis() + 40000UL; if (!wifiListUntil) wifiListUntil = 1;
@@ -1949,6 +1997,9 @@ void handleCommand(JsonDocument& d, const char* via) {
     String name = d["ssid"] | "";
     name.trim();
     if (!strcmp(type, "WIFI_FORGET")) forgetWifi(name);
+    if (!strcmp(type, "WIFI_USE"))
+      for (int i = 0; i < wifiCount; i++)
+        if (wifiName(i) == name) { wifiNotSeen = -1; wifiUseNext = (int8_t)i; wifiUseAt = (millis() + 800UL) | 1; }   // the answer goes out first
     if (!strcmp(type, "WIFI_KIND"))
       for (int i = 0; i < wifiCount; i++)
         if (wifiName(i) == name) {
@@ -2081,6 +2132,7 @@ void ensureMqtt() {
     mqtt.publish(T_STATUS.c_str(), "online", true);
     mqtt.subscribe(T_CMD.c_str(), 1);
     mqtt.subscribe(T_DR.c_str(), 1);
+    cloudIsBack();
     cloudUp = true;
     sendNow = true;                   // the first reading goes out at once, right behind "online"
     mqttFails = 0; mqttWorkedHere = true; lineNetNote = 0;
@@ -2217,7 +2269,8 @@ class LiveLine {
     if (!strcmp(event, "phx_reply")) {
       if (strcmp(d["payload"]["status"] | "", "ok")) { if (!joined_) { Serial.println("[line] join refused"); close(); } }
       else if (!joined_) {
-        joined_ = true; lineUp = true;
+        cloudIsBack();
+        joined_ = true; lineUp = true; sendNow = true;   // an open app sees at once that the puck is back
         if (!mqttWorkedHere) lineNetNote = 1;
         Serial.printf("[line] open, %lu s after power-on\n", millis() / 1000UL);
         if (!bootSent) { bootSent = true; sendEvent("BOOT", String("firmware ") + FW_VERSION + ", " + SENSOR_NAME + ", live line " + millis() / 1000UL + " s after power-on, memory free " + ESP.getFreeHeap() + ", largest block " + ESP.getMaxAllocHeap()); }
@@ -2325,6 +2378,7 @@ uint32_t keptMs = 0, keptWait = 0;              // no web posts until keptWait m
 // off, for 45 s at most. Their answer to the DISCOM is not.
 bool postsWait() {
   if (millis() - keptMs < keptWait) return true;
+  if (justBack() && !appListening() && !answerWaiting && (cloudUp || lineUp)) return true;
   static uint32_t since = 0;
   if (answerWaiting || !(cloudUp || lineUp) || !cmdAtMs || millis() - cmdAtMs > 6000UL) { since = 0; return false; }
   if (!since) since = millis();
@@ -2450,6 +2504,7 @@ void saveOnWebsite(const String& body) {
 #ifdef LINE_HOST
     line.close(); lastLineTry = 0;
 #endif
+    pausedToSave = true;
     if (cloudUp) { mqtt.disconnect(); mqttNet.stop(); }
     cloudUp = false;
     {
@@ -2461,11 +2516,43 @@ void saveOnWebsite(const String& body) {
   if (cloudUp || lineUp) keepWebMem();
 }
 
+// Some phone hotspots do not answer the puck's name lookups, and some routers (the college one) block Google's name server:
+// a lookup then hung for many seconds before the second server was asked. So both are asked, and the first to answer leads.
+void setDns(bool ownFirst) {
+  ip_addr_t google, own;
+  IP_ADDR4(&google, 8, 8, 8, 8);
+  const IPAddress o(ownDns);
+  if (!ownDns || o == IPAddress(8, 8, 8, 8)) { dns_setserver(0, &google); return; }
+  IP_ADDR4(&own, o[0], o[1], o[2], o[3]);
+  dns_setserver(0, ownFirst ? &own : &google);
+  dns_setserver(1, ownFirst ? &google : &own);
+}
+void pickDns() {
+  if (!ownDns) return;
+  // "where is vercel.app", as a plain DNS question
+  static const uint8_t ask[] = {0x54, 0x47, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 6, 'v', 'e', 'r', 'c', 'e', 'l', 3, 'a', 'p', 'p', 0, 0, 1, 0, 1};
+  const IPAddress own(ownDns), google(8, 8, 8, 8);
+  WiFiUDP udp;
+  if (!udp.begin(20000 + esp_random() % 20000)) return;
+  bool found = false, ownFirst = true;
+  for (int go = 0; go < 3 && !found; go++) {
+    for (const IPAddress& to : {own, google}) if (udp.beginPacket(to, 53)) { udp.write(ask, sizeof ask); udp.endPacket(); }
+    for (const uint32_t start = millis(); millis() - start < 400UL && !found; vTaskDelay(pdMS_TO_TICKS(10))) {
+      uint8_t a[12];
+      if (udp.parsePacket() < 12 || udp.read(a, sizeof a) < 12 || a[0] != 0x54 || a[1] != 0x47 || (a[3] & 15) || !(a[6] | a[7])) continue;
+      found = true; ownFirst = udp.remoteIP() == own;
+    }
+  }
+  udp.stop();
+  if (found) setDns(ownFirst);
+  Serial.printf("[wifi] name lookups: %s\n", !found ? "nobody answered yet" : ownFirst ? "the network's own server first" : "8.8.8.8 first");
+}
+
 // The cloud task: keeps the secure MQTT connection, publishes, and sends the web posts. It may block for seconds
 // when the internet is slow or missing; nothing else waits for it.
 void cloudTask(void*) {
   for (;;) {
-    bool ready = WiFi.status() == WL_CONNECTED;
+    bool ready = WiFi.status() == WL_CONNECTED && netSeen;
 #ifdef USE_BLE_SETUP
     if (bleOn) ready = false;         // not enough memory for TLS until Bluetooth setup is off
 #endif
@@ -2482,6 +2569,7 @@ void cloudTask(void*) {
       vTaskDelay(pdMS_TO_TICKS(250));
       continue;
     }
+    if (dnsAsk) { dnsAsk = false; pickDns(); }
     // given back when the live connection dropped (it needs the memory to open again) or nothing was saved for a while
     if (webKept && ((!cloudUp && !lineUp) || !appListening() || millis() - webKeptMs > 100000UL)) {
       dropWebLink();
@@ -2498,6 +2586,7 @@ void cloudTask(void*) {
 #ifdef LINE_HOST
     if (!cloudUp) keepLine();
 #endif
+    if (netLostMs && (cloudUp || lineUp)) { netMoveMs = millis() - netLostMs; netLostMs = 0; Serial.printf("[wifi] back in the cloud %.1f s after the connection was lost\n", netMoveMs / 1000.0); }
     drainCloudOut();
     CloudOut m;
     const bool handing = appSavesRows();
@@ -2604,6 +2693,7 @@ void sendTelemetry() {
       if (wifiKeeper.home >> i & 1) o["h"] = 1;
       if (i == wifiKeeper.use && WiFi.status() == WL_CONNECTED) o["on"] = 1;
       if (wifiWrong >> i & 1) o["bad"] = 1;
+      if (i == wifiNotSeen) o["no"] = 1;
     }
   } else wifiListUntil = 0;
 #endif
@@ -2957,7 +3047,7 @@ void setup() {
   mqtt.setBufferSize(1800);   // a signed command is longer than the command alone
   mqtt.setKeepAlive(30);
   mqtt.setSocketTimeout(6);
-  mqttNet.setTimeout(7);             // seconds: a router that blocks the port gives no answer at all
+  mqttNet.setTimeout(4);             // seconds: a router that blocks the port gives no answer at all
   mqttNet.setHandshakeTimeout(8);    // seconds: an unreachable broker must not freeze the puck for long
   mqtt.setCallback(onMessage);
   cloudOutQ = xQueueCreate(8, sizeof(CloudOut));
@@ -3082,7 +3172,8 @@ void serveLocal() {
       t += String("\nlast restart reason: ") + (int)esp_reset_reason() + " (1 power-on, 3 software, 4 crash, 5/6/7 watchdog, 9 brown-out)";
 #ifdef USE_BLE_SETUP
       t += String("\nBluetooth setup: ") + (bleOn ? "on" : "off") + (bleConnected ? ", phone connected" : "") + ", least memory free while on: " + bleLowestHeap;
-      t += String("\nsaved Wi-Fi networks: ") + wifiCount + ", using number " + (wifiKeeper.use + 1) + ", changes since power-on: " + wifiMoves;
+      t += String("\nsaved Wi-Fi networks: ") + wifiCount + ", using number " + (wifiKeeper.use + 1) + ", changes since power-on: " + wifiMoves +
+           (netMoveMs ? ", last time back in the cloud after " + String(netMoveMs / 1000.0, 1) + " s" : String("")) + (wifiLookNote[0] ? String(", last search: ") + wifiLookNote : String(""));
 #endif
       t += String("\nAC believed ") + (acPowerBelief ? "on" : "off");
 #ifdef USE_IR
@@ -3195,6 +3286,28 @@ void keepRadioAwake() {
   if (want != awake && WiFi.setSleep(!want)) awake = want;
 }
 
+// The Wi-Fi networks where only the live line works, newest first: going from one to another then needs no failed try.
+static const int LINE_NETS = 6;
+int lineNets(uint32_t* net) {
+  if (prefs.getBytesLength("linenets") == LINE_NETS * sizeof(uint32_t)) prefs.getBytes("linenets", net, LINE_NETS * sizeof(uint32_t));
+  else net[0] = prefs.getUInt("linenet", 0);     // firmware 1.5.5 and before kept one
+  int n = 0; while (n < LINE_NETS && net[n]) n++;
+  return n;
+}
+bool lineNeeded(uint32_t wifi) {
+  uint32_t net[LINE_NETS] = {}; const int n = lineNets(net);
+  for (int i = 0; i < n; i++) if (net[i] == wifi) return true;
+  return false;
+}
+void rememberLine(uint32_t wifi, bool needed) {
+  if (lineNeeded(wifi) == needed) return;
+  uint32_t net[LINE_NETS] = {}, now[LINE_NETS] = {}; const int n = lineNets(net);
+  int k = 0;
+  if (needed) now[k++] = wifi;
+  for (int i = 0; i < n && k < LINE_NETS; i++) if (net[i] != wifi) now[k++] = net[i];
+  prefs.putBytes("linenets", now, sizeof now);
+}
+
 // The secure cloud connection needs the real time. The first time request used to go out before Wi-Fi was up and
 // the retry came minutes later; now it is asked again the moment Wi-Fi connects and every 4 s until it arrives.
 void syncClock() {
@@ -3203,25 +3316,23 @@ void syncClock() {
   const bool wifiUp = WiFi.status() == WL_CONNECTED;
   if (wifiUp && !wifiWasUp) {
     Serial.printf("[wifi] connected, %lu s after power-on\n", millis() / 1000UL);
-    // Some phone hotspots do not answer the puck's name lookups: Google's DNS first, the network's own as backup.
-    const IPAddress own = WiFi.dnsIP(0);
-    ip_addr_t d0, d1;
-    IP_ADDR4(&d0, 8, 8, 8, 8);
-    dns_setserver(0, &d0);
-    if (own != IPAddress(0, 0, 0, 0) && own != IPAddress(8, 8, 8, 8)) { IP_ADDR4(&d1, own[0], own[1], own[2], own[3]); dns_setserver(1, &d1); }
-    Serial.printf("[wifi] name lookups: 8.8.8.8, then %s\n", own.toString().c_str());
+    ownDns = (uint32_t)WiFi.dnsIP(0);
+    setDns(true);                    // until the cloud task has asked both (pickDns)
+    dnsAsk = true;
     // the last time server is a plain address (Google's), so the clock can come even without name lookups
     if (!timeKnown()) { configTzTime(TZ_INFO, "time.google.com", "pool.ntp.org", "216.239.35.0"); lastAsk = millis(); }
     webLastCode = 0;
     mqttWorkedHere = false; mqttFails = 0;                      // another network may allow what the last one did not
-    useLine = prefs.getUInt("linenet", 0) == wifiHash();
+    useLine = lineNeeded(wifiHash());
+#ifdef LINE_HOST
+    lineFails = 0; lastLineTry = 0;
+#endif
     if (timeKnown()) lastMqttTry = millis() - 60000UL;          // back on a network: to the cloud now, not at the next retry
   }
-  wifiWasUp = wifiUp;
+  if (!wifiUp && wifiWasUp) netLostMs = millis() | 1;
+  wifiWasUp = netSeen = wifiUp;
   if (lineNetNote >= 0 && wifiUp) {
-    const uint32_t here = wifiHash(), kept = prefs.getUInt("linenet", 0);
-    if (lineNetNote == 1 && kept != here) prefs.putUInt("linenet", here);
-    if (lineNetNote == 0 && kept == here) prefs.putUInt("linenet", 0);
+    rememberLine(wifiHash(), lineNetNote == 1);
     lineNetNote = -1;
   }
   if (timeKnown()) {

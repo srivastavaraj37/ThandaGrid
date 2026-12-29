@@ -44,12 +44,12 @@ describe("a puck that is no longer reached", () => {
   it("is not called live once it has gone quiet, whatever the cloud still says", () => {
     expect(puckHeard(heard, 0, heard + 4_000)).toBe("heard");
     expect(puckHeard(heard, 0, heard + 12_000)).toBe("waiting");
-    expect(puckHeard(heard, 0, heard + 30_000)).toBe("gone");
+    expect(puckHeard(heard, 0, heard + 60_000)).toBe("gone");
     expect(puckHeard(heard, 0, heard + 600_000)).toBe("gone");
   });
   it("gets time to answer when the app has just been opened, but a saved \"online\" alone is never enough", () => {
     expect(puckHeard(0, heard, heard + 5_000)).toBe("waiting");
-    expect(puckHeard(0, heard, heard + 30_000)).toBe("gone");
+    expect(puckHeard(0, heard, heard + 60_000)).toBe("gone");
     expect(puckHeard(heard - 540_000, heard, heard + 2_000)).toBe("waiting");
   });
   it("never shows a 9 minute old reading as live right after opening the app", () => {

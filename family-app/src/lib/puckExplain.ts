@@ -51,7 +51,7 @@ export function explainPuck(t: Telemetry, nowMs: number, deg: (celsius: number) 
     case 'PRE_COOL':
       return { why: { key: 'puckNow.whyPreCool' }, next: planNext() };
     case 'PEAK':
-      return { why: { key: 'puckNow.whyPeak', params: own }, next: planNext() };
+      return { why: { key: t.setTemp > wish ? 'puckNow.whyPeak' : 'puckNow.whyPeakSame', params: own }, next: planNext() };
     case 'EVENT':
       return {
         why: { key: 'puckNow.whyEvent' },

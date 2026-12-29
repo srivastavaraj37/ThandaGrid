@@ -261,6 +261,7 @@ const LOCAL_FRESH_MS = 5000;
 const HI_MS = 10_000; // tells the puck an app is open: it answers, and stays quick
 const HI_FIRST_MS = 1500; // until the puck is heard, for the first half minute: one lost hello must not cost 10 s
 const HI_FIRST_FOR_MS = 30_000;
+const HI_LOST_MS = 3000; // the puck went silent: it may be starting again, and is found within seconds
 const LINE_FRESH_MS = 12_000;
 const SAVE_TURN_MS = 1500; // how long the website leaves a row to the phone
 const SAVED_POLL_MS = 15_000; // website copy: the newest reading saved in the cloud, while MQTT is blocked
@@ -533,7 +534,7 @@ export class MqttPuckTransport implements PuckTransport {
     this.hiTimer = setInterval(() => {
       const now = Date.now();
       const first = this.heardAt < this.askedAt && now - this.askedAt < HI_FIRST_FOR_MS;
-      if (first || now - this.hiAt >= HI_MS) this.sayHi();
+      if (first || now - this.hiAt >= (this.state === 'online' ? HI_MS : HI_LOST_MS)) this.sayHi();
     }, HI_FIRST_MS);
     const id = topicId(deviceId);
     // the direct link starts at once from the address the puck reported last time

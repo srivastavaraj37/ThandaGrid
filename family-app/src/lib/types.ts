@@ -89,6 +89,8 @@ export interface PuckNetwork {
   home: boolean;
   inUse: boolean;
   wrongPassword: boolean;
+  /** the family asked for it, but the puck does not see it (firmware 1.5.7+) */
+  notSeen?: boolean;
 }
 
 /** What the app sends to `thanda/{deviceId}/cmd`. */

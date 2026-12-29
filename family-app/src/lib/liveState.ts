@@ -66,8 +66,8 @@ export function directPollMs(fails: number, onlineThroughCloud: boolean): number
 
 /** While the app is open the puck is heard every few seconds, also without a sensor. Silent for this long: ask again. */
 export const PUCK_QUIET_MS = 12_000;
-/** Silent for this long it is not reached: switched off, or its network lets nothing through. */
-export const PUCK_GONE_MS = 30_000;
+/** Silent for this long it is not reached: longer than the puck needs to start again or to change its Wi-Fi. */
+export const PUCK_GONE_MS = 60_000;
 
 /**
  * Whether the puck itself is really there. The cloud's saved "online" is not enough: it can be left over from another
@@ -79,7 +79,7 @@ export function puckHeard(heardAt: number, askedAt: number, now: number): 'heard
 }
 
 /** Heard this short a while ago, the puck stays "online": the line may be opening again, and a tap waits for it and is sent. */
-export const PUCK_HOLD_MS = 45_000;
+export const PUCK_HOLD_MS = 20_000;
 /** Back in the app after a longer time: this long for the first answer before anything is called "connecting". */
 export const PUCK_RETURN_MS = 12_000;
 
