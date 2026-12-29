@@ -33,6 +33,7 @@ import { TemperatureHero } from '@/components/home/TemperatureHero';
 import { PowerToggle } from '@/components/home/PowerToggle';
 import { TemperatureStepper } from '@/components/home/TemperatureStepper';
 import { helpSetFor } from '@/lib/tg-logic';
+import { AcFanRow } from '@/components/home/AcFanRow';
 import { FanTip } from '@/components/home/FanTip';
 import { FeelRow } from '@/components/home/FeelRow';
 import { TimerRow } from '@/components/home/TimerRow';
@@ -47,8 +48,10 @@ export default function HomeScreen() {
     device,
     telemetry,
     connection,
+    puckLink,
     onlineSince,
     irHeard,
+    missedAt,
     puckStartingUntil,
     retryConnection,
     settings,
@@ -74,6 +77,9 @@ export default function HomeScreen() {
   // the website copy shows the request too, and says that only the family's phone can answer for the home
   const webCopy = Platform.OS === 'web' && !settings.mockMode;
   const stale = hasLast && view !== 'live' && !saved;
+  // back in the app: the newest reading is on its way, and a tap is already taken and delivered
+  const updating = stale && view === 'connecting' && connection === 'online';
+  const locked = saved || (stale && !updating);
   const showReading = view === 'live' || view === 'demo' || hasLast;
   const targetBlend = showReading ? warmth(telemetry.temp) : 0;
   const blend = useSharedValue(targetBlend);
@@ -123,7 +129,7 @@ export default function HomeScreen() {
               {settings.mockMode
                 ? t('home.demoBadge')
                 : view === 'live'
-                  ? `${t('home.liveBadge')} · ${t('home.puckOnline')}`
+                  ? `${t('home.liveBadge')} · ${t(puckLink ? `home.link_${puckLink}` : 'home.puckOnline')}`
                   : saved
                     ? t('home.puckOnline')
                     : t(view === 'connecting' ? (stale ? 'home.reconnectingBadge' : 'home.connectingBadge') : view === 'waiting' ? 'home.waitingBadge' : 'home.puckOffline')}
@@ -165,7 +171,7 @@ export default function HomeScreen() {
               humidity={telemetry.humidity}
               status={
                 stale && seen
-                  ? t(view === 'connecting' ? 'home.staleConnecting' : 'home.staleOffline', {
+                  ? t(view === 'connecting' ? 'home.staleConnecting' : view === 'waiting' ? 'home.staleWaiting' : 'home.staleOffline', {
                       time: formatClock(seen.getHours() * 60 + seen.getMinutes()),
                     })
                   : statusLine(telemetry, now, language, settings.unit)
@@ -199,7 +205,12 @@ export default function HomeScreen() {
               {irHeard.known ? t('home.remoteHeard', { brand: irHeard.proto }) : t('home.remoteHeardUnknown')}
             </T>
           ) : null}
-          {stale && view !== 'connecting' ? (
+          {missedAt && now - missedAt < 10_000 ? (
+            <T variant="caption" tone="peach" style={styles.gridHelpNote} accessibilityLiveRegion="assertive">
+              {t('home.notReceived')}
+            </T>
+          ) : null}
+          {stale && view === 'offline' ? (
             <Pressable onPress={retryConnection} accessibilityRole="button" accessibilityLabel={t('setup.retry')} hitSlop={8} style={styles.linkButton}>
               <T variant="button" tone="blue">
                 {t('setup.retry')}
@@ -240,12 +251,12 @@ export default function HomeScreen() {
         <View style={[styles.surface, { paddingBottom: tabBarSpace }]}>
           {showReading ? (
             <>
-          {stale || saved ? (
+          {locked ? (
             <T variant="caption" tone="muted" style={styles.staleNote}>
-              {t(saved ? 'home.savedControls' : 'home.staleControls')}
+              {t(saved ? 'home.savedControls' : view === 'waiting' ? 'home.waitingControls' : 'home.staleControls')}
             </T>
           ) : null}
-          <View pointerEvents={stale || saved ? 'none' : 'auto'} style={stale || saved ? styles.controlsOff : styles.controls} accessibilityElementsHidden={stale || saved}>
+          <View pointerEvents={locked ? 'none' : 'auto'} style={locked ? styles.controlsOff : styles.controls} accessibilityElementsHidden={locked}>
           <PowerToggle on={telemetry.acOn} onChange={setPower} />
           <TemperatureStepper
             value={displaySetTemp}
@@ -254,6 +265,7 @@ export default function HomeScreen() {
             max={maxDisplay}
             onChange={(value) => setSetTemp(fromDisplayTemp(value, settings.unit))}
           />
+          <AcFanRow telemetry={telemetry} />
           <FeelRow telemetry={telemetry} unit={settings.unit} onFeedback={feelFeedback} />
           <FanTip />
           <TimerRow telemetry={telemetry} onCancel={cancelTimer} />

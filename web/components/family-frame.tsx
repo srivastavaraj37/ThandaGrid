@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { FamilyAccount } from "@/components/family-account";
 import { HandPhone } from "@/components/site/hand-phone";
 import { SiteHeader } from "@/components/site/site-header";
 
@@ -50,10 +51,12 @@ export function FamilyFrame() {
       <main data-step={0} className="story relative min-h-0 flex-1 overflow-hidden">
         <div className="wrap grid h-full grid-rows-[auto_1fr] items-center gap-6 pt-8 lg:grid-rows-1 lg:pt-0 lg:grid-cols-[minmax(0,23rem)_1fr]">
           <div className="z-10 flex max-w-xl flex-col items-start gap-3 lg:gap-4">
-            <h1 className="m-0 text-3xl leading-tight font-semibold lg:text-5xl">The family app</h1>
-            <p className="m-0 lg:text-lg">Tap and scroll as you would on a phone. Choose the demo puck to look around without a device.</p>
-            <p className="m-0 opacity-80">With the demo puck the room is simulated, and the app says so.</p>
-            <p className="m-0 opacity-80">On your own phone, open this page and the app fills the screen.</p>
+            <FamilyAccount>
+              <h1 className="m-0 text-3xl leading-tight font-semibold lg:text-5xl">The family app</h1>
+              <p className="m-0 lg:text-lg">Tap and scroll as you would on a phone. Choose the demo puck to look around without a device.</p>
+              <p className="m-0 opacity-80">With the demo puck the room is simulated, and the app says so.</p>
+              <p className="m-0 opacity-80">On your own phone, open this page and the app fills the screen.</p>
+            </FamilyAccount>
           </div>
           <div className="relative h-full min-h-0 w-full">
             <HandPhone className="top-[3%] left-1/2 h-[112%] -translate-x-[36%]">
@@ -103,6 +106,7 @@ function LiveApp() {
       {size.scale > 0 && (
         <iframe
           ref={frame}
+          id="family-app"
           src={APP_URL}
           onLoad={onAppLoad}
           title="ThandaGrid family app"

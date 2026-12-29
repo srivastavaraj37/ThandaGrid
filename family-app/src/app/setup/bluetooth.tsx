@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Linking, StyleSheet, View } from 'react-native';
 import { bluetoothErrorKey } from '@/components/setup/errorKeys';
@@ -9,6 +9,7 @@ import { T } from '@/components/ui/T';
 import { useTranslation } from '@/i18n';
 import { config } from '@/lib/config';
 import { haptic } from '@/lib/haptics';
+import { puckOf } from '@/lib/rooms';
 import {
   connectPuck,
   connectPuckByMac,
@@ -16,6 +17,7 @@ import {
   findPuck,
   isSetupCancelled,
   setupFailureCode,
+  wakePuckBluetooth,
   type FoundPuck,
 } from '@/services/puckSetup';
 import { useApp } from '@/state/AppProvider';
@@ -26,7 +28,7 @@ type Status = 'searching' | 'found' | 'connecting' | 'connected' | 'idle';
 
 export default function SetupBluetoothScreen() {
   const { t } = useTranslation();
-  const { startDemo } = useApp();
+  const { startDemo, device, connection, wakeBluetooth } = useApp();
   const { deviceId, bleMac, setDevice, setConnection, markDemo } = useSetup();
   // mode=wifi: opened from Settings to change only the puck's Wi-Fi
   const { mode } = useLocalSearchParams<{ mode?: string }>();
@@ -38,7 +40,7 @@ export default function SetupBluetoothScreen() {
   const attemptRef = useRef(0);
   const controllerRef = useRef<AbortController | null>(null);
 
-  const run = useCallback(async () => {
+  const run = async () => {
     controllerRef.current?.abort();
     const controller = new AbortController();
     controllerRef.current = controller;
@@ -49,6 +51,10 @@ export default function SetupBluetoothScreen() {
     setNeedsPermission(false);
 
     try {
+      // a puck that is already online has its Bluetooth off: ask it over Wi-Fi to switch it on, while we look for it
+      const known = deviceId ?? (mode === 'wifi' && device.id !== 'none' ? puckOf(device) : null);
+      if (known) void wakePuckBluetooth(known, controller.signal);
+      if (known && connection === 'online' && known.toLowerCase() === puckOf(device).toLowerCase()) wakeBluetooth(); // and through the cloud
       // the QR code carries the puck's Bluetooth address: connect to it straight away, and only look for the
       // puck by name when it does not answer there
       let puck: FoundPuck | null = null;
@@ -85,13 +91,15 @@ export default function SetupBluetoothScreen() {
       setNeedsPermission(setupFailureCode(setupError) === 'permission');
       setStatus('idle');
     }
-  }, [bleMac, deviceId, setConnection, setDevice, t, wifiHref]);
+  };
 
   /* eslint-disable react-hooks/set-state-in-effect -- starting the scan on mount intentionally resets the screen state */
   useEffect(() => {
     void run();
     return () => controllerRef.current?.abort();
-  }, [run]);
+    // once, when the screen opens: the puck's real id, learned on the way, must not start a second connection
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   const statusLabel =
@@ -147,6 +155,9 @@ export default function SetupBluetoothScreen() {
               }}
             />
           </View>
+        ) : status === 'connected' ? (
+          // coming back to this page from the next one
+          <Button label={t('setup.continue')} fullWidth onPress={() => router.push(wifiHref)} />
         ) : undefined
       }>
       <View style={styles.waiting}>

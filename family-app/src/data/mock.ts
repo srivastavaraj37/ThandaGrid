@@ -1,4 +1,4 @@
-import type { DailyStat, DayPlan, Device, GridEvent, Telemetry } from '@/lib/types';
+import type { DailyStat, DayPlan, Device, GridEvent, PuckNetwork, Telemetry } from '@/lib/types';
 
 export const MOCK_DEVICES: Device[] = [
   {
@@ -39,6 +39,13 @@ export const INITIAL_TELEMETRY: Telemetry = {
   overrideUntil: null,
   ts: Date.now(),
 };
+
+/** Demo puck: the Wi-Fi networks page has something to show. */
+export const DEMO_NETWORKS: PuckNetwork[] = [
+  { name: 'Home Wi-Fi', home: true, inUse: true, wrongPassword: false },
+  { name: 'Phone hotspot 1', home: false, inUse: false, wrongPassword: false },
+  { name: 'Phone hotspot 2', home: false, inUse: false, wrongPassword: false },
+];
 
 export const MOCK_TELEMETRY_BY_DEVICE: Record<string, Telemetry> = {
   'puck-living': INITIAL_TELEMETRY,

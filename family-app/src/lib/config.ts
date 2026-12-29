@@ -15,6 +15,9 @@ export const config = {
   mqttPassword: (process.env.EXPO_PUBLIC_MQTT_PASSWORD ?? '').trim(),
   /** Base URL for web API routes (e.g. Saathi). Empty means same-origin/not configured. */
   apiBase: real(process.env.EXPO_PUBLIC_API_BASE).replace(/\/$/, ''),
+  /** the live line over port 443 (lib/liveLine.ts); both values are public ones, and without them it stays off */
+  lineUrl: real(process.env.EXPO_PUBLIC_SUPABASE_URL).replace(/\/$/, ''),
+  lineKey: (process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '').trim(),
   firebase: {
     apiKey: (process.env.EXPO_PUBLIC_FIREBASE_API_KEY ?? '').trim(),
     authDomain: (process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN ?? '').trim(),

@@ -1,6 +1,9 @@
 // The real ThandaPuck POSTs one telemetry row per minute here (and events as they happen).
-// Auth: shared secret in the "x-tg-secret" header. Values are stored exactly as sent, never edited.
+// Auth: shared secret in the "x-tg-secret" header. While a family app is open the app hands the puck's row in for it
+// (the puck then keeps its live line open): "x-tg-sign" is the puck's own signature of the row, made with the same secret,
+// which the app never has. Values are stored exactly as sent, never edited.
 
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { config } from "@/lib/config";
 import { isTelemetry, type DeviceEvent } from "@/lib/contract";
 import { saveEventOnce } from "@/lib/server/answers";
@@ -13,15 +16,23 @@ export const dynamic = "force-dynamic";
 
 const EVENT_TYPES = new Set(["IR_SENT", "USER_OVERRIDE", "COMFORT_GUARD", "EVENT_START", "EVENT_END", "BOOT", "FEEL_HOT", "EVENT_REPLY", "SENSOR_ERROR", "SENSOR_OK",
   // firmware 0.8+: comfort learning, timers and the cloud profile (the cloud comfort model learns from LEARNED)
-  "FEEDBACK", "LEARNED", "LEARN_RESET", "BACK_TO_PLAN", "TIMER", "PROFILE", "RULE_HELD", "PAIRED", "ROOM", "COOL_FAST", "COOL_DONE"]);
+  "FEEDBACK", "LEARNED", "LEARN_RESET", "BACK_TO_PLAN", "TIMER", "PROFILE", "RULE_HELD", "PAIRED", "ROOM", "COOL_FAST", "COOL_DONE", "ROOM_PACE"]);
+
+function signedByPuck(text: string, sign: string | null, secret: string): boolean {
+  if (!sign || !/^[0-9a-f]{64}$/.test(sign)) return false;
+  return timingSafeEqual(createHmac("sha256", secret).update(text).digest(), Buffer.from(sign, "hex"));
+}
 
 export async function POST(req: Request) {
   const secret = process.env.TELEMETRY_SECRET;
-  if (!secret || req.headers.get("x-tg-secret") !== secret) return json(req, { error: "unauthorized" }, 401);
+  const text = await req.text();
+  const signed = !!secret && signedByPuck(text, req.headers.get("x-tg-sign"), secret);
+  if (!secret || (!signed && req.headers.get("x-tg-secret") !== secret)) return json(req, { error: "unauthorized" }, 401);
 
   let body: Record<string, unknown>;
   try {
-    body = await req.json();
+    body = JSON.parse(text);
+    if (!body || typeof body !== "object") throw new Error();
   } catch {
     return json(req, { error: "invalid JSON" }, 400);
   }
@@ -44,7 +55,10 @@ export async function POST(req: Request) {
     if (body.roomC < -10 || body.roomC > 60 || body.roomRH < 0 || body.roomRH > 100) {
       return json(req, { error: "sensor value out of range" }, 422);
     }
-    await serverInsert("telemetry", telemetryToRow(deviceId, body));
+    const row = telemetryToRow(deviceId, body);
+    // two apps may hand in the same reading
+    const same = signed ? await serverSelect(`telemetry?select=ts&device_id=eq.${deviceId}&ts=eq.${encodeURIComponent(row.ts)}&limit=1`) : [];
+    if (!same.length) await serverInsert("telemetry", row);
     return json(req, { ok: true });
   } catch (err) {
     return json(req, { error: (err as Error).message }, 503);

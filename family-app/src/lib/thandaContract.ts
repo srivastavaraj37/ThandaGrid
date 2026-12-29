@@ -75,6 +75,27 @@ export interface PuckTelemetry {
   profN?: number;
   /** firmware 0.9.4+: the room whose remote and learning the puck uses now */
   room?: number;
+  /** firmware 1.3.0+, the AC's own fan. fanCtl: 2 = any speed (known brand), 1 = with extra taught signals, 0 = no */
+  fanCtl?: number;
+  /** what the last signal really carried: 0 left to the AC, 1 low, 2 medium, 3 high */
+  acFan?: number;
+  /** the family's own choice on Home: 0 auto, 1 low, 2 medium, 3 high */
+  fanSet?: number;
+  /** temperatures a taught remote can also send with the fan on low / on high */
+  fanL?: number[];
+  fanH?: number[];
+  /** only while the puck listens for a fan signal: presses heard since the last save */
+  fanHeard?: number;
+  /** the answer to the last FAN_SAVE, and a number that grows with each answer */
+  fanSeq?: number;
+  fanRes?: string;
+  /** minutes this room needs for 1 C, measured by the puck: cooling with the AC on, warming after it goes off */
+  coolMin?: number;
+  warmMin?: number;
+  /** firmware 1.4.0+: the ids of the last commands it carried out, newest last */
+  ack?: string[];
+  /** firmware 1.5.0+: saved Wi-Fi networks for 40 s after a WIFI_ command: name, home, in use, password refused */
+  nets?: { s?: unknown; h?: unknown; on?: unknown; bad?: unknown }[];
 }
 
 /** App -> puck. SET is the family choosing a temperature: held for 2 hours, like their own remote. */
@@ -98,6 +119,21 @@ export type PuckCmd =
   | { type: 'ROOM'; room: number }
   /** firmware 0.9.7+: nothing but the signed time, for a puck that has no clock */
   | { type: 'TIME' }
+  /** firmware 1.4.0+: an app is open. The puck answers and keeps its radio awake for quick commands */
+  | { type: 'HI'; now?: boolean }
+  /** firmware 1.5.1+: restart with Bluetooth setup on */
+  | { type: 'BLUETOOTH' }
+  /** firmware 1.3.0+: listen for extra fan signals of a taught remote; presses are not commands meanwhile */
+  | { type: 'FAN_TEACH'; on: boolean }
+  /** the family's own AC fan speed: 0 auto, 1 low, 2 medium, 3 high */
+  | { type: 'FAN'; f: 0 | 1 | 2 | 3 }
+  /** keep the last press heard as temperature t with the AC fan low (1) or high (3) */
+  | { type: 'FAN_SAVE'; t: number; f: 1 | 3 }
+  /** firmware 1.5.0+: the Wi-Fi networks the puck knows. p is the password, locked with the pairing key (lib/lockText) */
+  | { type: 'WIFI_LIST' }
+  | { type: 'WIFI_ADD'; ssid: string; home: boolean; n: string; p: string }
+  | { type: 'WIFI_FORGET'; ssid: string }
+  | { type: 'WIFI_KIND'; ssid: string; home: boolean }
   | { type: 'EVENT_REPLY'; accept: boolean }
   /** firmware 1.0.1+: the DISCOM request passed on by the app when MQTT is blocked */
   | { type: 'DR'; active: boolean; start: number; end: number }
@@ -114,6 +150,9 @@ export interface DrMessage {
 }
 
 export const FAN_FROM_PUCK: Record<number, FanSpeed> = { 0: 'off', 1: 'low', 2: 'medium' };
+
+const num = (x: unknown) => (typeof x === 'number' ? x : undefined);
+const nums = (x: unknown) => (Array.isArray(x) ? x.filter((c): c is number => typeof c === 'number') : undefined);
 
 export function isPuckTelemetry(x: unknown): x is PuckTelemetry {
   const t = x as PuckTelemetry;
@@ -158,6 +197,21 @@ export function fromPuckTelemetry(raw: PuckTelemetry, previousOverrideUntil: num
     profAt: typeof raw.profAt === 'number' && raw.profAt > 0 ? raw.profAt : undefined,
     profN: typeof raw.profN === 'number' ? raw.profN : undefined,
     room: typeof raw.room === 'number' ? raw.room : undefined,
+    fanCtl: num(raw.fanCtl),
+    acFan: num(raw.acFan),
+    fanSet: num(raw.fanSet),
+    fanLow: nums(raw.fanL),
+    fanHigh: nums(raw.fanH),
+    fanHeard: num(raw.fanHeard),
+    fanSeq: num(raw.fanSeq),
+    fanRes: typeof raw.fanRes === 'string' ? raw.fanRes : undefined,
+    coolMin: num(raw.coolMin),
+    warmMin: num(raw.warmMin),
+    nets: Array.isArray(raw.nets)
+      ? raw.nets
+          .filter((n) => !!n && typeof n.s === 'string' && n.s !== '')
+          .map((n) => ({ name: n.s as string, home: !!n.h, inUse: !!n.on, wrongPassword: !!n.bad }))
+      : undefined,
     puckClock: raw.ts > 0,
     live: true,
   };

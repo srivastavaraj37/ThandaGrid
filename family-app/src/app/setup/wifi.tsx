@@ -124,7 +124,7 @@ export default function SetupWifiScreen() {
       // keeping the Wi-Fi the puck is already on: nothing is sent, so nothing can fail
       if (keep) setWifi(keep, wifiPassword ?? '');
       else {
-        await provisionWifi(puckId, ssid, secret, controller.signal);
+        await provisionWifi(puckId, ssid, secret, controller.signal, way === 'hotspot');
         setWifi(ssid, secret);
       }
       haptic.confirm();

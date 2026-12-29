@@ -11,6 +11,7 @@ import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.AutomaticGainControl
 import android.media.audiofx.NoiseSuppressor
 import android.util.Base64
 import expo.modules.kotlin.modules.Module
@@ -18,6 +19,7 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import kotlin.concurrent.thread
 import kotlin.math.abs
 import kotlin.math.log10
+import kotlin.math.sqrt
 
 /**
  * A conversation with Saathi: the microphone stays open while Saathi speaks, and the phone's echo cancelling takes
@@ -43,7 +45,7 @@ class TalkAudioModule : Module() {
       if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
         return@AsyncFunction false
       }
-      val opened = OpenMic.open { level -> sendEvent("level", mapOf("level" to level)) } ?: return@AsyncFunction false
+      val opened = OpenMic.open { level, tone -> sendEvent("level", mapOf("level" to level, "tone" to tone)) } ?: return@AsyncFunction false
       mic = opened
       takeFocus()
       true
@@ -108,14 +110,17 @@ class TalkAudioModule : Module() {
   }
 }
 
-/** The open microphone: a loudness reading every 100 ms, and the last half minute of sound in memory. */
-private class OpenMic private constructor(private val record: AudioRecord, private val onLevel: (Double) -> Unit) {
+/** The open microphone: every 100 ms how loud it is and how much it sounds like a voice, and the last half minute of sound in memory. */
+private class OpenMic private constructor(private val record: AudioRecord, private val onLevel: (Double, Double) -> Unit) {
   private val ring = ShortArray(TalkAudioModule.RATE_IN * 30)
   private var written = 0L
   private val effects = listOfNotNull(
     if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(record.audioSessionId) else null,
     if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(record.audioSessionId) else null
   )
+
+  // The phone's own volume control lifts a far TV to the level of a near voice: off, so near and far stay apart.
+  private val gain = if (AutomaticGainControl.isAvailable()) AutomaticGainControl.create(record.audioSessionId) else null
 
   @Volatile
   private var open = true
@@ -141,8 +146,39 @@ private class OpenMic private constructor(private val record: AudioRecord, priva
           peak = maxOf(peak, abs(s.toInt()))
         }
       }
-      onLevel(if (peak == 0) -160.0 else 20 * log10(peak / 32767.0))
+      onLevel(if (peak == 0) -160.0 else 20 * log10(peak / 32767.0), tone(block))
     }
+  }
+
+  /**
+   * How clear a tone between 80 and 400 Hz is in this sound, 0 to 1: a voice repeats itself that often, a bang, a tap
+   * or a fan does not. Measured in the two halves, because a voice moves up and down.
+   */
+  private fun tone(block: ShortArray): Double {
+    val half = FloatArray(block.size / 4) // 50 ms at 8 kHz
+    var best = 0.0
+    for (part in 0..1) {
+      val from = part * block.size / 2
+      var mean = 0f
+      for (i in half.indices) {
+        half[i] = (block[from + 2 * i] + block[from + 2 * i + 1]) / 2f
+        mean += half[i]
+      }
+      mean /= half.size
+      for (i in half.indices) half[i] -= mean
+      for (lag in 20..100) {
+        var both = 0.0
+        var a = 1.0
+        var b = 1.0
+        for (i in 0 until half.size - lag) {
+          both += half[i] * half[i + lag]
+          a += half[i] * half[i]
+          b += half[i + lag] * half[i + lag]
+        }
+        best = maxOf(best, both / sqrt(a * b))
+      }
+    }
+    return best
   }
 
   fun last(ms: Int): ShortArray = synchronized(ring) {
@@ -158,12 +194,13 @@ private class OpenMic private constructor(private val record: AudioRecord, priva
     }
     reader.join(500)
     effects.forEach { it.release() }
+    gain?.release()
     record.release()
   }
 
   companion object {
     @SuppressLint("MissingPermission")
-    fun open(onLevel: (Double) -> Unit): OpenMic? {
+    fun open(onLevel: (Double, Double) -> Unit): OpenMic? {
       val mono = AudioFormat.CHANNEL_IN_MONO
       val pcm = AudioFormat.ENCODING_PCM_16BIT
       val size = maxOf(AudioRecord.getMinBufferSize(TalkAudioModule.RATE_IN, mono, pcm), TalkAudioModule.RATE_IN)
@@ -179,6 +216,7 @@ private class OpenMic private constructor(private val record: AudioRecord, priva
       }
       val mic = OpenMic(record, onLevel)
       mic.effects.forEach { it.enabled = true }
+      mic.gain?.enabled = false
       return try {
         record.startRecording()
         if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) throw IllegalStateException("busy")
@@ -186,6 +224,7 @@ private class OpenMic private constructor(private val record: AudioRecord, priva
         mic
       } catch (_: IllegalStateException) {
         mic.effects.forEach { it.release() }
+        mic.gain?.release()
         record.release()
         null
       }

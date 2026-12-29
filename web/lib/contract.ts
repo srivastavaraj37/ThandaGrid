@@ -41,7 +41,7 @@ export interface Telemetry {
 }
 
 export type DeviceEventType = "IR_SENT" | "USER_OVERRIDE" | "COMFORT_GUARD" | "EVENT_START" | "EVENT_END" | "BOOT" | "FEEL_HOT" | "EVENT_REPLY" | "SENSOR_ERROR" | "SENSOR_OK"
-  | "FEEDBACK" | "LEARNED" | "LEARN_RESET" | "BACK_TO_PLAN" | "TIMER" | "PROFILE" | "RULE_HELD" | "PAIRED" | "ROOM" | "COOL_FAST" | "COOL_DONE";
+  | "FEEDBACK" | "LEARNED" | "LEARN_RESET" | "BACK_TO_PLAN" | "TIMER" | "PROFILE" | "RULE_HELD" | "PAIRED" | "ROOM" | "COOL_FAST" | "COOL_DONE" | "ROOM_PACE";
 export interface DeviceEvent {
   ts: number;
   type: DeviceEventType;

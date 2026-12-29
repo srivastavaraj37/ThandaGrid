@@ -4,7 +4,7 @@ import { ArrowLeft, Info, Keyboard, Menu, X } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { isDiscomApp } from "@/lib/config";
 import { SHORTCUTS_OPEN } from "@/lib/shortcuts";
@@ -15,6 +15,19 @@ import { PAGES } from "./pages";
 export function SiteHeader({ className, account }: { className?: string; account?: React.ReactNode }) {
   const path = (usePathname() || "/").replace(/(.)\/$/, "$1");
   const [open, setOpen] = useState(false);
+  // families can sign in on the family app's page; the session is the app's own (family-app/src/services/phoneAuth.ts)
+  const [home, setHome] = useState<"Sign in" | "My home" | null>(null);
+  useEffect(() => {
+    if (!process.env.NEXT_PUBLIC_FAMILY_LOGIN) return;
+    const look = () => setHome(localStorage.getItem("tg.web.session") ? "My home" : "Sign in");
+    look();
+    window.addEventListener("storage", look);
+    window.addEventListener("tg-app", look);
+    return () => {
+      window.removeEventListener("storage", look);
+      window.removeEventListener("tg-app", look);
+    };
+  }, []);
   const on = (href: string) => path === href || (href === "/discom" && path.startsWith("/discom/"));
   const inner = path !== "/" && path !== "/discom";
 
@@ -67,6 +80,11 @@ export function SiteHeader({ className, account }: { className?: string; account
             </button>
           )}
           <ThemeToggle />
+          {!isDiscomApp && !account && home && path !== "/home" && (
+            <Link href="/home" className="ml-1 flex min-h-11 items-center rounded-md px-3 font-semibold whitespace-nowrap text-ink no-underline hover:bg-surface-2 max-sm:hidden">
+              {home}
+            </Link>
+          )}
           {!isDiscomApp && !account && (
             <Link href={path === "/order" ? "#order" : "/order"} className="btn btn-main max-sm:px-3.5 sm:ml-2 max-lg:mr-1">
               Order

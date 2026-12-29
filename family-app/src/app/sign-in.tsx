@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { router } from 'expo-router';
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { Screen } from '@/components/layout/Screen';
 import { Button } from '@/components/ui/Button';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
@@ -45,7 +45,10 @@ export default function SignInScreen() {
   const { signIn, startDemo, flags } = useApp();
   // the demo build accepts any number and code; the web copy cannot use native phone sign-in
   const demoBuild = config.useMock;
-  const canUsePhone = demoBuild || nativePhoneAuth;
+  const onWeb = Platform.OS === 'web' && !demoBuild;
+  // on a laptop the website has its own form beside the phone: not a second one inside it
+  const besideForm = onWeb && nativePhoneAuth && window.parent !== window;
+  const canUsePhone = demoBuild || (nativePhoneAuth && !besideForm);
 
   const [method, setMethod] = useState<'phone' | 'email'>('email');
   const [email, setEmail] = useState('');
@@ -230,9 +233,9 @@ export default function SignInScreen() {
           <T variant="caption" tone="blue">
             {t('signIn.title')}
           </T>
-          <T variant="title">{t('signIn.webOnlyTitle')}</T>
+          <T variant="title">{t(besideForm ? 'signIn.besideTitle' : 'signIn.webOnlyTitle')}</T>
           <T variant="body" tone="muted">
-            {t('signIn.webOnlyBody')}
+            {t(besideForm ? 'signIn.besideBody' : 'signIn.webOnlyBody')}
           </T>
         </View>
         {demoButton}
@@ -256,7 +259,7 @@ export default function SignInScreen() {
         </T>
       </View>
 
-      {step === 'phone' ? (
+      {step === 'phone' && !onWeb ? (
         <View style={styles.method}>
           <SegmentedControl
             options={[

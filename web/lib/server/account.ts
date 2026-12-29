@@ -53,14 +53,17 @@ export async function verifyIdToken(
   }
 }
 
+/** The Firebase project families sign in to. Checking a sign-in needs its name only, no secret key. */
+const signInProject = () => serviceAccount()?.project_id || process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID || null;
+
 export const accountConfigured = () =>
-  !!serviceAccount() && !!process.env.NEXT_PUBLIC_SUPABASE_URL && !!process.env.SUPABASE_SERVICE_ROLE_KEY;
+  !!signInProject() && !!process.env.NEXT_PUBLIC_SUPABASE_URL && !!process.env.SUPABASE_SERVICE_ROLE_KEY;
 
 /** The account id for this request's "Authorization: Bearer <Firebase ID token>", or null. */
 export async function accountFromRequest(req: Request): Promise<string | null> {
-  const sa = serviceAccount();
+  const project = signInProject();
   const token = /^Bearer (.+)$/.exec(req.headers.get("authorization") || "")?.[1];
-  return sa && token ? verifyIdToken(token, sa.project_id) : null;
+  return project && token ? verifyIdToken(token, project) : null;
 }
 
 function storage() {
@@ -98,4 +101,30 @@ export async function saveAccount(uid: string, data: unknown): Promise<void> {
     res = await put();
   }
   if (!res.ok) throw new Error(`account save ${res.status}`);
+}
+
+/** How long a scanned code waits for its browser. */
+export const LINK_MS = 5 * 60_000;
+export interface LinkBox {
+  id: string;
+  /** locked by the phone with the secret in the QR code: this server cannot open it */
+  box: string;
+  at: number;
+}
+
+export const linkBoxOk = (d: unknown): d is { id: string; box: string } => {
+  const { id, box } = (d ?? {}) as Record<string, unknown>;
+  return typeof id === "string" && /^[0-9a-f]{16}$/.test(id) && typeof box === "string" && /^[0-9a-f]{1,64}\.[0-9a-f]{2,4000}\.[0-9a-f]{64}$/.test(box);
+};
+
+/** What a phone left for a browser of the same account; one at a time. */
+export const saveLink = (uid: string, d: { id: string; box: string }) => saveAccount(`${uid}.link`, { id: d.id, box: d.box, at: Date.now() } satisfies LinkBox);
+
+/** Handed out once, and only to the browser whose code was scanned. */
+export async function takeLink(uid: string, id: string): Promise<string | null> {
+  const left = (await loadAccount(`${uid}.link`)) as LinkBox | null;
+  if (!left || left.id !== id || Date.now() - left.at > LINK_MS) return null;
+  const { base, headers } = storage();
+  await fetch(`${base}/object/${BUCKET}/${uid}.link.json`, { method: "DELETE", headers }).catch(() => undefined);
+  return left.box;
 }

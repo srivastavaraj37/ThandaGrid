@@ -5,6 +5,8 @@
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { fromHex, hmacSha256Hex } from '@/lib/hmac';
+import { lineTopic } from '@/lib/liveLine';
+import { lockText } from '@/lib/lockText';
 
 const STORE = 'tg.puckKeys.v1';
 let keys: Record<string, string> = {};
@@ -30,7 +32,28 @@ export async function savePuckKey(deviceId: string, keyHex: string): Promise<voi
   await AsyncStorage.setItem(STORE, JSON.stringify(keys)).catch(() => undefined);
 }
 
+/** The keys of this home's pucks, to link a browser with (services/browserLink.ts). */
+export async function pairingKeys(deviceIds: string[]): Promise<Record<string, string>> {
+  await loadPuckKeys();
+  return Object.fromEntries(deviceIds.map(norm).filter((id) => keys[id]).map((id) => [id, keys[id]]));
+}
+
 export const hasPuckKey = (deviceId: string) => !!keys[norm(deviceId)];
+
+/** The puck's channel on the live line over port 443; null when this phone is not paired with it. */
+export function lineTopicFor(deviceId: string): string | null {
+  const key = keys[norm(deviceId)];
+  return key ? lineTopic(key) : null;
+}
+
+/** A Wi-Fi password only this puck can read; null when this phone is not paired with it. */
+export function lockForPuck(deviceId: string, text: string): { n: string; p: string } | null {
+  const key = keys[norm(deviceId)];
+  if (!key) return null;
+  const part = () => Math.floor(Math.random() * 0x100000000).toString(16).padStart(8, '0');
+  const n = Date.now().toString(16).padStart(12, '0') + part() + part();
+  return { n, p: lockText(key, n, text) };
+}
 
 /** Signed bodies for each paired puck, for a link that knows the puck only by its address. */
 export function signForAnyPuck(payload: Record<string, unknown>): string[] {

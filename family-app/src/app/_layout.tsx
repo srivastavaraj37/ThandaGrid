@@ -12,6 +12,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { AppKeyboardProvider } from '@/components/layout/AppKeyboardProvider';
 import { StyleSheet } from 'react-native';
 import { fontFamily, useColors, ThemeProvider, useTheme } from '@/theme';
+import { WebBridge } from '@/components/web/WebBridge';
 import { SETUP_HREF } from '@/lib/routes';
 import { AppProvider, useApp } from '@/state/AppProvider';
 
@@ -34,6 +35,7 @@ export default function RootLayout() {
       <AppKeyboardProvider>
         <AppProvider>
           <ThemedApp fontsLoaded={fontsLoaded} />
+          <WebBridge />
         </AppProvider>
       </AppKeyboardProvider>
     </GestureHandlerRootView>
@@ -87,7 +89,10 @@ function AppGate({ fontsLoaded }: { fontsLoaded: boolean }) {
           <Stack.Screen name="plan" />
           <Stack.Screen name="grid-requests" />
           <Stack.Screen name="rooms" />
+          <Stack.Screen name="wifi" />
+          <Stack.Screen name="link" />
           <Stack.Screen name="demo" />
+          <Stack.Screen name="fan" />
         </Stack.Protected>
       </Stack>
     </>

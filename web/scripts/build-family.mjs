@@ -24,6 +24,15 @@ const env = { ...process.env, NODE_OPTIONS: "--max-old-space-size=2048", EXPO_PU
 if (!live) {
   // Expo does not override variables that are already set, so these win over family-app/.env.local.
   Object.assign(env, { EXPO_PUBLIC_USE_MOCK: "true", EXPO_PUBLIC_MQTT_URL: "", EXPO_PUBLIC_MQTT_USERNAME: "", EXPO_PUBLIC_MQTT_PASSWORD: "" });
+  // nothing of the live line or the sign-in either: no key of any kind belongs in the copy kept in git
+  for (const k of ["SUPABASE_URL", "SUPABASE_ANON_KEY", "FIREBASE_API_KEY", "FIREBASE_AUTH_DOMAIN", "FIREBASE_PROJECT_ID", "FIREBASE_APP_ID", "FIREBASE_MESSAGING_SENDER_ID", "FIREBASE_STORAGE_BUCKET"]) env[`EXPO_PUBLIC_${k}`] = "";
+}
+if (live) {
+  // the live line over port 443 uses the website's own Supabase address and public key
+  env.EXPO_PUBLIC_SUPABASE_URL ||= process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
+  env.EXPO_PUBLIC_SUPABASE_ANON_KEY ||= process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
+  // an empty value would hide the one in family-app/.env.local
+  for (const k of ["EXPO_PUBLIC_SUPABASE_URL", "EXPO_PUBLIC_SUPABASE_ANON_KEY"]) if (!env[k]) delete env[k];
 }
 console.log(live ? "Live build (EXPO_PUBLIC_* from the environment)" : "Safe build: Demo puck, no MQTT credentials");
 

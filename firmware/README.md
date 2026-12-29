@@ -7,6 +7,7 @@ ThandaPuck/
   ThandaPuck.ino      production sketch: sensor, IR send/receive, Wi-Fi, MQTT over TLS, HTTP telemetry, demo mode
   tg_config.h         board pins, sensor, IR, OLED and DEMO_MODE switches (one place)
   secrets.example.h   copy to secrets.h (git-ignored) and fill in Wi-Fi, MQTT and API values
+  tg_line.h           the live line over port 443, used when a router blocks the MQTT ports (tests: ../test_line.cpp)
   ca_cert.h           MQTT_ROOT_CA: DigiCert Global Root G2 for EMQX Cloud (8883); HTTPS_ROOT_CA: ISRG Root X1 for Vercel
   emqxsl-ca.crt       the EMQX CA certificate as downloaded (same as MQTT_ROOT_CA)
 test_logic.cpp        23 unit tests for tg_logic.h
@@ -32,11 +33,19 @@ g++ -std=c++17 test_logic.cpp -o t && ./t        # 23 of 23 tests passed
 4. Upload and open the serial monitor at 115200. You should see `[sensor] DHT11 on GPIO 33`, `[mqtt] connected` and
    a line every minute.
 
+The puck keeps up to six Wi-Fi networks: the home Wi-Fi and the family's phone hotspots (app: Settings, Wi-Fi networks).
+When one is gone it looks around once and joins the home Wi-Fi, or else the strongest saved hotspot. While nobody uses the
+app it also goes back to the home Wi-Fi, or leaves a network without internet. Passwords stay on the puck; one sent from the
+app is locked with the pairing key (`tg_wifi.h`, tests in `test_wifi.cpp`). The app sends every command straight over the same Wi-Fi and through
+the cloud at once; the puck acts on the first copy and ignores the second.
+
 Bluetooth setup is on after power-up and while the app is connected; 1 minute after Wi-Fi works with no app
 connected it switches off, because Bluetooth and TLS do not fit in the ESP32's memory together (with Bluetooth on,
 every TLS handshake fails). MQTT and HTTPS start right after. It also switches off 20 seconds after the app's last setup step (the beep test),
-and when a connected phone has sent nothing for 3 minutes. The app reads the puck's id from its Bluetooth name
-(`ThandaPuck-tgpuck-01`), so no QR code is needed. Hold BOOT for 3 seconds to restart with Bluetooth setup on. Do not pair the puck
+and when a connected phone has sent nothing and no remote was pressed for 3 minutes. The app reads the puck's id from its Bluetooth name
+(`ThandaPuck-tgpuck-01`), so no QR code is needed. When a puck that is already
+online is set up again, the app asks it over Wi-Fi to restart with Bluetooth on (firmware 1.2.1); holding BOOT for 3 seconds
+does the same. Do not pair the puck
 in the phone's Bluetooth settings; the family app connects to it itself.
 
 Or with PlatformIO: `pio run -e devkit -t upload`.
@@ -76,3 +85,17 @@ pause after 5 minutes without a valid reading.
 3. Press Play: 1 second = 1 minute from 5:20 PM. The AC starts at 24 C and goes to 26 C at 7 PM.
    Red button = DISCOM asks for help and the family says yes (27 C from 6:30 PM to midnight).
    Blue button = the family sets 16 C: the AC cools fast. Lower the DHT22 to 24 C and the puck holds the room there.
+
+## AC fan and room speed (firmware 1.3.0)
+
+- `tg_fan.h` chooses the AC's own fan: high to cool fast, low in damp air, medium in the evening peak. When the family
+  chose a temperature themselves, the fan is left alone. The temperature rules in `tg_logic.h` are unchanged.
+- A known brand gets the speed directly. A taught remote needs extra signals (app: Settings, AC fan speed): a
+  temperature with the fan on low or high. They are stored beside the taught signals, never over them.
+- The family can choose Auto, Low, Medium or High on Home (`{"type":"FAN","f":0..3}`). Their choice stays until they pick
+  Auto or use their own remote.
+- An automatic signal that only changes the fan is sent at most every 15 minutes and never from 11 PM to 7 AM, because the AC beeps.
+- The puck measures how many minutes this room needs for 1 C (cooling, and warming after the AC goes off). No room size
+  has to be typed in. The app shows it; the rules do not use it.
+- No energy saving is claimed for the fan: there is no power meter on the puck.
+- Tests: `g++ -std=c++17 test_fan.cpp -o t && ./t` (21 checks).

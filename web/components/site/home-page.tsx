@@ -29,6 +29,36 @@ const SUMMER = [
   { label: "With ThandaGrid, for a family that likes 24 °C", kwh: 668 },
 ];
 
+const WHY = [
+  ["Starts from your family", "It learns the temperature you like. There is no single fixed setting for every home."],
+  ["Decides inside the puck", "The comfort rules keep running without internet."],
+  ["No new peak at 11 PM", "Homes come back at different minutes, not all together."],
+  ["You can always say no", "From the app or your own remote, at any time."],
+  ["For the split AC you own", "The app speaks English, Hindi and Tamil."],
+];
+
+/** What each level could share. Nothing here is connected today, and the page says so. */
+const SCHNEIDER = [
+  {
+    level: "Home",
+    product: "Wiser",
+    does: "Smart home control, including an IR controller for ACs.",
+    adds: "An evening comfort plan, and a way for the home to help the grid.",
+  },
+  {
+    level: "Feeder",
+    product: "PowerLogic meters",
+    does: "Measure the real load on a feeder.",
+    adds: "A lower evening peak that the meter can check, before and after.",
+  },
+  {
+    level: "Power company",
+    product: "EcoStruxure ADMS and DERMS",
+    does: "Show which feeder is under strain.",
+    adds: "Homes on that feeder that can be asked for help, and can say no.",
+  },
+];
+
 const h2 = "m-0 text-3xl leading-[1.1] font-semibold text-balance md:text-[2.75rem]";
 
 export function HomePage() {
@@ -198,6 +228,41 @@ export function HomePage() {
           </div>
         </section>
 
+        <section aria-labelledby="why" className="rise-in wrap grid gap-12 pt-20 md:grid-cols-[6fr_5fr] md:gap-20 md:pt-28">
+          <div>
+            <h2 id="why" className={h2}>
+              Why ThandaGrid
+            </h2>
+            <dl className="m-0 mt-8">
+              {WHY.map(([k, v]) => (
+                <div key={k} className="lit -mx-3 grid gap-x-8 border-t border-line px-3 py-4 sm:grid-cols-[13rem_1fr]">
+                  <dt className="text-lg font-semibold">{k}</dt>
+                  <dd className="m-0 text-ink-soft">{v}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+          <div className="self-end bg-brand-soft p-6 text-brand-ink md:p-8">
+            <h3 className="m-0 text-xl font-semibold text-balance">Savings last only if people stay comfortable</h3>
+            <p className="m-0 mt-3">
+              In a trial with 930 homes in Delhi and Mumbai, appliances were switched off remotely for short events. Household demand fell
+              8.5%.
+            </p>
+            <p className="m-0 mt-6">
+              <b className="block text-4xl leading-none font-semibold md:text-5xl">73% to 45%</b>
+              <span className="mt-2 block">
+                That is how far the share of homes taking part fell during an event, because families overrode it. So we start with comfort.
+              </span>
+            </p>
+            <p className="m-0 mt-6 text-sm">
+              International Growth Centre policy brief, 2024,{" "}
+              <a href="https://mx.ibtimes.com/india-virtual-power-plant-flock-energy-5343" target="_blank" rel="noreferrer" className="underline underline-offset-4">
+                as reported by IBTimes
+              </a>
+            </p>
+          </div>
+        </section>
+
         <section aria-labelledby="discom" className="rise-in wrap pt-20 md:pt-28">
           <div className="grid items-end gap-6 md:grid-cols-2 md:gap-20">
             <h2 id="discom" className={h2}>
@@ -230,6 +295,36 @@ export function HomePage() {
               className="hidden h-auto w-full dark:block"
             />
           </Link>
+        </section>
+
+        <section aria-labelledby="schneider" className="rise-in wrap pt-20 md:pt-28">
+          <div className="grid items-end gap-6 md:grid-cols-2 md:gap-20">
+            <h2 id="schneider" className={h2}>
+              How it can work with Schneider Electric
+            </h2>
+            <p className="m-0 text-lg">
+              Designed to connect at three levels: the home, the feeder and the power company. This is our next step, not a working link yet.
+            </p>
+          </div>
+          <ul className="m-0 mt-10 list-none p-0">
+            {SCHNEIDER.map((x) => (
+              <li key={x.level} className="lit -mx-4 grid gap-x-10 gap-y-4 border-t border-line px-4 py-6 md:grid-cols-[3fr_4fr_4fr]">
+                <div>
+                  <span className="text-ink-soft">{x.level}</span>
+                  <h3 className="m-0 text-xl font-semibold text-balance">{x.product}</h3>
+                </div>
+                <p className="m-0">
+                  <span className="block text-sm text-ink-soft">Schneider Electric</span>
+                  {x.does}
+                </p>
+                <p className="m-0">
+                  <span className="block text-sm text-ink-soft">ThandaGrid adds</span>
+                  <b className="font-semibold">{x.adds}</b>
+                </p>
+              </li>
+            ))}
+          </ul>
+          <p className="m-0 border-t border-line pt-4 text-sm text-ink-soft">Wiser, PowerLogic and EcoStruxure are Schneider Electric products.</p>
         </section>
 
         <section aria-labelledby="real" className="rise-in wrap pt-20 md:pt-28">

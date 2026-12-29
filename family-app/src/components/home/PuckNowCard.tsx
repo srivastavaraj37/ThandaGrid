@@ -1,14 +1,18 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { T } from '@/components/ui/T';
 import { useTranslation } from '@/i18n';
 import { formatClock } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
+import { minutesToCool } from '@/lib/acFan';
 import { explainPuck } from '@/lib/puckExplain';
 import { DEMO_HREF, TEACH_MORE_HREF } from '@/lib/routes';
 import { useApp } from '@/state/AppProvider';
 import { radii, spacing, type Palette, useThemedStyles } from '@/theme';
+
+/** Room for "Back to plan now" also when it is not there: the AC switch below must not jump away under the finger. */
+const CARD_H = 122;
 
 interface Props {
   /** the phone clock, ticking, from the screen */
@@ -22,12 +26,14 @@ interface Props {
 export function PuckNowCard({ now }: Props) {
   const styles = useThemedStyles(makeStyles);
   const { t } = useTranslation();
+  const { fontScale } = useWindowDimensions();
   const { telemetry, settings, backToPlan } = useApp();
   const [askedAt, setAskedAt] = useState(0);
   const deg = (celsius: number) =>
     settings.unit === 'fahrenheit' ? `${Math.round(celsius * 1.8 + 32)} °F` : `${celsius} °C`;
   const lines = explainPuck(telemetry, now, deg);
   const missing = telemetry.teach ?? [];
+  const cooling = minutesToCool(telemetry);
   // the AC is off the plan because of the family (a 2-hour choice, "cool me fast", or a "Too cold" / "Too warm" tap
   // not learned yet): they may go back to the plan now
   const holding =
@@ -36,7 +42,7 @@ export function PuckNowCard({ now }: Props) {
   const asking = holding && now - askedAt < 15_000;
 
   return (
-    <View style={styles.card}>
+    <View style={[styles.card, { minHeight: CARD_H * Math.max(1, fontScale) }]}>
       {telemetry.test ? (
         <Pressable
           onPress={() => router.push(DEMO_HREF)}
@@ -54,6 +60,11 @@ export function PuckNowCard({ now }: Props) {
       <T variant="caption" tone="muted" style={styles.center}>
         {t('puckNow.next')}: {t(lines.next.key, lines.next.params)}
       </T>
+      {cooling ? (
+        <T variant="caption" tone="muted" style={styles.center}>
+          {t('puckNow.coolIn', { min: cooling.minutes, temp: deg(cooling.to) })}
+        </T>
+      ) : null}
       {holding ? (
         <Pressable
           disabled={asking}
@@ -110,6 +121,7 @@ const makeStyles = (colors: Palette) =>
       borderRadius: radii.control,
       backgroundColor: colors.ink08,
       gap: spacing.xxs,
+      justifyContent: 'center',
     },
     center: { textAlign: 'center' },
     teach: { minHeight: 32, justifyContent: 'center' },

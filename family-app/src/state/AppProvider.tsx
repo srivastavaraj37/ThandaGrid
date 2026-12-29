@@ -2,23 +2,26 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ReactNode } from 'react';
 import { AppState, Platform } from 'react-native';
 import { apiUrl, config } from '@/lib/config';
-import { puckOf, roomId, roomOf, samePuck } from '@/lib/rooms';
+import { puckOf, roomId, roomOf, roomToFollow, samePuck } from '@/lib/rooms';
 import { gridHelpTiming } from '@/lib/gridWindow';
-import { HOLD_MS, PUCK_START_GRACE_MS, type FamilyRequest, usesLocalSession, withFamilyRequest } from '@/lib/liveState';
+import { HOLD_MS, PUCK_START_GRACE_MS, RETRY_GRACE_MS, type FamilyRequest, usesLocalSession, withFamilyRequest } from '@/lib/liveState';
 import { FEEDER_ID } from '@/lib/thandaContract';
 import type {
   ActiveGridHelp,
   AppSettings,
   ConnectionState,
+  PuckLink,
   DailyStat,
   DayPlan,
   Device,
   GridEvent,
+  PuckNetwork,
   Telemetry,
 } from '@/lib/types';
 import type { DrMessage, PuckCmd } from '@/lib/thandaContract';
 import {
   createMockGridRequest,
+  DEMO_NETWORKS,
   GRID_REQUEST_MESSAGE,
   INITIAL_TELEMETRY,
   MOCK_DAILY_STATS,
@@ -29,6 +32,7 @@ import {
   MOCK_TELEMETRY_BY_DEVICE,
 } from '@/data/mock';
 import { translate } from '@/i18n/translate';
+import { hasPuckKey, lockForPuck } from '@/services/puckKeys';
 import { createPuckTransport, type PuckTransport } from '@/services/puckTransport';
 import { STORAGE_KEYS, readJson, writeJson } from '@/services/storage';
 import { fetchAccount, saveAccount, type AccountData } from '@/services/account';
@@ -66,11 +70,15 @@ interface AppContextValue {
   telemetry: Telemetry;
   telemetryByDevice: Record<string, Telemetry>;
   connection: ConnectionState;
+  /** how the real puck is reached now: direct Wi-Fi or the cloud; null while it is not reached */
+  puckLink: PuckLink | null;
   connectionError: string | null;
   /** when the puck last came online (phone clock); null while it is not online */
   onlineSince: number | null;
   /** the puck's IR receiver last heard a remote: when, which protocol, and whether that AC brand is supported */
   irHeard: { proto: string; known: boolean; at: number } | null;
+  /** when the family's last command never reached the puck (0: it did) */
+  missedAt: number;
   /** until when the puck is expected to be starting up (after setup or a Wi-Fi change) */
   puckStartingUntil: number | null;
   /** the puck was just set up or given new Wi-Fi: it is starting, not offline */
@@ -112,6 +120,16 @@ interface AppContextValue {
   cancelTimer: () => void;
   /** forget what the puck learned about this family */
   resetLearning: () => void;
+  /** the Wi-Fi networks saved on the puck (firmware 1.5.0+): its next readings carry the list */
+  wifiList: () => void;
+  /** false when it cannot be sent now, or this phone is not paired with the puck */
+  wifiAdd: (name: string, password: string, home: boolean) => boolean;
+  wifiForget: (name: string) => void;
+  /** an online puck switches its Bluetooth setup on (firmware 1.5.1+), wherever the phone is */
+  wakeBluetooth: () => void;
+  wifiKind: (name: string, home: boolean) => void;
+  /** the AC's own fan: the family's choice, and the extra signals of a taught remote */
+  fanCommand: (cmd: Extract<PuckCmd, { type: 'FAN' | 'FAN_TEACH' | 'FAN_SAVE' }>) => void;
   triggerGridRequest: () => void;
   respondToGrid: (id: string, accept: boolean) => void;
   completeActiveGridHelp: () => void;
@@ -129,6 +147,9 @@ const NO_DEVICE: Device = { id: 'none', name: 'ThandaPuck', room: 'Home', online
 
 const AppContext = createContext<AppContextValue | null>(null);
 
+/** What the app sends on its own: when one of these is lost it is simply asked again, the family is not told. */
+const OWN_WORK = new Set(['PROFILE', 'PROFILE_CLEAR', 'ROOM', 'TIME', 'DR', 'FAN_TEACH', 'WIFI_LIST', 'WIFI_ADD', 'WIFI_FORGET', 'WIFI_KIND', 'BLUETOOTH']);
+
 export function AppProvider({ children }: { children: ReactNode }) {
   const [isReady, setReady] = useState(false);
   // live sessions come from phone sign-in (native Firebase); demo and web use a local session
@@ -139,18 +160,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [telemetryByDevice, setTelemetryByDevice] =
     useState<Record<string, Telemetry>>(MOCK_TELEMETRY_BY_DEVICE);
   const [connection, setConnection] = useState<ConnectionState>('connecting');
+  const [puckLink, setPuckLink] = useState<PuckLink | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [onlineSince, setOnlineSince] = useState<number | null>(null);
   const onlineSinceRef = useRef<number | null>(null);
   const [irHeard, setIrHeard] = useState<{ proto: string; known: boolean; at: number } | null>(null);
   const irHeardKeyRef = useRef('');
+  const [missedAt, setMissedAt] = useState(0);
   const [puckStartingUntil, setPuckStartingUntil] = useState<number | null>(null);
   const [retryKey, setRetryKey] = useState(0);
   // whose saved data was fetched last, and how that went (set only when the server has answered)
   const [accountLoad, setAccountLoad] = useState<{ uid: string; state: 'ready' | 'failed' } | null>(null);
   const [accountRestored, setAccountRestored] = useState(0);
+  // the Demo puck keeps its own list of networks; a real puck's list only ever comes from the puck
+  const demoNetsRef = useRef(DEMO_NETWORKS);
   const notePuckStarting = useCallback(() => setPuckStartingUntil(Date.now() + PUCK_START_GRACE_MS), []);
-  const retryConnection = useCallback(() => setRetryKey((k) => k + 1), []);
+  const retryConnection = useCallback(() => {
+    // look for it for a while before saying offline again: the cloud still remembers "offline" for some seconds
+    setPuckStartingUntil((until) => Math.max(until ?? 0, Date.now() + RETRY_GRACE_MS));
+    setRetryKey((k) => k + 1);
+  }, []);
 
   // Back in front after a while: the next reading is a few seconds away, so the grace for it starts again
   // (the last reading stays on screen meanwhile instead of a "Connecting" or "No reading" screen).
@@ -179,6 +208,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const drRef = useRef<DrMessage | null>(null);
   const answeredRef = useRef(new Set<string>());
   const requestedRef = useRef<FamilyRequest | null>(null);
+  const lastReadingRef = useRef<{ id: string; reading: Telemetry } | null>(null); // as the puck sent it, without any choice still on its way
   const [puckRoomNow, setPuckRoomNow] = useState<number | undefined>(undefined);   // the room the puck is using
   const connectionRef = useRef<ConnectionState>(connection);
 
@@ -253,11 +283,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         ...DEFAULT_SETTINGS,
         ...cachedSettings,
         // When live mode is configured via env, start in live MQTT/BLE mode rather than stale cached mock mode.
-        mockMode: config.useMock ? cachedSettings.mockMode : false,
+        mockMode: config.useMock || Platform.OS === 'web' ? cachedSettings.mockMode : false,
       });
       setPlan(cachedPlan);
       // the live app was closed inside the demo: its "setup done" does not count for a real home
-      const demoSetup = !config.useMock && nativePhoneAuth && cachedSettings.mockMode && !validDevices.some((d) => !SAMPLE_IDS.has(d.id));
+      const demoSetup = Platform.OS !== 'web' && !config.useMock && nativePhoneAuth && cachedSettings.mockMode && !validDevices.some((d) => !SAMPLE_IDS.has(d.id));
       const startFlags = demoSetup ? { ...cachedFlags, setupDone: false } : cachedFlags;
       setFlags(startFlags);
       if (demoSetup) {
@@ -287,6 +317,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   // The family's own data lives under their sign-in. Signing in brings it back; every later change is saved.
   const accountSavedRef = useRef('');
+  // a browser follows the room the puck is in (roomToFollow); the family's own choice stays in the account
+  const pickedHereRef = useRef(false);
+  const accountRoomRef = useRef<string | null>(null);
   useEffect(() => {
     if (!isReady || !userId || !nativePhoneAuth || settings.mockMode) return;
     let alive = true;
@@ -317,7 +350,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (!res.ok) {
           // no internet just now: the phone's own copy stays in use, and nothing is saved over the account
           setAccountLoad({ uid: userId, state: 'failed' });
-          retry = setTimeout(() => void load(), 20_000);
+          retry = setTimeout(() => void load(), Platform.OS === 'web' ? 5000 : 20_000); // in a browser there is no own copy to show meanwhile
           return;
         }
         const remote = res.data;
@@ -377,7 +410,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const data: AccountData = {
       v: 1,
       devices: allDevices.filter((d) => !SAMPLE_IDS.has(d.id)),
-      activeDeviceId,
+      activeDeviceId: accountRoomRef.current ?? activeDeviceId,
       settings: { ...settings, mockMode: false },
       plan,
       gridEvents: allGridEvents.filter((e) => !isSampleEvent(e.id)).slice(0, 100),
@@ -422,9 +455,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
           // The website copy often knows the puck as one room only: then its saved reading is simply this puck's.
           const onlyRoom = incoming.saved && devices.filter((d) => samePuck(puckOf(d), puck)).length < 2;
           if (incoming.room !== undefined && !onlyRoom) setPuckRoomNow(incoming.room);
-          if (incoming.room !== undefined && !onlyRoom && incoming.room !== roomOf(device)) return;
+          if (incoming.room !== undefined && !onlyRoom && incoming.room !== roomOf(device)) {
+            const there =
+              Platform.OS === 'web' && !settings.mockMode
+                ? roomToFollow(devices, device, incoming.room, pickedHereRef.current && hasPuckKey(puck))
+                : null;
+            if (there) {
+              accountRoomRef.current ??= device.id;
+              setActiveDeviceId(there);
+            }
+            return;
+          }
+          lastReadingRef.current = { id: targetId, reading: incoming };
           const { next, done } = withFamilyRequest(incoming, requestedRef.current, Date.now());
           if (done) requestedRef.current = null;
+          if (settings.mockMode) next.nets = demoNetsRef.current;
           telemetryRef.current = next;
           setTelemetryByDevice((prev) => ({ ...prev, [targetId]: next }));
           // keep the last real reading: demo values are not saved over it
@@ -443,6 +488,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             setConnectionError(err);
           }
         },
+        onLink: setPuckLink,
         onGridRequest: (dr) => {
           drRef.current = dr;
           const live = !!dr && dr.active && Date.now() < dr.end * 1000;
@@ -470,6 +516,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => {
       transport.stop();
       transportRef.current = null;
+      setPuckLink(null);
     };
     // Restart transport only when ready state, active device, mockMode changes, or the family taps Try again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -482,11 +529,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const command = useCallback(
     (cmd: PuckCmd, optimistic: Partial<Telemetry> = {}, request?: Omit<FamilyRequest, 'at'>) => {
       if (!settings.mockMode && connectionRef.current !== 'online') return;
-      const req = request ? { ...request, at: Date.now() } : null;
+      if (!OWN_WORK.has(cmd.type)) setMissedAt(0);
+      const req: FamilyRequest | null = request ? { ...request, at: Date.now(), confirmed: false } : null;
       if (req) requestedRef.current = req;
       // not delivered: the next reading shows what the puck is really doing
       const notSent = () => {
-        if (req && requestedRef.current === req) requestedRef.current = null;
+        if (req && requestedRef.current === req) {
+          requestedRef.current = null;
+          // the choice did not arrive: what the puck last said is shown again, never "Running" for an AC that is off
+          const last = lastReadingRef.current;
+          if (last?.id === device.id) {
+            telemetryRef.current = last.reading;
+            setTelemetryByDevice((prev) => ({ ...prev, [device.id]: last.reading }));
+          }
+        }
+        if (!OWN_WORK.has(cmd.type)) setMissedAt(Date.now());
       };
       // nothing to show at once (a room switch): the screen is not touched, so no other room's reading lands here
       if (Object.keys(optimistic).length > 0) {
@@ -494,10 +551,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
         telemetryRef.current = next;
         setTelemetryByDevice((prev) => ({ ...prev, [device.id]: next }));
       }
-      transportRef.current?.command(puckOf(device), cmd).then((sent) => { if (sent === false) notSent(); }, notSent);
+      transportRef.current?.command(puckOf(device), cmd).then((sent) => {
+        if (sent === false) notSent();
+        else if (req) req.confirmed = true;
+      }, notSent);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [device.id, settings.mockMode],
+  );
+
+  const demoNets = useCallback(
+    (change: (nets: PuckNetwork[]) => PuckNetwork[]): Partial<Telemetry> => {
+      if (!settings.mockMode) return {};
+      demoNetsRef.current = change(demoNetsRef.current);
+      return { nets: demoNetsRef.current };
+    },
+    [settings.mockMode],
   );
 
   // Cloud comfort profile: once the puck is online, fetch what the cloud learned from this family's history and
@@ -559,6 +628,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [connection, device.id, liveRoom, settings.mockMode, command]);
 
   const selectDevice = useCallback((id: string) => {
+    pickedHereRef.current = true;
+    accountRoomRef.current = null;
     setActiveDeviceId(id);
     void writeJson(STORAGE_KEYS.activeDeviceId, id);
   }, []);
@@ -692,9 +763,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       telemetry,
       telemetryByDevice,
       connection,
+      puckLink,
       connectionError,
       onlineSince,
       irHeard,
+      missedAt,
       puckStartingUntil,
       notePuckStarting,
       retryConnection,
@@ -743,7 +816,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       selectDevice,
       renameDevice,
       removeDevice,
-      setPower: (on) => command({ type: 'AC', on }, { acOn: on, pendingSet: undefined }, { acOn: on }),
+      setPower: (on) => command({ type: 'AC', on }, { acOn: on, puckMode: on ? 'USER_HOLD' : 'OFF', overrideUntil: null, pendingSet: undefined }, { acOn: on }),
       runTest: (patch) => command({ type: 'TEST', ...patch }),
       feelFeedback: (dir) => {
         // the puck decides the new setting within its limits: the next reading shows it, nothing is guessed here
@@ -751,6 +824,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
         command({ type: 'FEEDBACK', dir }, { overrideUntil: null });
       },
       resetLearning: () => command({ type: 'LEARN_RESET' }),
+      wifiList: () => command({ type: 'WIFI_LIST' }, demoNets((nets) => nets)),
+      wifiAdd: (name, password, home) => {
+        if (settings.mockMode) {
+          command({ type: 'WIFI_LIST' }, demoNets((nets) => [...nets, { name, home, inUse: false, wrongPassword: false }]));
+          return true;
+        }
+        const locked = lockForPuck(puckOf(device), password);
+        if (!locked || connectionRef.current !== 'online') return false;
+        command({ type: 'WIFI_ADD', ssid: name, home, ...locked });
+        return true;
+      },
+      wakeBluetooth: () => {
+        if (!settings.mockMode) command({ type: 'BLUETOOTH' });
+      },
+      wifiForget: (name) => command({ type: 'WIFI_FORGET', ssid: name }, demoNets((nets) => nets.filter((n) => n.name !== name))),
+      wifiKind: (name, home) => 
+        command({ type: 'WIFI_KIND', ssid: name, home }, demoNets((nets) => nets.map((n) => (n.name === name ? { ...n, home } : n)))),
+      fanCommand: (cmd) => command(cmd),
       setTimer: (inMin, on) => command({ type: 'TIMER', inMin: Math.round(inMin), on }),
       cancelTimer: () => command({ type: 'TIMER_CANCEL' }),
       backToPlan: () => {
@@ -862,9 +953,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       telemetry,
       telemetryByDevice,
       connection,
+      puckLink,
       connectionError,
       onlineSince,
       irHeard,
+      missedAt,
       puckStartingUntil,
       notePuckStarting,
       retryConnection,
@@ -882,6 +975,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       renameDevice,
       removeDevice,
       command,
+      demoNets,
       triggerGridRequest,
       completeActiveGridHelp,
     ],

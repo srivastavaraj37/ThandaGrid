@@ -32,6 +32,8 @@ export default function PlanScreen() {
     [t('plan.humidTitle'), t('plan.humidLine')],
     [t('plan.guardTitle'), t('plan.guardLine')],
   ];
+  // the AC's own fan: shown only when the puck can change it
+  if (telemetry.fanCtl === 2 || telemetry.fanLow?.length || telemetry.fanHigh?.length) rows.push([t('plan.fanTitle'), t('plan.fanLine')]);
 
   return (
     <Screen scroll tabBar={false}>

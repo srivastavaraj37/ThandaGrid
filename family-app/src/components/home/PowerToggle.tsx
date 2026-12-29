@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, {
   useAnimatedStyle,
@@ -22,11 +22,16 @@ interface Props {
   onChange: (on: boolean) => void;
 }
 
-export function PowerToggle({ on, onChange }: Props) {
+export function PowerToggle({ on: puckOn, onChange }: Props) {
   const colors = useColors();
   const styles = useThemedStyles(makeStyles);
   const { t } = useTranslation();
   const reduced = useReducedMotion();
+  // The switch moves under the finger at once; the rest of the page follows a moment later.
+  const [tapped, setTapped] = useState<boolean | null>(null);
+  const clear = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => void (clear.current && clearTimeout(clear.current)), []);
+  const on = tapped ?? puckOn;
   const position = useSharedValue(on ? TRACK_W - KNOB - INSET : INSET);
 
   useEffect(() => {
@@ -47,7 +52,11 @@ export function PowerToggle({ on, onChange }: Props) {
       <Pressable
         onPress={() => {
           haptic.toggle();
-          onChange(!on);
+          const next = !on;
+          setTapped(next);
+          if (clear.current) clearTimeout(clear.current);
+          clear.current = setTimeout(() => setTapped(null), 1000);
+          requestAnimationFrame(() => onChange(next));
         }}
         accessibilityRole="switch"
         accessibilityState={{ checked: on }}

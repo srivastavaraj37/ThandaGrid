@@ -4,6 +4,8 @@ import { topicId } from '@/lib/thandaContract';
 import { readJson } from '@/services/storage';
 import { loadPuckKeys, savePuckKey, signForAnyPuck } from './puckKeys';
 import { toHex } from '@/lib/hmac';
+import { BleLinks, keepListening, LinkClosedError, NotAPuckError, type LinkListener, type LinkState } from '@/lib/bleLink';
+import { peekPuck } from './puckPeek';
 import { getRandomBytes } from 'expo-crypto';
 
 
@@ -316,7 +318,7 @@ export async function findPuck(
     stateSub = manager.onStateChange((state) => {
       if (state !== 'PoweredOn') fail(state === 'PoweredOff' ? 'off' : 'failed');
     }, true);
-    timer = setTimeout(() => fail('notFound'), 15_000);
+    timer = setTimeout(() => fail('notFound'), 22_000);
 
     void manager
       .startDeviceScan([SETUP_SERVICE_UUID], null, (error, device) => {
@@ -338,45 +340,123 @@ export async function findPuck(
   });
 }
 
+/** The phone's Bluetooth, as the link needs it. What the link does when something fails is in lib/bleLink.ts. */
+const bleLinks = new BleLinks({
+  isConnected: async (id) => (await getManager()).isDeviceConnected(id),
+  connect: async (id, timeoutMs) => {
+    const device = await (await getManager()).connectToDevice(id, { autoConnect: false, timeout: timeoutMs });
+    if (Platform.OS === 'android') await device.requestMTU(256).catch(() => undefined);
+  },
+  discover: async (id) => {
+    const device = await (await getManager()).discoverAllServicesAndCharacteristicsForDevice(id);
+    return (await device.services()).some((service) => service.uuid.toLowerCase() === SETUP_SERVICE_UUID);
+  },
+  subscribe: (id, onMessage, onError) => {
+    let subscription: Subscription | undefined;
+    let removed = false;
+    void getManager().then((manager) => {
+      if (removed) return;
+      subscription = manager.monitorCharacteristicForDevice(id, SETUP_SERVICE_UUID, SETUP_NOTIFY_UUID, (error, characteristic) => {
+        if (error) {
+          onError(new PuckSetupError(mapBleError(error)));
+          return;
+        }
+        const message = parseMessage(characteristic?.value ?? undefined);
+        if (!message) return;
+        if (message.type === 'status') noteStatus(id, message);
+        onMessage(message);
+      });
+    });
+    return {
+      remove: () => {
+        removed = true;
+        subscription?.remove();
+      },
+    };
+  },
+  write: async (id, payload) => {
+    try {
+      await (await getManager()).writeCharacteristicWithResponseForDevice(
+        id,
+        SETUP_SERVICE_UUID,
+        SETUP_WRITE_UUID,
+        encodeBase64(JSON.stringify(payload)),
+      );
+    } catch (error) {
+      throw new PuckSetupError(mapBleError(error));
+    }
+  },
+  disconnect: async (id) => {
+    await (await getManager()).cancelDeviceConnection(id);
+  },
+});
+
+/** The puck's own id for each Bluetooth address, and the Wi-Fi link used when Bluetooth cannot be reached. */
+const puckIds = new Map<string, string>();
+const wifiInstead = new Map<string, string>();
+
+/** Over Bluetooth the puck adds its id and pairing key (firmware 0.9.2+) to its status: kept for Wi-Fi commands. */
+function noteStatus(linkId: string, message: Record<string, unknown>) {
+  if (typeof message.id === 'string') puckIds.set(linkId, message.id);
+  if (typeof message.key === 'string') void savePuckKey(typeof message.id === 'string' ? message.id : linkId, message.key);
+}
+
+async function openBluetooth(id: string, signal?: AbortSignal, tries?: number): Promise<void> {
+  await readyManager(signal);
+  try {
+    await bleLinks.open(id, tries);
+  } catch (error) {
+    if (error instanceof LinkClosedError) throw abortError();
+    if (error instanceof NotAPuckError) throw new PuckSetupError('notFound');
+    throw error instanceof PuckSetupError ? error : new PuckSetupError(mapBleError(error));
+  }
+  if (signal?.aborted) throw abortError();
+}
+
 /**
  * Connects straight to the Bluetooth address printed in the puck's QR code, with no scan. Resolves null when the
  * puck does not answer at that address, so the caller can look for it by name instead.
  */
 export async function connectPuckByMac(mac: string, signal?: AbortSignal): Promise<FoundPuck | null> {
   if (usesMockBle() || Platform.OS !== 'android') return null;
-  const manager = await readyManager(signal);
+  await readyManager(signal);
   try {
-    const device = await manager.connectToDevice(mac, { autoConnect: false, timeout: 6000 });
-    await device.requestMTU(256).catch(() => undefined);
-    await device.discoverAllServicesAndCharacteristics();
-    if (signal?.aborted) throw abortError();
-    const services = await device.services();
-    if (!services.some((service) => service.uuid.toLowerCase() === SETUP_SERVICE_UUID)) {
-      await manager.cancelDeviceConnection(mac).catch(() => undefined);
-      return null;
-    }
-    return { id: device.id, name: device.name ?? device.localName ?? 'ThandaPuck' };
+    await openBluetooth(mac, signal, 2);
+    wifiInstead.delete(mac);
+    const id = puckIds.get(mac);
+    return { id: mac, name: id ? `ThandaPuck-${id}` : 'ThandaPuck' };
   } catch (error) {
     if (isAbortError(error)) throw error;
-    await manager.cancelDeviceConnection(mac).catch(() => undefined);
     return null;
   }
 }
 
+/** Resolves only when the puck has really answered, so "Connected" on the screen is always true. */
 export async function connectPuck(puck: FoundPuck, signal?: AbortSignal): Promise<void> {
   if (usesMockBle()) {
     await delay(900, signal);
     return;
   }
-
   const manager = await readyManager(signal);
   await manager.stopDeviceScan();
-  const device = await manager.connectToDevice(puck.id, { autoConnect: false });
-  if (Platform.OS === 'android') {
-    await device.requestMTU(256).catch(() => undefined);
+  await openBluetooth(puck.id, signal);
+  wifiInstead.delete(puck.id);
+}
+
+/**
+ * A puck that is already online has its Bluetooth off. This asks it over Wi-Fi to switch it on (firmware 1.2.1+, it
+ * restarts for that), so nobody has to unplug it. Does nothing when the puck cannot be reached or is older.
+ */
+export async function wakePuckBluetooth(deviceId: string, signal?: AbortSignal): Promise<void> {
+  if (usesMockBle() || deviceId === DEMO_PUCK_CODE) return;
+  try {
+    let link = await puckSetupOverWifi(deviceId);
+    if (!link && (await peekPuck(deviceId))) link = await puckSetupOverWifi(deviceId); // its address had changed
+    if (!link || signal?.aborted) return;
+    await exchange(link, { type: 'bluetooth' }, (message) => (message.type === 'bluetooth' ? true : undefined), 4000, signal);
+  } catch {
+    // Bluetooth may be on already, or the family plugs the puck in again: the search goes on either way
   }
-  await device.discoverAllServicesAndCharacteristics();
-  if (signal?.aborted) throw abortError();
 }
 
 // ---------- setup link: Bluetooth, or the home Wi-Fi when the puck is already online ----------
@@ -385,10 +465,6 @@ const WIFI_POLL_MS = 350;
 const WIFI_REQUEST_MS = 2500;
 
 type SetupMessage = Record<string, unknown>;
-interface LinkListener {
-  onMessage: (message: SetupMessage) => void;
-  onError: (error: unknown) => void;
-}
 
 async function fetchJson(url: string, init?: RequestInit): Promise<unknown> {
   const ctrl = new AbortController();
@@ -504,7 +580,6 @@ class WifiSetupLink {
   }
 }
 
-const bleHubs = new Map<string, { listeners: Set<LinkListener>; subscription: Subscription | null }>();
 const wifiLinks = new Map<string, WifiSetupLink>();
 function wifiLink(deviceId: string): WifiSetupLink | null {
   if (!deviceId.startsWith(WIFI_LINK)) return null;
@@ -591,86 +666,81 @@ async function monitorLink(
   deviceId: string,
   listener: LinkListener,
   signal?: AbortSignal,
-): Promise<{ remove: () => void; write: (payload: SetupMessage) => Promise<void>; writeDelay: number }> {
+  bluetoothOnly = false,
+): Promise<{ remove: () => void; write: (payload: SetupMessage) => Promise<void> }> {
+  const overWifi = (link: WifiSetupLink) => ({
+    remove: link.monitor(listener).remove,
+    write: (payload: SetupMessage) => link.write(payload),
+  });
   const wifi = wifiLink(deviceId);
-  if (wifi) {
-    const subscription = wifi.monitor(listener);
-    return { remove: subscription.remove, write: (payload) => wifi.write(payload), writeDelay: 0 };
+  if (wifi) return overWifi(wifi);
+  if (!wifiInstead.has(deviceId) || bluetoothOnly) {
+    try {
+      await openBluetooth(deviceId, signal);
+    } catch (error) {
+      if (isAbortError(error) || bluetoothOnly) throw error;
+      // Bluetooth is gone but the puck may be on this Wi-Fi: carry on there, with everything it already stored
+      const id = puckIds.get(deviceId);
+      const other = id ? await puckSetupOverWifi(id) : null;
+      if (signal?.aborted) throw abortError();
+      if (!other) throw error;
+      wifiInstead.set(deviceId, other);
+    }
   }
-  const manager = await readyManager(signal);
-  const reconnected = await ensureConnected(manager, deviceId, signal);
-  // One Bluetooth subscription per puck, shared by every listener. Opening a second one and closing it again
-  // switches the puck's notifications off for the first, which left the screen deaf to the remote after any step.
-  let hub = bleHubs.get(deviceId);
-  if (hub && reconnected) {
-    hub.subscription?.remove();
-    hub.subscription = null;
-  }
-  if (!hub) {
-    hub = { listeners: new Set(), subscription: null };
-    bleHubs.set(deviceId, hub);
-  }
-  const shared = hub;
-  shared.listeners.add(listener);
-  if (!shared.subscription) {
-    shared.subscription = manager.monitorCharacteristicForDevice(
-      deviceId,
-      SETUP_SERVICE_UUID,
-      SETUP_NOTIFY_UUID,
-      (error, characteristic) => {
-        if (error) {
-          // the link dropped: the next step connects and subscribes again
-          shared.subscription = null;
-          const failure = new PuckSetupError(mapBleError(error));
-          for (const each of [...shared.listeners]) each.onError(failure);
-          return;
-        }
-        const message = parseMessage(characteristic?.value ?? undefined);
-        if (!message) return;
-        for (const each of [...shared.listeners]) each.onMessage(message);
-      },
-    );
-  }
-  const subscription = { remove: () => void shared.listeners.delete(listener) };
+  const other = bluetoothOnly ? undefined : wifiInstead.get(deviceId);
+  const instead = other ? wifiLink(other) : null;
+  if (instead) return overWifi(instead);
   return {
-    remove: () => subscription.remove(),
-    write: async (payload) => {
-      try {
-        await manager.writeCharacteristicWithResponseForDevice(
-          deviceId,
-          SETUP_SERVICE_UUID,
-          SETUP_WRITE_UUID,
-          encodeBase64(JSON.stringify(payload)),
-        );
-      } catch (error) {
-        throw new PuckSetupError(mapBleError(error));
-      }
-    },
-    // Give Android BLE a brief moment to finish enabling CCCD notifications before writing.
-    writeDelay: 250,
+    remove: bleLinks.listen(deviceId, listener).remove,
+    write: (payload) => bleLinks.write(deviceId, payload),
   };
 }
 
-/** Resolves true when it had to connect again (any earlier subscription is gone then). */
-async function ensureConnected(manager: BleManager, deviceId: string, signal?: AbortSignal): Promise<boolean> {
-  const connected = await manager.isDeviceConnected(deviceId).catch(() => false);
-  if (connected) return false;
-  const device = await manager.connectToDevice(deviceId, { autoConnect: false });
-  if (Platform.OS === 'android') {
-    await device.requestMTU(256).catch(() => undefined);
-  }
-  await device.discoverAllServicesAndCharacteristics();
-  if (signal?.aborted) throw abortError();
-  return true;
+interface ExchangeOptions {
+  /** do not send again after a dropped link: for requests that make the AC beep, or that the caller checks itself */
+  once?: boolean;
+  /** the puck takes this request only over Bluetooth */
+  bluetoothOnly?: boolean;
 }
 
-/** Sends one command to the puck and reads its answers until `handle` returns a result. */
+/** Sends one command and waits for the answer. When the link drops meanwhile, connects again and sends it once more. */
 async function exchange<R>(
   deviceId: string,
   payload: Record<string, unknown>,
   handle: (message: Record<string, unknown>) => R | undefined,
   timeoutMs: number,
   signal?: AbortSignal,
+  options: ExchangeOptions = {},
+): Promise<R> {
+  let answered = false;
+  const noted = (message: Record<string, unknown>) => {
+    try {
+      return handle(message);
+    } catch (error) {
+      answered = true; // the puck answered "no": that is a result, not a lost link
+      throw error;
+    }
+  };
+  const send = () => exchangeOnce(deviceId, payload, noted, timeoutMs, signal, options.bluetoothOnly);
+  try {
+    return await send();
+  } catch (error) {
+    if (isAbortError(error) || answered) throw error;
+    const code = setupFailureCode(error);
+    if (code === 'timeout') bleLinks.doubt(deviceId);
+    if (code !== 'failed' || options.once || signal?.aborted) throw error;
+    return send();
+  }
+}
+
+/** One try of a command: reads the puck's answers until `handle` returns a result. */
+async function exchangeOnce<R>(
+  deviceId: string,
+  payload: Record<string, unknown>,
+  handle: (message: Record<string, unknown>) => R | undefined,
+  timeoutMs: number,
+  signal?: AbortSignal,
+  bluetoothOnly = false,
 ): Promise<R> {
   let link: Awaited<ReturnType<typeof monitorLink>> | undefined;
   let settle: { resolve: (value: R) => void; reject: (error: unknown) => void } | undefined;
@@ -694,21 +764,17 @@ async function exchange<R>(
       onError: fail,
     },
     signal,
+    bluetoothOnly,
   );
   const opened = link;
 
   return new Promise<R>((resolve, reject) => {
     let finished = false;
     const timer = setTimeout(() => settle?.reject(new PuckSetupError('timeout')), timeoutMs);
-    const writeTimer = setTimeout(() => {
-      if (finished) return;
-      opened.write(payload).catch((error: unknown) => settle?.reject(error));
-    }, opened.writeDelay);
     const cleanup = () => {
       finished = true;
       opened.remove();
       clearTimeout(timer);
-      clearTimeout(writeTimer);
       signal?.removeEventListener('abort', onAbort);
     };
     function onAbort() {
@@ -731,7 +797,7 @@ async function exchange<R>(
     else if (early) {
       if (early.ok) settle.resolve(early.value);
       else settle.reject(early.error);
-    }
+    } else opened.write(payload).catch((error: unknown) => settle?.reject(error));
   });
 }
 
@@ -741,6 +807,7 @@ function sendCommandAndWait(
   expectedType: string,
   timeoutMs: number,
   signal?: AbortSignal,
+  options?: ExchangeOptions,
 ): Promise<SetupAck> {
   return exchange(
     deviceId,
@@ -751,6 +818,7 @@ function sendCommandAndWait(
     },
     timeoutMs,
     signal,
+    options,
   );
 }
 
@@ -791,6 +859,7 @@ export async function scanWifi(deviceId: string, signal?: AbortSignal): Promise<
     },
     20_000,
     signal,
+    { bluetoothOnly: true },
   );
 }
 
@@ -799,6 +868,7 @@ export async function provisionWifi(
   ssid: string,
   password: string,
   signal?: AbortSignal,
+  hotspot = false,
 ): Promise<void> {
   if (usesMockBle()) {
     await delay(1400, signal);
@@ -807,13 +877,28 @@ export async function provisionWifi(
     return;
   }
 
-  const ack = await sendCommandAndWait(
-    deviceId,
-    { type: 'wifi', ssid, password },
-    'wifi',
-    50_000,
-    signal,
-  );
+  // Already on this very network: there is nothing to change, so nothing is sent and nothing can fail.
+  const onIt = (status: { connected: boolean; ssid: string } | null) => status?.connected === true && status.ssid === ssid;
+  if (onIt(await puckWifiStatus(deviceId, signal))) return;
+
+  let ack: SetupAck | null = null;
+  for (let attempt = 0; !ack; attempt++) {
+    try {
+      ack = await sendCommandAndWait(deviceId, { type: 'wifi', ssid, password, hotspot }, 'wifi', 50_000, signal, {
+        once: true,
+        bluetoothOnly: true,
+      });
+    } catch (error) {
+      const code = setupFailureCode(error);
+      if (isAbortError(error) || (code !== 'failed' && code !== 'timeout')) throw error;
+      // The answer was lost, for example because the link dropped while the puck joined. It may well have joined:
+      // ask it before saying that it failed. While it is still joining it cannot answer yet.
+      let status: Awaited<ReturnType<typeof puckWifiStatus>> = null;
+      for (let ask = 0; ask < 3 && !status; ask++) status = await puckWifiStatus(deviceId, signal);
+      if (onIt(status)) return;
+      if (!status || attempt > 0) throw error;
+    }
+  }
   if (!ack.ok) {
     throw new PuckSetupError(
       ack.reason === 'password'
@@ -843,8 +928,6 @@ export async function puckWifiStatus(
       (message) =>
         {
           if (message.type !== 'status') return undefined;
-          // over Bluetooth the puck adds its pairing key (firmware 0.9.2+): kept for signing Wi-Fi commands
-          if (typeof message.key === 'string') void savePuckKey(typeof message.id === 'string' ? message.id : deviceId, message.key);
           return { connected: message.wifi === true, ssid: typeof message.ssid === 'string' ? message.ssid : '' };
         },
       3_000,
@@ -871,11 +954,11 @@ export async function waitForRemote(
 
   return new Promise((resolve, reject) => {
     let finished = false;
-    let subscription: { remove: () => void } | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const link = new AbortController(); // ends the listening together with this step
 
     const cleanup = () => {
-      subscription?.remove();
+      link.abort();
       if (timer) clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);
     };
@@ -896,29 +979,23 @@ export async function waitForRemote(
     }
 
     signal?.addEventListener('abort', onAbort, { once: true });
-    monitorLink(
+    listenThroughDrops(
       deviceId,
-      {
-        onMessage: (parsed) => {
-          if (parsed.type === 'ir' && typeof parsed.proto === 'string') {
-            onSignal?.({ proto: parsed.proto, known: parsed.known === true });
-            // the family is pressing buttons: give them more time
-            if (timer) clearTimeout(timer);
-            timer = setTimeout(() => fail(new PuckSetupError('timeout')), REMOTE_WAIT_MS);
-          } else if (parsed.type === 'remote' && typeof parsed.code === 'string' && parsed.code) {
-            succeed(parsed.code);
-          }
-        },
-        onError: fail,
+      (parsed) => {
+        if (parsed.type === 'ir' && typeof parsed.proto === 'string') {
+          onSignal?.({ proto: parsed.proto, known: parsed.known === true });
+          // the family is pressing buttons: give them more time
+          if (timer) clearTimeout(timer);
+          timer = setTimeout(() => fail(new PuckSetupError('timeout')), REMOTE_WAIT_MS);
+        } else if (parsed.type === 'remote' && typeof parsed.code === 'string' && parsed.code) {
+          succeed(parsed.code);
+        }
       },
-      signal,
-    ).then(
-      (link) => {
-        if (finished) link.remove();
-        else subscription = link;
+      link.signal,
+      (state) => {
+        if (state === 'gone') fail(new PuckSetupError('failed'));
       },
-      (error: unknown) => fail(error),
-    );
+    ).catch((error: unknown) => fail(error));
     timer = setTimeout(() => fail(new PuckSetupError('timeout')), REMOTE_WAIT_MS);
   });
 }
@@ -962,6 +1039,7 @@ export async function tryAcBrand(deviceId: string, index: number, signal?: Abort
     },
     10_000,
     signal,
+    { once: true },
   );
 }
 
@@ -1090,27 +1168,44 @@ export async function teachDone(deviceId: string, force: boolean, signal?: Abort
   );
 }
 
+/** Listens until the signal is aborted. A dropped link is opened again by itself, and `onLink` says so. */
+function listenThroughDrops(
+  deviceId: string,
+  onMessage: (message: SetupMessage) => void,
+  signal: AbortSignal,
+  onLink?: (state: LinkState) => void,
+): Promise<void> {
+  return keepListening(
+    async (onLost) => {
+      const link = await monitorLink(deviceId, { onMessage, onError: onLost }, signal);
+      // over Wi-Fi only an answer proves that the puck is there; over Bluetooth opening the link already did
+      if ((deviceId.startsWith(WIFI_LINK) || wifiInstead.has(deviceId)) && !(await puckWifiStatus(deviceId, signal))) {
+        link.remove();
+        throw new PuckSetupError('network');
+      }
+      return link;
+    },
+    signal,
+    onLink,
+  );
+}
+
 /** Calls back for every remote signal the puck hears, until the signal is aborted. */
 export async function watchRemoteSignals(
   deviceId: string,
   onSignal: (heard: RemoteSignal) => void,
   signal: AbortSignal,
+  onLink?: (state: LinkState) => void,
 ): Promise<void> {
   if (usesMockBle()) return;
-  const link = await monitorLink(
+  await listenThroughDrops(
     deviceId,
-    {
-      onMessage: (parsed) => {
-        if (parsed.type === 'ir' && typeof parsed.proto === 'string') {
-          onSignal({ proto: parsed.proto, known: parsed.known === true });
-        }
-      },
-      onError: () => undefined,
+    (parsed) => {
+      if (parsed.type === 'ir' && typeof parsed.proto === 'string') onSignal({ proto: parsed.proto, known: parsed.known === true });
     },
     signal,
+    onLink,
   );
-  if (signal.aborted) link.remove();
-  else signal.addEventListener('abort', () => link.remove(), { once: true });
 }
 
 export async function sendTestCommand(deviceId: string, signal?: AbortSignal): Promise<void> {
@@ -1125,6 +1220,7 @@ export async function sendTestCommand(deviceId: string, signal?: AbortSignal): P
     'test',
     10_000,
     signal,
+    { once: true },
   );
   if (!ack.ok) throw new PuckSetupError('failed');
 }
@@ -1140,13 +1236,13 @@ export function deviceIdFromBleName(name: string | null | undefined): string | n
 
 export async function disconnectPuck(deviceId?: string | null): Promise<void> {
   if (!deviceId || deviceId.startsWith(WIFI_LINK) || usesMockBle() || !managerPromise) return;
-  try {
-    const hub = bleHubs.get(deviceId);
-    hub?.subscription?.remove();
-    bleHubs.delete(deviceId);
-    const manager = await managerPromise;
-    await manager.cancelDeviceConnection(deviceId);
-  } catch {
-    // Cleanup during teardown should never break navigation.
-  }
+  wifiInstead.delete(deviceId);
+  await bleLinks.close(deviceId);
+}
+
+/** Setup was left, by any way: lets go of the puck, so it can switch Bluetooth off and go online. */
+export async function releaseBluetooth(): Promise<void> {
+  wifiInstead.clear();
+  if (usesMockBle() || !managerPromise) return;
+  await bleLinks.closeAll();
 }

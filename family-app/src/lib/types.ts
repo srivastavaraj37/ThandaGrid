@@ -55,6 +55,20 @@ export interface Telemetry {
   profN?: number;
   /** firmware 0.9.4+: which of the family's rooms the puck is using now */
   room?: number;
+  /** firmware 1.3.0+, the AC's own fan (see lib/thandaContract.ts) */
+  fanCtl?: number;
+  acFan?: number;
+  fanSet?: number;
+  fanLow?: number[];
+  fanHigh?: number[];
+  fanHeard?: number;
+  fanSeq?: number;
+  fanRes?: string;
+  /** minutes this room needs for 1 C, measured by the puck */
+  coolMin?: number;
+  warmMin?: number;
+  /** firmware 1.5.0+: the Wi-Fi networks saved on the puck, only while the app asks for them */
+  nets?: PuckNetwork[];
   /** false when the puck has no clock yet (it sends time 0): the app then gives it the time */
   puckClock?: boolean;
   /** True only for readings that really came from the puck (never for sample or demo values). */
@@ -63,6 +77,15 @@ export interface Telemetry {
   receivedAt?: number;
   /** read from the cloud copy the puck saves once a minute, because the direct connection is blocked (website only) */
   saved?: boolean;
+}
+
+/** One Wi-Fi network saved on the puck. The puck never tells its password. */
+export interface PuckNetwork {
+  name: string;
+  /** a home Wi-Fi; otherwise a phone's hotspot */
+  home: boolean;
+  inUse: boolean;
+  wrongPassword: boolean;
 }
 
 /** What the app sends to `thanda/{deviceId}/cmd`. */
@@ -115,6 +138,8 @@ export interface ActiveGridHelp {
 }
 
 export type ConnectionState = 'connecting' | 'online' | 'offline';
+/** How the phone reaches the puck now: straight over the same Wi-Fi or hotspot, or through the cloud from anywhere. */
+export type PuckLink = 'wifi' | 'cloud';
 
 export interface AppSettings {
   language: 'english' | 'hindi' | 'tamil';

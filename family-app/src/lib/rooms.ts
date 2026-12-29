@@ -2,7 +2,7 @@
  * One puck, many rooms. A room is an entry in the family's list; the puck it uses is `puckId` (or the room's own id
  * for the first room of a puck), and the puck keeps each room's remote signals and learning under its room number.
  */
-import type { Device } from '@/lib/types';
+import type { Device } from './types';
 
 export const MAX_ROOMS_PER_PUCK = 8;
 
@@ -16,6 +16,15 @@ export function roomOf(d: Pick<Device, 'puckRoom'>): number {
 
 export function samePuck(a: string, b: string): boolean {
   return a.toLowerCase() === b.toLowerCase();
+}
+
+/**
+ * In a browser: the room to show when the puck reports room `n`, or null to stay. A browser only looks, so it follows the
+ * puck, and never moves the puck to another room by being opened. Only a room picked here, in a linked browser, stands.
+ */
+export function roomToFollow(devices: Device[], shown: Device, n: number, pickedHere: boolean): string | null {
+  if (pickedHere || roomOf(shown) === n) return null;
+  return devices.find((d) => samePuck(puckOf(d), puckOf(shown)) && roomOf(d) === n)?.id ?? null;
 }
 
 /** The first room number this puck does not use yet, or null when all 8 are taken. */

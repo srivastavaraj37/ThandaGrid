@@ -123,9 +123,9 @@ describe("family app live mode: no sample readings, sign-in kept", () => {
     expect(puckView(false, sample, "online", now, now - 3_000)).toBe("connecting");
     expect(puckView(false, sample, "online", now, now - FIRST_READING_GRACE_MS)).toBe("waiting");
     expect(puckView(false, real, "online", now, now - 1_000)).toBe("live");
-    // back from the background: the last real reading stays (with its age) while the next one is on its way
+    // back from the background: an older reading is the last one, never "live", until a new one lands
     const old = { ...real, receivedAt: now - 5 * 60_000 };
-    expect(puckView(false, old, "online", now, now - 2_000)).toBe("live");
+    expect(puckView(false, old, "online", now, now - 2_000)).toBe("connecting");
     expect(puckView(false, old, "online", now, now - FIRST_READING_GRACE_MS)).toBe("waiting");
     // just set up: the puck is joining Wi-Fi, so it reads "connecting", not "not connected"
     expect(puckView(false, real, "offline", now, null, now + 60_000)).toBe("connecting");
@@ -191,6 +191,12 @@ describe("family app: a choice stays on screen until the puck applies it", () =>
   it("ends when the AC has it, or when the puck did not take it", () => {
     expect(withFamilyRequest({ ...reading, setTemp: 25, puckMode: "USER_HOLD" }, hot, at + 60_000).done).toBe(true);
     expect(withFamilyRequest({ ...reading, puckMode: "USER_HOLD" }, hot, at + 200_000).next.pendingSet).toBe(25);
+    // quick taps down and up again pass the same number twice: only the puck's answer to the newest tap ends the wait
+    const newest = { ...hot, confirmed: false };
+    expect(withFamilyRequest({ ...reading, setTemp: 25 }, newest, at + 1_000).done).toBe(false);
+    expect(withFamilyRequest({ ...reading, setTemp: 24 }, newest, at + 1_200).next.pendingSet).toBe(25);
+    expect(withFamilyRequest({ ...reading, setTemp: 25 }, { ...newest, confirmed: true }, at + 1_500).done).toBe(true);
+    expect(withFamilyRequest({ ...reading, setTemp: 25, acOn: true }, newest, at + 21_000).done).toBe(true);
     expect(withFamilyRequest(reading, hot, at + 200_000)).toEqual({ next: reading, done: true });
     expect(withFamilyRequest(reading, { ...hot, setC: 27 }, at + 5_000)).toEqual({ next: reading, done: true });
   });

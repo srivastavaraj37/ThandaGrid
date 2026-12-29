@@ -40,6 +40,9 @@ const SECURITY = [
   { key: "Permissions-Policy", value: "camera=(self), microphone=(self), geolocation=(), payment=(), usb=()" },
 ];
 
+/** Sign-in for families is on the site only when the family app is built live and has its Firebase key. */
+const familyLogin = process.env.EXPO_PUBLIC_USE_MOCK === "false" && !!process.env.EXPO_PUBLIC_FIREBASE_API_KEY;
+
 const nextConfig: NextConfig = {
   ...(capacitor
     ? {
@@ -49,7 +52,7 @@ const nextConfig: NextConfig = {
         env: { NEXT_PUBLIC_DISCOM_APP: "1" },
         images: { unoptimized: true },
       }
-    : {}),
+    : { env: { NEXT_PUBLIC_FAMILY_LOGIN: familyLogin ? "1" : "" } }),
   poweredByHeader: false,
   serverExternalPackages: ["mqtt"],
   // The family app (built from family-app into public/family) is a single-page app:

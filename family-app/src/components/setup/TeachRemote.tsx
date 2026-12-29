@@ -14,6 +14,7 @@ import {
   teachStart,
   watchRemoteSignals,
 } from '@/services/puckSetup';
+import type { LinkState } from '@/lib/bleLink';
 import { radii, spacing, type Palette, useThemedStyles } from '@/theme';
 
 // For an AC brand the puck cannot read: the family presses their own remote for power on, each temperature
@@ -50,15 +51,25 @@ export function TeachRemote({ puckId, onDone, onBack, skip, keep = false }: Prop
   const [note, setNote] = useState<string | null>(null);
   const [odd, setOdd] = useState<number[]>([]); // saved, but their signal differs from the other temperatures
   const [warnedFew, setWarnedFew] = useState(false);
+  const [link, setLink] = useState<LinkState>('back'); // the connection to the puck: 'lost' while it is opened again
+  const [attempt, setAttempt] = useState(0);
+  const startedRef = useRef(false); // once teaching has started, starting again always keeps what is saved
   const actionRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
     void (async () => {
       try {
-        const start = await teachStart(puckId, controller.signal, keep);
+        const again = startedRef.current;
+        const start = await teachStart(puckId, controller.signal, keep || again);
         if (controller.signal.aborted) return;
-        if (start.have.length > 0) {
+        startedRef.current = true;
+        setLink('back');
+        if (again) {
+          setLearned(start.have);
+          setFresh(false);
+          setNote(t('setup.teachLinkBack'));
+        } else if (start.have.length > 0) {
           setLearned(start.have);
           setTemp(RULE_TEMPS.find((c) => !start.have.includes(c)) ?? MIN_C);
           if (start.on) setStep('temp');   // power is already taught: straight to the temperatures
@@ -72,17 +83,29 @@ export function TeachRemote({ puckId, onDone, onBack, skip, keep = false }: Prop
             haptic.tap();
           },
           controller.signal,
+          (state) => {
+            if (controller.signal.aborted) return;
+            if (state === 'back') {
+              // the puck may have restarted meanwhile: start teaching again, keeping everything it has stored
+              setAttempt((value) => value + 1);
+              return;
+            }
+            setLink(state);
+            setFresh(false);
+            setNote(state === 'gone' ? t('setup.teachLinkGone') : null);
+          },
         );
       } catch (setupError) {
         if (isSetupCancelled(setupError) || controller.signal.aborted) return;
-        setNote(t(remoteErrorKey(setupError)));
+        setLink('gone');
+        setNote(t('setup.teachLinkGone'));
       }
     })();
     return () => {
       controller.abort();
       actionRef.current?.abort();
     };
-  }, [keep, puckId, t]);
+  }, [attempt, keep, puckId, t]);
 
   const store = useCallback(
     async (slot: number, after: (odd: number[]) => void | Promise<void>) => {
@@ -159,6 +182,7 @@ export function TeachRemote({ puckId, onDone, onBack, skip, keep = false }: Prop
     return () => sub.remove();
   }, [stepBack]);
 
+  const linked = link === 'back';
   const title =
     step === 'on' ? t('setup.teachOnTitle') : step === 'temp' ? t('setup.teachTempTitle', { temp }) : t('setup.teachOffTitle');
   const body =
@@ -177,11 +201,22 @@ export function TeachRemote({ puckId, onDone, onBack, skip, keep = false }: Prop
               {note}
             </T>
           ) : null}
+          {link === 'gone' ? (
+            <Button
+              label={t('setup.retry')}
+              fullWidth
+              onPress={() => {
+                setLink('lost');
+                setNote(null);
+                setAttempt((value) => value + 1);
+              }}
+            />
+          ) : null}
           {step === 'on' ? (
             <Button
               label={t('setup.teachOnDone')}
               fullWidth
-              disabled={busy || !ready}
+              disabled={busy || !ready || !linked}
               onPress={() => void store(SLOT_ON, () => setStep('temp'))}
             />
           ) : null}
@@ -190,7 +225,7 @@ export function TeachRemote({ puckId, onDone, onBack, skip, keep = false }: Prop
               <Button
                 label={t('setup.teachTempSave', { temp })}
                 fullWidth
-                disabled={busy}
+                disabled={busy || !linked}
                 onPress={() =>
                   void store(temp, (oddNow) => {
                     const saved = learned.includes(temp) ? learned : [...learned, temp];
@@ -222,7 +257,7 @@ export function TeachRemote({ puckId, onDone, onBack, skip, keep = false }: Prop
                 }
                 variant="peach"
                 fullWidth
-                disabled={busy || learned.length === 0}
+                disabled={busy || !linked || learned.length === 0}
                 onPress={() => {
                   // one or two temperatures give almost no control: say so once before moving on
                   if (learned.length < 3 && !warnedFew) {
@@ -241,14 +276,14 @@ export function TeachRemote({ puckId, onDone, onBack, skip, keep = false }: Prop
               <Button
                 label={t('setup.teachOffDone')}
                 fullWidth
-                disabled={busy}
+                disabled={busy || !linked}
                 onPress={() => void store(SLOT_OFF, finish)}
               />
               <Button
                 label={t('setup.teachOffSkip')}
                 variant="quiet"
                 fullWidth
-                disabled={busy}
+                disabled={busy || !linked}
                 onPress={() => void finish()}
               />
             </>
@@ -274,7 +309,7 @@ export function TeachRemote({ puckId, onDone, onBack, skip, keep = false }: Prop
           tone={fresh ? 'blue' : 'muted'}
           style={styles.status}
           accessibilityLiveRegion="polite">
-          {fresh ? t('setup.teachHeard') : t('setup.teachWaiting')}
+          {!linked ? t('setup.teachLinkLost') : fresh ? t('setup.teachHeard') : t('setup.teachWaiting')}
         </T>
         {step === 'temp' ? (
           <View style={styles.grid}>

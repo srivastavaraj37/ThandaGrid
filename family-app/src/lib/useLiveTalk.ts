@@ -3,7 +3,7 @@ import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { TalkAudio } from '@/lib/talkAudio';
 import type { Mic } from '@/lib/useMic';
 import type { SpokenReply, TalkNote, TalkPhase } from '@/lib/useTalk';
-import { createInterruptDetector, createTurnDetector, isEcho, loudness, type TurnState } from '@/lib/voiceTurn';
+import { createInterruptDetector, createNearVoice, createTurnDetector, isEcho, isNearVoice, loudness, type TurnState } from '@/lib/voiceTurn';
 import { transcribeAudio } from '@/services/transcribe';
 import { holdVoice, playVoice, resumeVoice, stopVoice } from '@/services/voice';
 import { haptic } from '@/lib/haptics';
@@ -17,8 +17,8 @@ const GOES_ON_MS = 400;
 const LONGEST_MS = 29_000;
 /** Nobody has said anything for this long: the mic closes until the family taps. */
 const IDLE_MS = 30_000;
-/** So many noises that were no words: probably a TV or a talk in the room, so Saathi stops listening. */
-const EMPTY_MAX = 3;
+/** After this long without words a softer voice counts again: the person may have moved away from the phone. */
+const RELAX_MS = 15_000;
 
 /**
  * Talking with Saathi with the mic open all the time: the family can speak the moment Saathi has finished,
@@ -93,7 +93,11 @@ export function createEngine({ mic, options, ask, show }: EngineParts) {
   let writingMs = 0; // how long the part is that is being written down
   let spoken: SpokenReply | null = null;
   let asking: Promise<unknown> = Promise.resolve();
-  let empties = 0;
+  let answering: Promise<SpokenReply | null> | null = null;
+  const near = createNearVoice(); // how loud the person talking is: a TV or people further away are quieter
+  let said: number[] = []; // the loudness of what is being said in this turn
+  let idleMs = 0; // since the last words; noises do not count
+  let overtaken: Promise<SpokenReply | null> | null = null; // an answer that a sound got in the way of
 
   const go = (next: TalkPhase, note: TalkNote = 'none') => {
     phase = next;
@@ -101,8 +105,9 @@ export function createEngine({ mic, options, ask, show }: EngineParts) {
   };
 
   const newTurn = (voice: number[] = []) => {
-    turn = createTurnDetector({ room, voice, nothingMs: IDLE_MS });
+    turn = createTurnDetector({ room, voice, near: near.line(), nothingMs: Math.max(IDLE_MS - idleMs, 3_000) });
     turnMs = 0;
+    said = [...voice];
     saidFrom = voice.length ? -voice.length * TICK_MS : null;
   };
 
@@ -124,7 +129,8 @@ export function createEngine({ mic, options, ask, show }: EngineParts) {
 
   const open = async () => {
     const id = ++run;
-    empties = 0;
+    idleMs = 0;
+    overtaken = null;
     room = [];
     go('listening');
     if (!(await mic.allow())) {
@@ -140,29 +146,43 @@ export function createEngine({ mic, options, ask, show }: EngineParts) {
     }
     if (!ok) return go('paused', 'error');
     subscription?.remove();
-    subscription = TalkAudio?.addListener('level', ({ level }) => hear(level)) ?? null;
+    subscription = TalkAudio?.addListener('level', ({ level, tone }) => hear(level, tone)) ?? null;
     listen();
     void haptic.tap();
   };
 
-  const hear = (level: number) => {
+  const hear = (level: number, tone?: number) => {
     if (ended) return;
     mic.levels.set((old) => [...old.slice(1), phase === 'speaking' ? 0 : loudness(level)]);
     lately = [...lately.slice(-9), level];
 
     if (phase === 'speaking') {
-      if (!cutIn(level)) return;
+      if (!cutIn(level, tone)) return;
       // hold Saathi at once; whether it was a word is known a moment later
       held = holdVoice();
-      newTurn(lately.slice(-5));
+      newTurn(lately.slice(-6));
       return go('listening');
     }
     if (phase !== 'listening' && phase !== 'writing' && phase !== 'thinking') return;
 
     turnMs += TICK_MS;
-    const state: TurnState = turn(level, turnMs);
-    if (state === 'waiting') room = [...room.slice(-79), level];
-    if (state === 'speaking' && saidFrom === null) saidFrom = turnMs - 300;
+    const state: TurnState = turn(level, turnMs, tone);
+    if (state === 'waiting') {
+      if (!isNearVoice(level, tone ?? 1, near.line())) room = [...room.slice(-79), level];
+      if (phase === 'listening') {
+        idleMs += TICK_MS;
+        if (idleMs === RELAX_MS) {
+          near.relax();
+          newTurn();
+        }
+      }
+    }
+    if (state === 'speaking') {
+      if (saidFrom === null) {
+        saidFrom = turnMs - 300;
+        said = lately.slice(-3);
+      } else said.push(level);
+    }
     if (phase === 'listening') {
       if (state === 'done') void finish();
       else if (state === 'nothing') close('quiet');
@@ -171,6 +191,8 @@ export function createEngine({ mic, options, ask, show }: EngineParts) {
       run++;
       // the first part was not written yet: both parts belong together
       if (phase === 'writing') saidFrom = -writingMs;
+      // the answer is on its way: should this be only a noise, it is still spoken
+      else overtaken = answering;
       go('listening');
     } else if (state === 'nothing' || state === 'done') {
       newTurn();
@@ -187,6 +209,7 @@ export function createEngine({ mic, options, ask, show }: EngineParts) {
     const id = ++run;
     writingMs = turnMs - (saidFrom ?? 0);
     const ms = Math.min(writingMs + LEAD_MS, LONGEST_MS);
+    const levels = said;
     newTurn();
     go('writing');
     let text: string;
@@ -203,16 +226,18 @@ export function createEngine({ mic, options, ask, show }: EngineParts) {
     if (id !== run || ended) return;
     if (text && soundNow()) await new Promise((resolve) => setTimeout(resolve, GOES_ON_MS));
     if (id !== run || ended) return;
-    if (!text || (held && spoken && isEcho(text, spoken.text, spoken.written))) return noWords();
-    empties = 0;
+    if (!text || (held && spoken && isEcho(text, spoken.text, spoken.written))) return noWords(text ? [] : levels);
+    near.words(levels);
+    idleMs = 0;
+    overtaken = null;
     if (held) stopVoice();
     held = false;
 
     go('thinking');
-    await asking.catch(() => undefined); // an answer that was overtaken is still written first
-    if (id !== run || ended) return;
-    const answer = ask(text);
+    // an answer that was overtaken is still written first; what was said is always asked, whatever is heard meanwhile
+    const answer = asking.catch(() => undefined).then(() => (ended ? null : ask(text)));
     asking = answer;
+    answering = answer;
     const reply = await answer;
     if (id !== run || ended) return;
     if (!reply) return close('error');
@@ -220,10 +245,11 @@ export function createEngine({ mic, options, ask, show }: EngineParts) {
   };
 
   /** A noise, or Saathi's own voice: go on as if nothing was heard. */
-  const noWords = () => {
+  const noWords = (levels: number[]) => {
+    near.noWords(levels);
     if (held && !voiceOver) {
       held = false;
-      cutIn = createInterruptDetector(room);
+      cutIn = createInterruptDetector(room, near.line());
       go('speaking');
       return resumeVoice();
     }
@@ -231,14 +257,28 @@ export function createEngine({ mic, options, ask, show }: EngineParts) {
       held = false;
       return listen();
     }
-    if (++empties >= EMPTY_MAX) return close('quiet');
+    if (overtaken) return void speakLater(overtaken);
     listen();
+  };
+
+  /** It was only a noise that came in while Saathi was thinking: the answer is spoken all the same. */
+  const speakLater = async (answer: Promise<SpokenReply | null>) => {
+    const id = ++run;
+    overtaken = null;
+    answering = answer;
+    newTurn();
+    go('thinking');
+    const reply = await answer.catch(() => null);
+    if (id !== run || ended) return;
+    if (!reply) return close('error');
+    speak(reply);
   };
 
   const speak = (reply: SpokenReply) => {
     spoken = reply;
     held = false;
-    cutIn = createInterruptDetector(room);
+    idleMs = 0;
+    cutIn = createInterruptDetector(room, near.line());
     voiceOver = false;
     go('speaking');
     playVoice(reply.text, options().appLocale, () => {

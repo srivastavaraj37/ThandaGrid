@@ -1,4 +1,4 @@
-// ThandaPuck firmware 0.4.0 (ESP32 / ESP32-C3), Arduino core 3.x.
+// ThandaPuck firmware (ESP32 / ESP32-C3), Arduino core 3.x.
 // The comfort rules live only in tg_logic.h (tested on a laptop with ../test_logic.cpp). This file connects them to
 // the sensor, the IR LED / receiver, Wi-Fi, MQTT (EMQX Cloud Serverless, TLS on 8883) and the ThandaGrid web API.
 //
@@ -12,6 +12,7 @@
 // Honesty rule: sensor readings are sent exactly as read. If the sensor fails, nothing is invented: telemetry is
 // skipped and the error is logged.
 
+#include <esp_task_wdt.h>
 #include <algorithm>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
@@ -25,6 +26,7 @@
 #include <esp_sntp.h>
 #include <lwip/dns.h>
 #include <mbedtls/md.h>
+#include <mbedtls/base64.h>
 #include <esp_random.h>
 
 #include "tg_config.h"
@@ -39,9 +41,14 @@
 // controller's counters here and puts them back after such an extra step (see rulesStep()).
 #define private public
 #include "tg_logic.h"
+#include "tg_fan.h"
 #undef private
 #include "tg_capture.h"
 #include "tg_learn.h"
+#include "tg_wifi.h"
+#include "tg_line.h"
+#include <functional>
+struct WebLink;                     // one secure connection to the website (below); named here for the Arduino builder
 
 #if defined(SENSOR_SHT31)
   #include <Wire.h>
@@ -97,6 +104,7 @@
   #include <BLEDevice.h>
   #include <BLEServer.h>
   #include <BLE2902.h>
+  #include <esp_bt.h>
   // Nordic UART style setup link, the same UUIDs as the family app (mobile/src/services/puckSetup.ts)
   static const char* BLE_SERVICE_UUID = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
   static const char* BLE_WRITE_UUID = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";
@@ -113,16 +121,32 @@
   // stays on while the app is connected and for this long after Wi-Fi works and no app is connected, then
   // switches off (about 190 KB free). MQTT and HTTPS start after that. Hold BOOT 3 s to set up again.
   static const uint32_t BLE_SETUP_WINDOW_MS = 60UL * 1000UL;
+  // A puck that is set up and back on its Wi-Fi after a power cut goes to the cloud sooner: the app can ask an online puck
+  // for Bluetooth, and a puck without Wi-Fi keeps it on. The full minute stays for a first setup, once an app has connected,
+  // and when Bluetooth was asked for.
+  static const uint32_t BLE_SHORT_WINDOW_MS = 20UL * 1000UL;
+  bool bleFullWindow = true;
   volatile bool pendingWifi = false, pendingTest = false, pendingScan = false;
   volatile bool pendingTeachKeep = false;   // teach more temperatures: keep the signals already stored
   volatile bool pendingUseRaw = false, pendingTeachStart = false, pendingTeachDone = false, pendingTeachForce = false;
   volatile int pendingTeachSlot = -1;
   volatile bool pendingStatus = false;
+  volatile bool pendingBluetooth = false;   // the app asks for Bluetooth setup while the puck is on Wi-Fi
+  uint32_t restartAtMs = 0;                 // restart then, with Bluetooth setup on
+  volatile uint32_t bleShowAtMs = 0;        // be findable again from then on: started in loop(), never inside a Bluetooth callback
+  uint32_t bleLowestHeap = 0;               // least free memory seen while Bluetooth was on, for http://<puck>/ir
   volatile bool pendingStatusBle = false;   // asked over Bluetooth: the answer may carry the pairing key
   volatile uint8_t wifiLostReason = 0;      // why the last Wi-Fi join failed (ESP-IDF reason code)
   volatile int pendingTry = -1, pendingPick = -1;   // brand search: try brand i / keep brand i
   volatile int pendingRoom = -1;                    // adding a room: switch to room n before teaching its remote
   String pendingSsid, pendingPass;
+  volatile bool pendingHotspot = false;     // the family said it is a phone's hotspot
+  tg::WifiKeeper wifiKeeper;          // home Wi-Fi and the family's hotspots: which saved network is in use
+  uint8_t wifiCount = 1;              // networks saved
+  uint8_t wifiWrong = 0, wifiGood = 0; // bit n: network n refused its password / let the puck in since power-on
+  uint32_t wifiMoves = 0;             // how often the puck went to another network since power-on
+  uint32_t wifiListUntil = 0;         // the app shows the list: it goes with each reading until then
+  bool netAnswers();                  // the internet answers on this Wi-Fi
   // Setup also works over the home Wi-Fi (http://<puck>/setup) once Bluetooth is off: the same requests and the
   // same answers. The last answers are kept here for the app to collect.
   String setupOut[12]; uint32_t setupSeq = 0;
@@ -157,7 +181,15 @@ static const String T_CMD = T_BASE + "/cmd";
 static const String T_STATUS = T_BASE + "/status";
 static const String T_DR = String("thandagrid/v1/feeder/") + FEEDER_ID + "/dr";
 
-WiFiClientSecure mqttNet;
+// The library's secure connection (ESP32 core 2.0.17) forgets its socket number as 0 when it closes, and closes file 0 when
+// it is closed again (every web request does that). File 0 can be a taught signal the puck is reading at that moment:
+// the puck then crashed in the middle of a send. Here a closed connection is marked as closed. Use only this class.
+class PuckTls : public WiFiClientSecure {
+ public:
+  ~PuckTls() { stop(); }
+  void stop() override { WiFiClientSecure::stop(); sslclient->socket = -1; }
+};
+PuckTls mqttNet;
 PubSubClient mqtt(mqttNet);
 tg::Controller ctrl(DEVICE_NUM);
 
@@ -187,6 +219,22 @@ char pairNonce[33] = "";
 uint32_t pairUntil = 0;
 bool pairHeard = false;
 const uint32_t PAIR_WINDOW_MS = 60000UL;
+// The AC's own fan and how fast this room cools (tg_fan.h).
+tg::AcFanRule fanRule, testFanRule;
+tg::AcFan acFanWant = tg::AC_FAN_AUTO;      // what the fan rule wants now
+tg::AcFan acFanSent = tg::AC_FAN_AUTO;      // what the last signal really carried (auto = left to the AC or the remote)
+uint8_t acFanUser = 0;                      // the family's own choice on Home: 0 = auto (the rule above), 1 low, 2 medium, 3 high
+bool acFanNow = false;                      // they changed it just now: the AC is told at once, not in 15 minutes
+tg::PaceMeter pace;
+// A taught remote replays whole signals, and each one also carries the fan speed the remote showed. So the family can
+// teach a few extra signals: a temperature with the fan on low or high. They are kept beside the taught ones, never
+// over them, and are only used when both the temperature and the fan fit. bit n = temperature n.
+uint32_t fanLowMask = 0, fanHighMask = 0;
+uint32_t fanTeachUntil = 0;                 // listening for such a signal until then (ms); presses are not commands meanwhile
+uint32_t fanTeachSeq = 0;                   // counts answers, so the app knows a new one
+String fanTeachRes;                         // the last answer: ok, same, unclear, none, storage
+uint8_t fanTeachHeard = 0;                  // presses heard since the last save
+bool fanListening() { return fanTeachUntil && (int32_t)(fanTeachUntil - millis()) > 0; }
 int8_t nudge = 0;                   // "Too cold" / "Too warm" right now, on top of the learned preference; ends when the plan changes mode
 // A timer the family set (in the app or by asking Saathi): switch the AC off or on at a time. Kept in flash, so a
 // restart does not lose it. Run once, then cleared. More than 30 minutes late (the puck was off) and it is dropped.
@@ -223,6 +271,18 @@ uint32_t urgentUntilMs = 0;        // no slow web posts while the family is usin
 struct CloudOut { char* topic; char* body; bool retain; };   // topic null = web post
 QueueHandle_t cloudOutQ = nullptr, cloudPostQ = nullptr, cloudInQ = nullptr;
 volatile bool cloudUp = false;     // MQTT connected (written by the cloud task, read anywhere)
+volatile bool lineUp = false;      // the live line over port 443 is open instead (this router blocks the MQTT ports)
+volatile bool useLine = false;     // use the live line on this Wi-Fi
+// The Wi-Fi where only the live line worked is remembered, so after a power cut it is opened first there, without
+// waiting for MQTT to fail again. Set by the cloud task, written to flash by the main loop.
+volatile int8_t lineNetNote = -1;  // 1: this Wi-Fi needs the line, 0: MQTT works here
+uint32_t wifiHash() { uint32_t h = 2166136261UL; for (char c : WiFi.SSID()) h = (h ^ (uint8_t)c) * 16777619UL; return h ? h : 1; }
+volatile bool mqttWorkedHere = false;            // MQTT has connected on this Wi-Fi: a failure is a passing one
+volatile bool answerWaiting = false;             // the family's answer to the DISCOM waits to be saved: it does not wait for taps
+volatile uint32_t rowSaved = 0;    // the row an open app has just saved on the website for the puck (its number)
+uint32_t appCloudMs = 0;           // an app far away is open: last heard through the cloud
+bool appListening() { return appCloudMs && millis() - appCloudMs < 30000UL; }
+static const char* T_LINE = "line:cmd";
 
 // One puck, many rooms: each room keeps its own remote signals, AC brand and comfort learning. Room 0 uses the
 // original names (nothing stored before is lost); room n adds "_r<n>". The family switches rooms from the app.
@@ -236,6 +296,8 @@ volatile int cloudState = -1;
 TaskHandle_t cloudTaskHandle = nullptr;
 uint8_t mqttFails = 0;
 char mqttLastError[160] = "";       // why the last cloud connection failed, for http://<puck>/ir
+String lastIds[8]; uint8_t lastIdNext = 0;       // ids of the last commands carried out: never done twice, and told to the app
+uint32_t lastIdMs = 0;
 String cmdLog[6]; uint8_t cmdLogNext = 0;        // the last commands from the app, and how they arrived
 String sendLog[6]; uint8_t sendLogNext = 0;      // the last signals sent to the AC
 void handleCommand(JsonDocument& d, const char* via);
@@ -253,6 +315,7 @@ bool remoteOff = false;
 // Direct link on the home Wi-Fi (or the phone's hotspot): the app reads http://<puck ip>/t without the cloud.
 WebServer localServer(80);
 bool localServerUp = false;
+uint32_t appAskedMs = 0;               // last request from an app on this Wi-Fi
 String lastTelemetryJson = ""; uint32_t lastTelemetryJsonMs = 0;
 
 // ---------- helpers ----------
@@ -272,6 +335,17 @@ const char* contractMode(tg::Mode m) {
 
 bool timeKnown() { return time(nullptr) > 1700000000; }
 uint32_t nowEpoch() { return timeKnown() ? (uint32_t)time(nullptr) : 0; }
+// Some routers (the college one) also block the internet time servers. Without a clock MQTT was never tried and the live
+// line never opened. The website's own secure answer carries the time, so the puck takes it from there.
+static const char* DATE_HEADER[] = {"Date"};
+void clockFromWebsite(const String& date) {
+  if (timeKnown()) return;
+  const uint32_t t = tg::httpDate(date.c_str());
+  if (t < 1700000000UL) return;
+  struct timeval tv = {(time_t)t, 0};
+  settimeofday(&tv, nullptr);
+  Serial.println("[time] clock set from the website");
+}
 
 // Minute of day the comfort rules use: the demo clock in DEMO_MODE, otherwise India time from NTP.
 int currentMinute() {
@@ -295,7 +369,7 @@ void tlsProbe(const char* label, const char* host, uint16_t port, const char* ca
   IPAddress ip;
   WiFi.hostByName(host, ip);
   Serial.printf("[tls] %s: Wi-Fi \"%s\", %s resolves to %s\n", label, WiFi.SSID().c_str(), host, ip.toString().c_str());
-  WiFiClientSecure probe;
+  PuckTls probe;
   probe.setInsecure();   // only to read the certificate, nothing is sent
   if (!probe.connect(host, port)) {
     Serial.printf("[tls] %s: could not open %s:%u\n", label, host, port);
@@ -339,21 +413,41 @@ void keepWebMem() {
 uint32_t webSaved = 0, webFailed = 0;            // shown on the puck's /ir page
 int webLastCode = 0;
 
+// One secure connection to the website, used for everything that waits: opening a new one takes the puck 2 to 4 seconds,
+// the next row on the same one well under a second.
+struct WebLink {
+  PuckTls net;
+  HTTPClient http;
+  bool begin(const String& url) {
+    net.setCACert(HTTPS_ROOT_CA);   // Vercel
+    http.setTimeout(6000);
+    http.setReuse(true);
+    return http.begin(net, url);
+  }
+};
+
 // true when the website answered, also with a refusal: sending the same thing again would not help
-bool postJson(const String& body) {
+bool postJson(const String& body, WebLink& web) {
   if (WiFi.status() != WL_CONNECTED) return false;
 #ifdef USE_BLE_SETUP
   if (bleOn) return false;            // not enough memory for TLS until Bluetooth setup is off
 #endif
-  WiFiClientSecure net;
-  net.setCACert(HTTPS_ROOT_CA);   // Vercel
-  HTTPClient http;
-  http.setTimeout(6000);
-  if (!http.begin(net, API_TELEMETRY_URL)) return false;
-  http.addHeader("Content-Type", "application/json");
-  http.addHeader("x-tg-secret", API_SECRET);
-  int code = http.POST(body);
+  PuckTls& net = web.net;
+  HTTPClient& http = web.http;
+  const bool reused = net.connected();
+  int code = -1;
+  for (int go = 0; go < 2; go++) {
+    if (!web.begin(API_TELEMETRY_URL)) return false;
+    http.addHeader("Content-Type", "application/json");
+    http.addHeader("x-tg-secret", API_SECRET);
+    http.collectHeaders(DATE_HEADER, 1);
+    code = http.POST(body);
+    if (code > 0) { http.getString(); break; }   // read to the end, or the next answer on this connection starts with it
+    if (!reused || go) break;
+    http.end(); net.stop();                      // the website had closed the kept connection: once more on a new one
+  }
   webLastCode = code;
+  if (code > 0) clockFromWebsite(http.header("Date"));
   if (code == 200) webSaved++; else webFailed++;
   if (code != 200) {
     char tlsError[100] = "";
@@ -363,7 +457,7 @@ bool postJson(const String& body) {
   }
   http.end();
   static bool probed = false;
-  if (code < 0 && !probed) {
+  if (code < 0 && !probed && !cloudUp && !lineUp) {   // takes seconds: never while the family is connected
     probed = true;
     String url = API_TELEMETRY_URL;
     int start = url.indexOf("//") + 2;
@@ -388,7 +482,7 @@ static void cloudPut(QueueHandle_t q, const char* topic, const String& body, boo
 // A web post takes 1 to 3 seconds (a new secure connection each time): the cloud task sends it.
 void queuePost(const String& body) { cloudPut(cloudPostQ, nullptr, body, false); }
 void cloudPublish(const String& topic, const String& body, bool retain = false) {
-  if (cloudUp) cloudPut(cloudOutQ, topic.c_str(), body, retain);
+  if (cloudUp || (lineUp && topic == T_TELEMETRY && appListening())) cloudPut(cloudOutQ, topic.c_str(), body, retain);
 }
 
 void sendEvent(const char* type, const String& detail) {
@@ -403,6 +497,7 @@ void sendEvent(const char* type, const String& detail) {
     d["deviceId"] = DEVICE_ID;
     d["kind"] = "event";
     String p; serializeJson(d, p);
+    if (!strcmp(type, "EVENT_REPLY")) answerWaiting = true;
     queuePost(p);
   }
   Serial.printf("[event] %s%s %s\n", testOn ? "TEST " : "", type, detail.c_str());
@@ -429,12 +524,13 @@ void bleSend(const String& json) {
 class TgServerCallbacks : public BLEServerCallbacks {
   void onConnect(BLEServer* server) override {
     bleConnected = true;
-    server->startAdvertising();   // a phone paired in Settings must not hide the puck from the app
+    bleFullWindow = true;
+    bleShowAtMs = millis() + 3000;   // a phone paired in Settings must not hide the puck from the app (see manageBle)
   }
   void onDisconnect(BLEServer* server) override {
     bleConnected = server->getConnectedCount() > 1;
     bleIdleSince = millis();
-    server->startAdvertising();
+    bleShowAtMs = millis() + 100;
   }
 };
 
@@ -444,12 +540,15 @@ void takeSetupRequest(JsonDocument& d, bool overBle) {
   const char* type = d["type"] | "";
   if (!strcmp(type, "wifi")) {
     if (!overBle) return;
+    pendingHotspot = d["hotspot"] | false;
     pendingSsid = String((const char*)(d["ssid"] | ""));
     pendingPass = String((const char*)(d["password"] | ""));
     pendingWifi = true;
   } else if (!strcmp(type, "status")) {
     if (overBle) pendingStatusBle = true;
     pendingStatus = true;
+  } else if (!strcmp(type, "bluetooth")) {
+    pendingBluetooth = true;
   } else if (!strcmp(type, "test")) {
     pendingTest = true;
   } else if (!strcmp(type, "scan")) {
@@ -485,6 +584,14 @@ class TgWriteCallbacks : public BLECharacteristicCallbacks {
 };
 
 void setupBle() {
+  // The library also starts classic Bluetooth (headphones, speakers), which the puck never uses. Its memory is given
+  // back first and only Bluetooth LE is started: with Wi-Fi on as well only about 20 KB was free, so messages to the
+  // app were lost without an error in the middle of setup and teaching.
+  esp_bt_controller_mem_release(ESP_BT_MODE_CLASSIC_BT);
+  esp_bt_controller_config_t cfg = BT_CONTROLLER_INIT_CONFIG_DEFAULT();
+  cfg.mode = ESP_BT_MODE_BLE;
+  if (esp_bt_controller_init(&cfg) != ESP_OK || esp_bt_controller_enable(ESP_BT_MODE_BLE) != ESP_OK)
+    Serial.println("[ble] could not start Bluetooth LE");
   BLEDevice::init((String("ThandaPuck-") + DEVICE_ID).c_str());
   BLEServer* server = BLEDevice::createServer();
   server->setCallbacks(new TgServerCallbacks());
@@ -510,11 +617,23 @@ void manageBle() {
   const bool wifiUp = WiFi.status() == WL_CONNECTED;
   // off when: no app and the window has passed; or the AC check was sent 30 s ago; or an app has been connected
   // but silent for 3 minutes (a phone that never lets go must not keep the puck offline)
-  const bool idleWindowOver = !bleConnected && now - bleIdleSince > BLE_SETUP_WINDOW_MS;
+  const bool idleWindowOver = !bleConnected && now - bleIdleSince > (bleFullWindow ? BLE_SETUP_WINDOW_MS : BLE_SHORT_WINDOW_MS);
   const bool setupFinished = setupDoneMs && now - setupDoneMs > 30000UL;
-  const bool appSilent = bleConnected && now - max((uint32_t)bleLastWriteMs, bleIdleSince) > 180000UL;
-  // Every power-on opens Bluetooth setup for 1 minute, so a sealed puck needs no button: plug it in and set it up.
-  // Readings and commands over the home Wi-Fi work during that minute; only the cloud waits until Bluetooth is off.
+  // a press on the remote counts too: a family teaching slowly must not lose the connection
+  const bool appSilent = bleConnected && now - max(max((uint32_t)bleLastWriteMs, bleIdleSince), lastIrHeardMs) > 180000UL;
+  if (bleOn) {
+    const uint32_t heap = ESP.getFreeHeap();
+    if (!bleLowestHeap || heap < bleLowestHeap) bleLowestHeap = heap;
+  }
+  if (bleOn && bleShowAtMs && (int32_t)(now - bleShowAtMs) >= 0) { bleShowAtMs = 0; BLEDevice::startAdvertising(); }
+  if (restartAtMs && (int32_t)(now - restartAtMs) >= 0) {
+    Serial.println("[ble] restarting with Bluetooth setup on, as the app asked");
+    prefs.putBool("bleask", true);
+    delay(50);
+    ESP.restart();
+  }
+  // Every power-on opens Bluetooth setup (see BLE_SHORT_WINDOW_MS), so a sealed puck needs no button: plug it in and set
+  // it up. Readings and commands over the home Wi-Fi work meanwhile; only the cloud waits until Bluetooth is off.
   if (bleOn && wifiUp && (idleWindowOver || setupFinished || appSilent)) {
     bleNotify = nullptr;
     BLEDevice::deinit(true);
@@ -527,6 +646,7 @@ void manageBle() {
     if (!pressedAt) pressedAt = millis();
     if (millis() - pressedAt > 3000) {
       Serial.println("[ble] BOOT held: restarting with Bluetooth setup on");
+      prefs.putBool("bleask", true);
       delay(100);
       ESP.restart();
     }
@@ -550,13 +670,139 @@ uint16_t usualSlotLen();
 uint16_t usualTimings();
 uint16_t expectedTempLen(int except);
 bool sendSlot(int slot);
+String fanPath(int temp, bool high);
+void scanFanSignals();
+void clearFanSignals();
+bool sendFanSignal(int temp, bool high);
+tg::AcFan fanPossible(int temp, tg::AcFan want);
+void fanTeachSave(int temp, bool high);
+void fanTeachEnd();
 int nearestTaught(int c);
 int matchTaught(const uint16_t* buf, uint16_t n);
 bool heardOwnSignal();
 #endif
 
+// The saved networks, 0 = set up last. The names and passwords stay in the puck's own memory.
+String wifiKey(const char* what, int n) { return n ? String(what) + (n + 1) : String(what); }   // ssid, ssid2, ssid3 ...
+String wifiName(int n) { return prefs.getString(wifiKey("ssid", n).c_str(), n < 2 ? WIFI_SSID : ""); }
+String wifiPass(int n) { return prefs.getString(wifiKey("pass", n).c_str(), n < 2 ? WIFI_PASSWORD : ""); }
+void joinSaved(int n) {
+  const String ssid = wifiName(n), pass = wifiPass(n);
+  wifiLostReason = 0;
+  wifiKeeper.use = n;
+  wifiKeeper.since = millis();
+  WiFi.setAutoReconnect(true);
+  WiFi.begin(ssid.c_str(), pass.c_str());
+}
+void countSaved() {
+  wifiCount = 1;
+  while (wifiCount < tg::WifiKeeper::MAX) {
+    const String name = wifiName(wifiCount);
+    if (!name.length() || (wifiCount == 1 && name == wifiName(0))) break;
+    wifiCount++;
+  }
+  wifiKeeper.home = prefs.getUChar("wifihome", 0) & ((1 << wifiCount) - 1);
+}
+// Saves one network. first: it was just joined and becomes number 0; otherwise it goes to the end of the list. A known name
+// only gets the new password. False when the list is full.
+bool saveWifi(const String& name, const String& pass, bool isHome, bool first) {
+  struct { String name, pass; bool home; } list[tg::WifiKeeper::MAX + 1];
+  const String inUse = wifiName(wifiKeeper.use);
+  int count = 0, at = -1;
+  if (first) list[count++] = {name, pass, isHome};
+  for (int i = 0; i < wifiCount; i++) {
+    const String old = wifiName(i);
+    if (old == name) { if (first) continue; at = count; }
+    list[count++] = {old, wifiPass(i), (bool)(wifiKeeper.home >> i & 1)};
+  }
+  if (!first && at < 0) at = count++;
+  if (!first) list[at] = {name, pass, isHome};
+  if (count > tg::WifiKeeper::MAX) { if (!first) return false; count = tg::WifiKeeper::MAX; }
+  writeWifi([&](int i) { return i < count ? list[i].name : String(""); }, [&](int i) { return i < count ? list[i].pass : String(""); },
+            [&](int i) { return i < count && list[i].home; }, first ? name : inUse);
+  return true;
+}
+bool forgetWifi(const String& name) {
+  int gone = -1;
+  for (int i = 0; i < wifiCount; i++) if (wifiName(i) == name) gone = i;
+  if (gone < 0 || wifiCount < 2 || gone == wifiKeeper.use) return false;    // never the one in use, never the last one
+  const String inUse = wifiName(wifiKeeper.use);
+  const uint8_t home = wifiKeeper.home; const int left = wifiCount - 1;
+  auto from = [=](int i) { return i < gone ? i : i + 1; };
+  writeWifi([&](int i) { return i < left ? wifiName(from(i)) : String(""); }, [&](int i) { return i < left ? wifiPass(from(i)) : String(""); },
+            [&](int i) { return i < left && (home >> from(i) & 1); }, inUse);
+  return true;
+}
+// An empty name is written, not removed: a missing one would bring back the network from secrets.h.
+void writeWifi(std::function<String(int)> name, std::function<String(int)> pass, std::function<bool(int)> home, const String& inUse) {
+  uint8_t homes = 0;
+  for (int i = 0; i < tg::WifiKeeper::MAX; i++) {
+    const String n = name(i), p = pass(i);
+    if (home(i)) homes |= 1 << i;
+    if (n != prefs.getString(wifiKey("ssid", i).c_str(), "\n")) prefs.putString(wifiKey("ssid", i).c_str(), n);
+    if (p != prefs.getString(wifiKey("pass", i).c_str(), "\n")) prefs.putString(wifiKey("pass", i).c_str(), p);
+  }
+  prefs.putUChar("wifihome", homes);
+  countSaved();
+  wifiWrong = wifiGood = 0;
+  for (int i = 0; i < wifiCount; i++) if (wifiName(i) == inUse) wifiKeeper.use = i;
+  prefs.putUChar("wifiuse", wifiKeeper.use);
+}
+
+// Keeps the puck online by itself: when a phone leaves with its hotspot, the puck looks once at what is around and joins the
+// home Wi-Fi or the strongest hotspot of someone still at home. The search runs beside everything else.
+void keepWifi() {
+  if (bleConnected) {                                // a phone is setting the puck up: leave the radio alone
+    if (wifiKeeper.searching) { WiFi.scanDelete(); WiFi.setAutoReconnect(true); }
+    wifiKeeper.restart(millis());
+    return;
+  }
+  const bool up = WiFi.status() == WL_CONNECTED;
+  static bool wasUp = false;
+  static uint32_t searchedAt = 0;
+  if (up && !wasUp) {
+    wifiWrong &= ~(1 << wifiKeeper.use);
+    wifiGood |= 1 << wifiKeeper.use;
+    if (prefs.getUChar("wifiuse", 0) != wifiKeeper.use) prefs.putUChar("wifiuse", wifiKeeper.use);   // first after a power cut
+  }
+  wasUp = up;
+  if (wifiKeeper.searching) {
+    const int seen = WiFi.scanComplete();            // -1 = still looking
+    if (seen == WIFI_SCAN_RUNNING && millis() - searchedAt < 8000UL) return;
+    int8_t dbm[tg::WifiKeeper::MAX];
+    for (int i = 0; i < tg::WifiKeeper::MAX; i++) {
+      dbm[i] = tg::WifiKeeper::UNSEEN;
+      if (i >= wifiCount || seen <= 0) continue;
+      const String name = wifiName(i);
+      for (int j = 0; j < seen; j++) if (WiFi.SSID(j) == name && WiFi.RSSI(j) > dbm[i]) dbm[i] = (int8_t)WiFi.RSSI(j);
+    }
+    WiFi.scanDelete();
+    const int n = wifiKeeper.found(dbm, wifiCount, millis());
+    if (n < 0) return;
+    wifiMoves++;
+    Serial.printf("[wifi] to saved network %d of %d (%d dBm)\n", n + 1, wifiCount, dbm[n]);
+    if (up) WiFi.disconnect();
+    joinSaved(n);
+    return;
+  }
+  const uint8_t r = wifiLostReason;
+  // a hotspot that is just being switched off can answer the same way: its password worked before, so it is not blamed
+  if (!up && (r == 15 || r == 202 || r == 204) && !(wifiGood >> wifiKeeper.use & 1)) wifiWrong |= 1 << wifiKeeper.use;
+  const bool idle = !appListening() && !(appAskedMs && millis() - appAskedMs < 60000UL) && !setupActive();
+  if (wifiKeeper.tick(up, r == 201, wifiCount, netAnswers(), idle, millis()) != tg::WifiKeeper::SEARCH) return;   // 201 = not found
+  if (!up) { WiFi.setAutoReconnect(false); WiFi.disconnect(); }     // the driver's own tries would stop the search
+  WiFi.scanNetworks(true, false, false, bleOn ? 300 : 120);     // about 2 s for all channels
+  searchedAt = millis();
+}
+
 // Wi-Fi details from the app: try them, keep them only if they work, and tell the app.
 void handleBleActions() {
+  if (pendingBluetooth) {
+    // Bluetooth cannot be switched on again while running (its memory was given back), so the puck restarts with it on.
+    pendingBluetooth = false;
+    bleSend(String("{\"type\":\"bluetooth\",\"ok\":true,\"on\":") + (bleOn ? "true" : "false") + "}");
+    if (!bleOn) restartAtMs = millis() + 1500;   // time for the app to collect the answer
+  }
   if (pendingStatus) {
     // The app asks what is already done, so setting up again never repeats a step that is still fine.
     pendingStatus = false;
@@ -610,8 +856,8 @@ void handleBleActions() {
         if (seen) { ok = join(); r = wifiLostReason; }
       }
       if (ok) {
-        prefs.putString("ssid", pendingSsid);
-        prefs.putString("pass", pendingPass);
+        // the networks used until now stay saved behind it
+        saveWifi(pendingSsid, pendingPass, !pendingHotspot, true);
         bleSend("{\"type\":\"wifi\",\"ok\":true}");
       } else {
         Serial.printf("[wifi] could not join, status %d, reason %u\n", (int)WiFi.status(), r);
@@ -620,9 +866,8 @@ void handleBleActions() {
         else if (!seen) bleSend("{\"type\":\"wifi\",\"ok\":false,\"reason\":\"notfound\"}");   // name not in the scan (or 5 GHz only)
         else bleSend(String("{\"type\":\"wifi\",\"ok\":false,\"reason\":\"join\",\"code\":") + r + "}");
         // go back to the network that worked before, so a failed change never leaves the puck offline
-        String ssid = prefs.getString("ssid", WIFI_SSID), pass = prefs.getString("pass", WIFI_PASSWORD);
         WiFi.disconnect();
-        WiFi.begin(ssid.c_str(), pass.c_str());
+        joinSaved(wifiKeeper.use);
       }
     }
     pendingPass = "";   // never kept in RAM longer than needed
@@ -688,7 +933,7 @@ void handleBleActions() {
     pendingTeachStart = false;
     bool ok = LittleFS.begin(true);
     const bool keep = pendingTeachKeep && ok;
-    if (ok && !keep) { for (int slot = 0; slot <= 30; slot++) LittleFS.remove(slotPath(slot)); }
+    if (ok && !keep) { for (int slot = 0; slot <= 30; slot++) LittleFS.remove(slotPath(slot)); clearFanSignals(); }
     taughtMask = 0; capLen = 0; teaching = ok;
     memset(slotLen, 0, sizeof slotLen);
     if (keep) scanSlots();            // teaching more: what is already stored stays
@@ -773,6 +1018,7 @@ void handleBleActions() {
     pendingTest = false;
     tg::Outputs test{true, (uint8_t)(out.acOn ? out.setC : 24), out.fanSpeed, true, out.mode};
     sendReason = "setup test";
+    acFanWant = tg::AC_FAN_AUTO;
     sendToAc(test);   // the family hears the AC beep
     bleSend("{\"type\":\"test\",\"ok\":true}");
     setupDoneMs = millis();
@@ -812,7 +1058,7 @@ bool readSensor(float& c, int& rh, int attempts = 3) {
 // A quick read (one try, no waiting) between the minute steps, so the apps follow the room within seconds.
 void sampleSensor() {
   static uint32_t lastTry = 0;
-  if (millis() - lastTry < SAMPLE_MS) return;
+  if (millis() - lastTry < (fanListening() ? 8000UL : SAMPLE_MS)) return;   // a read can cut a hole in a signal being taught
   if (lastIrHeardMs && millis() - lastIrHeardMs < 3000) return;   // the family is pressing their remote: listen first
 #if defined(USE_IR) && defined(USE_BLE_SETUP)
   if (setupActive()) return;   // a sensor read stops interrupts for about 4 ms and cuts a hole in the signal being heard
@@ -831,6 +1077,10 @@ void sendToAc(const tg::Outputs& o) {
   irSentAtMs = millis();
   irSentSinceTelemetry = true;
   ruleHeld = false;
+#ifdef USE_BLE_SETUP
+  // the last setting told to the AC, so after a power cut the app shows it at once instead of "AC is off"
+  if (!testOn && o.acOn && prefs.getUChar(RK("lset"), 0) != o.setC) prefs.putUChar(RK("lset"), o.setC);
+#endif
 #ifdef USE_IR
   if (taught) {
     String did;
@@ -842,7 +1092,13 @@ void sendToAc(const tg::Outputs& o) {
       // a send decided by the rules never carries a power signal: only the family switches the AC on or off
       if (!autoSend && !acPowerBelief && (taughtMask & 2)) { sendSlot(1); did = "power on, "; delay(400); }
       int t = nearestTaught(o.setC);
-      if (t > 0 && sendSlot(t)) did += String(t) + " C" + (t != o.setC ? String(" (nearest taught to ") + o.setC + " C)" : String(""));
+      const tg::AcFan fan = t > 0 ? fanPossible(t, acFanWant) : tg::AC_FAN_AUTO;
+      acFanSent = tg::AC_FAN_AUTO;
+      if (fan != tg::AC_FAN_AUTO && sendFanSignal(t, fan == tg::AC_FAN_HIGH)) {
+        acFanSent = fan;
+        did += String(t) + " C, AC fan " + (fan == tg::AC_FAN_HIGH ? "high" : "low");
+      }
+      else if (t > 0 && sendSlot(t)) did += String(t) + " C" + (t != o.setC ? String(" (nearest taught to ") + o.setC + " C)" : String(""));
       else did += "no temperature taught";
     }
     if (!autoSend && acPowerBelief != o.acOn) { acPowerBelief = o.acOn; prefs.putBool(RK("acpow"), acPowerBelief); }
@@ -876,7 +1132,9 @@ void sendToAc(const tg::Outputs& o) {
   s.mode = stdAc::opmode_t::kCool;
   s.degrees = o.setC;
   s.celsius = true;
-  s.fanspeed = stdAc::fanspeed_t::kAuto;   // the AC's own fan; the ceiling fan is a separate output
+  // the AC's own fan (tg_fan.h); the ceiling fan is a separate output
+  s.fanspeed = acFanWant == tg::AC_FAN_LOW ? stdAc::fanspeed_t::kLow : acFanWant == tg::AC_FAN_MEDIUM ? stdAc::fanspeed_t::kMedium
+             : acFanWant == tg::AC_FAN_HIGH ? stdAc::fanspeed_t::kHigh : stdAc::fanspeed_t::kAuto;
   s.swingv = stdAc::swingv_t::kAuto;
   s.swingh = stdAc::swingh_t::kOff;
   s.sleep = -1;
@@ -886,6 +1144,7 @@ void sendToAc(const tg::Outputs& o) {
   stdAc::state_t before = s;
   before.power = acPowerBelief;
   const bool sent = irac.sendAc(s, &before);
+  if (sent) acFanSent = o.acOn ? acFanWant : tg::AC_FAN_AUTO;
   if (sent && acPowerBelief != s.power) {
     acPowerBelief = s.power;
 #ifdef USE_BLE_SETUP
@@ -1115,6 +1374,81 @@ bool sendSlot(int slot) {
   return true;
 }
 
+// ---- the AC fan with a taught remote: extra signals beside the taught ones (see fanLowMask) ----
+String fanPath(int temp, bool high) { return String("/f") + roomNo + "_" + temp + (high ? "h" : "l") + ".bin"; }
+
+uint16_t loadFanSignal(int temp, bool high, uint16_t* buf) {
+  File f = LittleFS.open(fanPath(temp, high), "r");
+  if (!f) return 0;
+  const size_t size = f.size();
+  size_t r = 0;
+  if (size >= 2 && size <= (size_t)RAW_MAX * 2) r = f.read((uint8_t*)buf, size);
+  f.close();
+  return (uint16_t)(r / 2);
+}
+
+void scanFanSignals() {
+  fanLowMask = fanHighMask = 0;
+  for (int t = 16; t <= 30; t++) {
+    if (LittleFS.exists(fanPath(t, false))) fanLowMask |= 1UL << t;
+    if (LittleFS.exists(fanPath(t, true))) fanHighMask |= 1UL << t;
+  }
+}
+
+void clearFanSignals() {
+  for (int t = 16; t <= 30; t++) { LittleFS.remove(fanPath(t, false)); LittleFS.remove(fanPath(t, true)); }
+  fanLowMask = fanHighMask = 0;
+}
+
+// What a taught remote can do of the fan speed wanted at this temperature; auto = its normal signal, as it was taught.
+tg::AcFan fanPossible(int temp, tg::AcFan want) {
+  if (want == tg::AC_FAN_LOW && (fanLowMask & (1UL << temp))) return tg::AC_FAN_LOW;
+  if (want >= tg::AC_FAN_MEDIUM && (fanHighMask & (1UL << temp))) return tg::AC_FAN_HIGH;
+  return tg::AC_FAN_AUTO;
+}
+
+bool sendFanSignal(int temp, bool high) {
+  const uint16_t n = loadFanSignal(temp, high, rawOn);
+  if (!n) return false;
+  irrecv.resume();
+  irsend.sendRaw(rawOn, n, 38);
+  lastEcho = echoOfSlot(n);
+  Serial.printf("[ir] %d C with the AC fan %s sent, %u timings: %s\n", temp, high ? "high" : "low", n, lastEcho.c_str());
+  return true;
+}
+
+// The family pressed Save: the last press heard is checked like every taught signal and kept as an extra one.
+void fanTeachSave(int temp, bool high) {
+  const char* res = "ok";
+  if (!capLen) res = "none";
+  else if (tgcap::damageReason(capBuf, capLen) || (expectedTempLen(temp) && capLen != expectedTempLen(temp))) res = "unclear";
+  else {
+    // the same as a signal already stored: the fan (or the temperature) on the remote did not change
+    for (int s = 16; s <= 30 && res[0] == 'o'; s++)
+      if ((taughtMask & (1UL << s)) && slotLen[s] == capLen && sameFrame(rawOff, loadSlot(s, rawOff), capBuf, capLen)) res = s == temp ? "same" : "temp";
+    const uint16_t other = loadFanSignal(temp, !high, rawOff);
+    if (res[0] == 'o' && other && sameFrame(rawOff, other, capBuf, capLen)) res = "same";
+  }
+  if (res[0] == 'o') {
+    File f = LittleFS.open(fanPath(temp, high), "w");
+    const size_t want = (size_t)capLen * 2;
+    const size_t w = f ? f.write((const uint8_t*)capBuf, want) : 0;
+    if (f) f.close();
+    if (w != want) { LittleFS.remove(fanPath(temp, high)); res = "storage"; }
+    scanFanSignals();
+  }
+  Serial.printf("[fan] teach %d C fan %s: %s (%u timings)\n", temp, high ? "high" : "low", res, capLen);
+  if (strcmp(res, "none")) { capLen = 0; fanTeachHeard = 0; }
+  fanTeachRes = res; fanTeachSeq++;
+}
+
+// Teaching is over: the AC also heard those presses, so it is told the right setting again. Never a power signal.
+void fanTeachEnd() {
+  fanTeachUntil = 0; capLen = 0; fanTeachHeard = 0;
+  if (out.acOn && acPowerBelief) relayAtMs = millis() + REMOTE_RELAY_PAUSE_MS;
+  sendNow = true;
+}
+
 // The taught temperature closest to the one wanted (a remote may stop at 17 or 18 C).
 int nearestTaught(int c) {
   for (int d = 0; d <= 14; d++) {
@@ -1244,6 +1578,15 @@ void listenToRemote() {
                   known ? " (AC brand supported)" : " (not read as an AC brand)");
     irHeardProto = proto; irHeardKnown = known;
     lastIrHeardMs = millis();
+#ifdef USE_BLE_SETUP
+    if (fanListening() && !setupActive()) {      // a fan signal is being taught: kept for Save, not taken as a command
+      if (heardLen) { memcpy(capBuf, heardRaw, heardLen * sizeof(uint16_t)); capLen = heardLen; if (fanTeachHeard < 250) fanTeachHeard++; }
+      irHeardProto = ""; sendNow = true;
+      blink(80);
+      irrecv.resume();
+      return;
+    }
+#endif
     if (pairUntil && (int32_t)(pairUntil - millis()) > 0 && !pairHeard) { pairHeard = true; Serial.println("[pair] remote heard"); }
     urgentUntilMs = millis() + 3000;
     if (relayAtMs) relayAtMs = millis() + REMOTE_RELAY_PAUSE_MS;   // still pressing: wait for the pause
@@ -1351,7 +1694,7 @@ void cloudMessage(const String& t, const char* payload, unsigned int len) {
     Serial.printf("[dr] active=%d start=%u end=%u\n", dr.active, dr.start, dr.end);
     return;
   }
-  if (t != T_CMD) return;
+  if (t != T_CMD && t != T_LINE) return;
   // Through the cloud too, only a paired phone's signed command counts (the same check as over Wi-Fi): the cloud
   // login alone is not enough to control this puck.
   const char* why = "";
@@ -1362,7 +1705,7 @@ void cloudMessage(const String& t, const char* payload, unsigned int len) {
   if (!c.length()) { Serial.printf("[cmd] cloud command refused: %s\n", why); return; }
   JsonDocument d;
   if (deserializeJson(d, c)) return;
-  handleCommand(d, "cloud");
+  handleCommand(d, t == T_LINE ? "live line" : "cloud");
 }
 
 void readCloudInbox() {
@@ -1378,10 +1721,22 @@ void readCloudInbox() {
 void handleCommand(JsonDocument& d, const char* via) {
   const char* type = d["type"] | "";
   const char* id = d["id"] | "";
+  if (!strcmp(type, "HI")) {
+    // an app far away is open: it gets readings on the live line and the radio stays awake. Without a sensor reading
+    // the puck still answers, so the app knows it is there.
+    const bool first = !appListening();
+    appCloudMs = millis(); if (!appCloudMs) appCloudMs = 1;
+    if (isnan(lastC) || millis() - lastReadMs > 15000UL) {
+      if (cloudUp) cloudPublish(T_STATUS, "online", true);
+      else cloudPublish(T_TELEMETRY, "{\"error\":\"no fresh reading\"}");
+    } else if (first || (d["now"] | false)) sendNow = true;     // "now": this app has not heard the puck yet
+    return;
+  }
+  if (!strcmp(type, "SAVED")) { rowSaved = d["n"] | 0; return; }   // not a tap: nothing to carry out or to report
   // the last few ids, not only the last one: with quick taps the cloud copy of an older tap can arrive after a newer one
-  static String lastIds[8];
-  static uint8_t lastIdNext = 0;
   if (id[0]) {
+    sendNow = true;                                // the next reading tells the app this command was carried out
+    lastIdMs = millis();
     for (const String& seen : lastIds) if (seen == id) return;
     lastIds[lastIdNext] = id;
     lastIdNext = (lastIdNext + 1) % 8;
@@ -1468,6 +1823,58 @@ void handleCommand(JsonDocument& d, const char* via) {
     cloudProf.clear(); prefs.remove(RK("prof2"));
     sendEvent("PROFILE", "family switched off the cloud comfort profile");
     stepNow = true; sendNow = true;
+#if defined(USE_IR) && defined(USE_BLE_SETUP)
+  } else if (!strcmp(type, "FAN")) {
+    // The family's own fan speed for the AC, kept until they pick auto again or use their remote. Never a power signal.
+    const int f = d["f"] | -1;
+    if (f < 0 || f > 3 || testOn) return;
+    acFanUser = (uint8_t)f;
+    prefs.putUChar(RK("fanu"), acFanUser);
+    sendEvent("USER_OVERRIDE", String("family app: AC fan ") + (f == 0 ? "auto" : f == 1 ? "low" : f == 2 ? "medium" : "high"));
+    acFanNow = true;
+    stepNow = true; sendNow = true;
+  } else if (!strcmp(type, "BLUETOOTH")) {
+#ifdef USE_BLE_SETUP
+    pendingBluetooth = true;                       // from a paired phone, from anywhere: setup needs no unplugging
+#endif
+  } else if (!strcmp(type, "WIFI_LIST") || !strcmp(type, "WIFI_ADD") || !strcmp(type, "WIFI_FORGET") || !strcmp(type, "WIFI_KIND")) {
+    // the family's Wi-Fi list, from the app. The password comes locked with the pairing key (unlockText).
+#ifdef USE_BLE_SETUP
+    wifiListUntil = millis() + 40000UL; if (!wifiListUntil) wifiListUntil = 1;
+    sendNow = true;
+    String name = d["ssid"] | "";
+    name.trim();
+    if (!strcmp(type, "WIFI_FORGET")) forgetWifi(name);
+    if (!strcmp(type, "WIFI_KIND"))
+      for (int i = 0; i < wifiCount; i++)
+        if (wifiName(i) == name) {
+          const uint8_t homes = (wifiKeeper.home & ~(1 << i)) | ((d["home"] | false) ? 1 << i : 0);
+          if (homes != wifiKeeper.home) { wifiKeeper.home = homes; prefs.putUChar("wifihome", homes); }
+        }
+    if (!strcmp(type, "WIFI_ADD") && name.length() && name.length() <= 32) {
+      String pass;
+      if (unlockText(d["n"] | "", d["p"] | "", pass) && (pass.length() == 0 || (pass.length() >= 8 && pass.length() <= 63)))
+        saveWifi(name, pass, d["home"] | false, false);
+    }
+#endif
+  } else if (!strcmp(type, "FAN_TEACH")) {
+    // listen for a few extra signals of the taught remote (a temperature with the fan on low or high)
+    if (!(d["on"] | false)) { if (fanTeachUntil) fanTeachEnd(); return; }
+    if (!taught || teaching || setupActive()) { fanTeachRes = "busy"; fanTeachSeq++; sendNow = true; return; }
+    if (!fanListening()) { capLen = 0; fanTeachHeard = 0; fanTeachRes = ""; }
+    fanTeachUntil = millis() + 180000UL; if (!fanTeachUntil) fanTeachUntil = 1;
+    relayAtMs = 0;
+    sendNow = true;
+  } else if (!strcmp(type, "FAN_SAVE")) {
+    const int t = d["t"] | 0;
+    if (!fanListening() || t < 16 || t > 30) return;
+    fanTeachUntil = millis() + 180000UL; if (!fanTeachUntil) fanTeachUntil = 1;
+    fanTeachSave(t, (d["f"] | 0) == 3);
+    sendNow = true;
+  } else if (!strcmp(type, "FAN_CLEAR")) {
+    clearFanSignals();
+    sendNow = true;
+#endif
   } else if (!strcmp(type, "TIME")) {
     // nothing to do: the paired phone's signed request has already set the clock if it was missing (checkSigned)
   } else if (!strcmp(type, "LEARN_RESET")) {
@@ -1560,6 +1967,8 @@ void ensureMqtt() {
 #endif
   if (time(nullptr) < 1700000000) {   // TLS checks the certificate dates, so wait for NTP first
     Serial.println("[mqtt] waiting for the clock (NTP)");
+    static uint8_t noClock = 0;       // the live line works without a clock (a paired phone's command sets it): no endless wait
+    if (++noClock >= 3) { noClock = 0; if (!mqttFails) mqttFails = 1; }
     return;
   }
   String id = String(DEVICE_ID) + "-" + String((uint32_t)ESP.getEfuseMac(), HEX);
@@ -1569,7 +1978,7 @@ void ensureMqtt() {
     mqtt.subscribe(T_DR.c_str(), 1);
     cloudUp = true;
     sendNow = true;                   // the first reading goes out at once, right behind "online"
-    mqttFails = 0;
+    mqttFails = 0; mqttWorkedHere = true; lineNetNote = 0;
     Serial.printf("[mqtt] connected, %lu s after power-on\n", millis() / 1000UL);
     if (!bootSent) { bootSent = true; sendEvent("BOOT", String("firmware ") + FW_VERSION + ", " + SENSOR_NAME); }
   } else {
@@ -1583,29 +1992,201 @@ void ensureMqtt() {
              named ? hostIp.toString().c_str() : "");
     Serial.printf("[mqtt] connect failed, state %d, free heap %u, largest block %u%s%s\n", mqtt.state(),
                   ESP.getFreeHeap(), ESP.getMaxAllocHeap(), tlsError[0] ? ", TLS: " : "", tlsError);
+#ifndef LINE_HOST
     static bool probed = false;
     if (!probed) { probed = true; tlsProbe("mqtt", MQTT_HOST, MQTT_PORT, MQTT_ROOT_CA); }
+#endif
+  }
+}
+
+#ifdef LINE_HOST
+// The live line (tg_line.h): opened when this Wi-Fi blocks the MQTT ports. Used by the cloud task only. Commands from it
+// go the same way as MQTT ones: into the inbox, then the signature check. The channel's name comes from the pairing key.
+String localKeyHex();
+class LiveLine {
+ public:
+  uint32_t opened = 0;
+
+  bool open() {
+    close();
+    if (!topic_.length()) {
+      uint8_t mac[32]; char hex[33];
+      static const char* label = "thandagrid line v1";
+      mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), localKey, sizeof(localKey), (const uint8_t*)label, strlen(label), mac);
+      for (int i = 0; i < 16; i++) snprintf(hex + 2 * i, 3, "%02x", mac[i]);
+      topic_ = String("realtime:tg-") + hex;
+    }
+    net_.setCACert(HTTPS_ROOT_CA);
+    net_.setTimeout(8);
+    net_.setHandshakeTimeout(10);
+    if (!net_.connect(LINE_HOST, 443)) {
+      char why[80] = ""; net_.lastError(why, sizeof why);
+      Serial.printf("[line] could not open, free heap %u, largest block %u %s\n", ESP.getFreeHeap(), ESP.getMaxAllocHeap(), why);
+      net_.stop();
+      return false;
+    }
+    uint8_t raw[16]; char key[32]; size_t n = 0;
+    esp_fill_random(raw, sizeof raw);
+    mbedtls_base64_encode((uint8_t*)key, sizeof key, &n, raw, sizeof raw); key[n] = 0;
+    net_.print(String("GET /realtime/v1/websocket?apikey=") + LINE_KEY + "&vsn=1.0.0 HTTP/1.1\r\nHost: " + LINE_HOST +
+               "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: " + key + "\r\n\r\n");
+    char tail[5] = "", head[16] = ""; size_t got = 0;
+    const uint32_t start = millis();
+    while (strcmp(tail, "\r\n\r\n")) {
+      if (millis() - start > 8000UL || got > 4000 || (!net_.connected() && !net_.available())) { Serial.println("[line] no answer"); net_.stop(); return false; }
+      const int b = net_.available() ? net_.read() : -1;
+      if (b < 0) { vTaskDelay(1); continue; }
+      if (got < sizeof(head) - 1) { head[got] = (char)b; head[got + 1] = 0; }
+      got++;
+      memmove(tail, tail + (strlen(tail) == 4 ? 1 : 0), 4); const size_t e = strlen(tail); tail[e] = (char)b; tail[e + 1] = 0;
+    }
+    if (!strstr(head, " 101")) { Serial.printf("[line] refused: %s\n", head); net_.stop(); return false; }
+    in_.reset();
+    opened = heardMs_ = beatMs_ = millis();
+    joined_ = false; open_ = true;
+    return text(topic_, "phx_join", "{\"config\":{\"broadcast\":{\"ack\":false,\"self\":false},\"presence\":{\"key\":\"\"},\"postgres_changes\":[],\"private\":false}}");
+  }
+
+  void close() {
+    if (open_) net_.stop();
+    open_ = joined_ = false; lineUp = false;
+  }
+
+  bool isOpen() const { return open_; }
+
+  /** Reads what has arrived. False when the line is closed. */
+  bool loop() {
+    if (!open_) return false;
+    uint8_t buf[256];
+    int n;
+    while (open_ && net_.available() > 0 && (n = net_.read(buf, sizeof buf)) > 0) {
+      heardMs_ = millis();
+      for (int i = 0; i < n && open_; i++) if (in_.feed(buf[i])) message();
+      if (in_.bad) { Serial.println("[line] the stream makes no sense"); close(); }
+    }
+    const uint32_t now = millis();
+    if (open_ && now - beatMs_ > 25000UL) { beatMs_ = now; text("phoenix", "heartbeat", "{}"); }
+    if (open_ && (!net_.connected() || now - heardMs_ > 60000UL || (!joined_ && now - opened > 10000UL))) { Serial.println("[line] lost"); close(); }
+    return open_;
+  }
+
+  /** One message to the apps on the channel. */
+  void send(const char* event, const char* json) {
+    if (!joined_) return;
+    String b; b.reserve(strlen(json) + 64);
+    b += "{\"type\":\"broadcast\",\"event\":\""; b += event; b += "\",\"payload\":"; b += json; b += "}";
+    text(topic_, "broadcast", b.c_str());
+  }
+
+ private:
+  PuckTls net_;
+  tg::WsReader<1600> in_;
+  String topic_;
+  uint32_t heardMs_ = 0, beatMs_ = 0, ref_ = 0;
+  bool open_ = false, joined_ = false;
+
+  bool frame(uint8_t op, const uint8_t* data, size_t len) {
+    uint8_t mask[4]; esp_fill_random(mask, 4);
+    uint8_t* f = (uint8_t*)malloc(len + 8);
+    if (!f) return false;
+    const size_t h = tg::wsHead(f, op, len, mask);
+    for (size_t i = 0; i < len; i++) f[h + i] = data[i] ^ mask[i & 3];
+    const bool ok = net_.write(f, h + len) == h + len;
+    free(f);
+    if (!ok) close();
+    return ok;
+  }
+  bool text(const String& topic, const char* event, const char* payload) {
+    String m; m.reserve(strlen(payload) + 120);
+    m += "{\"topic\":\""; m += topic; m += "\",\"event\":\""; m += event; m += "\",\"payload\":"; m += payload;
+    m += ",\"ref\":\""; m += ++ref_; m += "\"}";
+    return frame(tg::WS_TEXT, (const uint8_t*)m.c_str(), m.length());
+  }
+  void message() {
+    if (in_.op == tg::WS_PING) { frame(tg::WS_PONG, in_.controlBytes(), in_.controlLen()); return; }
+    if (in_.op == tg::WS_CLOSE) { close(); return; }
+    if (in_.op != tg::WS_TEXT) return;
+    JsonDocument d;
+    if (deserializeJson(d, (const char*)in_.body, in_.len) || topic_ != (d["topic"] | "")) return;
+    const char* event = d["event"] | "";
+    if (!strcmp(event, "phx_reply")) {
+      if (strcmp(d["payload"]["status"] | "", "ok")) { if (!joined_) { Serial.println("[line] join refused"); close(); } }
+      else if (!joined_) {
+        joined_ = true; lineUp = true;
+        if (!mqttWorkedHere) lineNetNote = 1;
+        Serial.printf("[line] open, %lu s after power-on\n", millis() / 1000UL);
+        if (!bootSent) { bootSent = true; sendEvent("BOOT", String("firmware ") + FW_VERSION + ", " + SENSOR_NAME + ", live line " + millis() / 1000UL + " s after power-on, memory free " + ESP.getFreeHeap() + ", largest block " + ESP.getMaxAllocHeap()); }
+      }
+    } else if (!strcmp(event, "phx_close") || !strcmp(event, "phx_error")) close();
+    else if (!strcmp(event, "broadcast") && !strcmp(d["payload"]["event"] | "", "cmd")) {
+      String c; serializeJson(d["payload"]["payload"], c);
+      CloudOut m{strdup(T_LINE), c.length() <= 1000 ? strdup(c.c_str()) : nullptr, false};
+      if (!m.topic || !m.body || xQueueSend(cloudInQ, &m, 0) != pdTRUE) { free(m.topic); free(m.body); }
+    }
+  }
+};
+LiveLine line;
+uint32_t lastLineTry = 0;
+uint8_t lineFails = 0;
+
+// Which of the two this Wi-Fi gets. MQTT first; where it is blocked, the live line. While nobody uses the app, MQTT is
+// tried again every 15 minutes, in case it was only a passing fault.
+void keepLine() {
+  if (!useLine) {
+    if (mqttFails >= (mqttWorkedHere ? 3 : 1)) { useLine = true; lineFails = 0; lastLineTry = 0; Serial.println("[line] MQTT is not reached on this Wi-Fi: using the live line"); }
+    else return;
+  }
+  if (line.loop()) {
+    lineFails = 0;
+    if (millis() - line.opened < 15UL * 60000UL || appListening()) return;
+    line.close();
+  } else {
+    if (lastLineTry && millis() - lastLineTry < 3000UL * (lineFails + 1)) return;
+    if (lineFails < 3) {
+      if (lineFails) lendWebMem(); else keepWebMem();
+      if (!line.open()) lineFails++;
+      lastLineTry = millis(); if (!lastLineTry) lastLineTry = 1;
+      return;
+    }
+  }
+  useLine = false; mqttFails = 0; mqttWorkedHere = false; lastMqttTry = millis() - 60000UL;   // MQTT once more
+}
+#endif
+
+// What waits to be published goes out on whichever is open.
+void drainCloudOut() {
+  CloudOut o;
+  while (xQueueReceive(cloudOutQ, &o, 0) == pdTRUE) {
+    if (cloudUp) mqtt.publish(o.topic, o.body, o.retain);
+#ifdef LINE_HOST
+    else if (lineUp && T_TELEMETRY == o.topic) line.send("telemetry", o.body);
+#endif
+    free(o.topic); free(o.body);
   }
 }
 
 // DISCOM grid help request over HTTPS (port 443), only while MQTT is not connected: some networks block the MQTT
 // ports. Asked once a minute; a change goes to the main loop like an MQTT message (cloudMessage, T_DR_HTTPS).
-void pollDrOverHttps() {
+// Asked on the connection that just saved a row, so it costs no new one; alone only when nothing was saved for a while.
+bool postsWait();
+void pollDrOverHttps(WebLink* saved) {
   static uint32_t lastAsk = 0;
   static String lastBody = "-";
-  if (cloudUp || (lastAsk && millis() - lastAsk < 60000UL)) return;
+  if (cloudUp || (lastAsk && millis() - lastAsk < (saved ? 45000UL : 90000UL))) return;
+  if (!saved && (postsWait() || (lineUp && !webMem[0]))) return;   // taps first; no room beside the live line: the next save asks
   lastAsk = millis();
-  lendWebMem();
+  if (!saved) lendWebMem();
   String url = API_TELEMETRY_URL;
   const int at = url.indexOf("/api/");
   if (at < 0) return;
   url = url.substring(0, at) + "/api/dr?feeder=" + FEEDER_ID;
-  WiFiClientSecure net;
-  net.setCACert(HTTPS_ROOT_CA);   // Vercel
-  HTTPClient http;
-  http.setTimeout(6000);
-  if (!http.begin(net, url)) return;
+  std::unique_ptr<WebLink> own(saved ? nullptr : new WebLink());
+  WebLink& web = saved ? *saved : *own;
+  HTTPClient& http = web.http;
+  if (!web.begin(url)) return;
+  http.collectHeaders(DATE_HEADER, 1);
   const int code = http.GET();
+  if (code > 0) clockFromWebsite(http.header("Date"));
   String body;
   if (code == 200) {
     JsonDocument d;
@@ -1627,6 +2208,7 @@ void pollDrOverHttps() {
     Serial.printf("[dr] website request check failed: HTTP %d\n", code);
   }
   http.end();
+  if (!saved) { own.reset(); if (cloudUp || lineUp) keepWebMem(); }
 }
 
 // Saves one row on the website. If there is no memory for a second secure connection after all, MQTT is closed for the few
@@ -1634,7 +2216,15 @@ void pollDrOverHttps() {
 // An event that could not be saved goes back to the front and is tried again: what the family did is not dropped. A reading
 // is not: the next one is a minute away. The family's answer to the DISCOM does not wait for the minute to pass.
 uint32_t keptMs = 0, keptWait = 0;              // no web posts until keptWait ms after keptMs
-bool postsWait() { return millis() - keptMs < keptWait; }
+// Saving takes the cloud task a few seconds, and a tap would wait for it: while the family is pressing buttons it is put
+// off, for 45 s at most. Their answer to the DISCOM is not.
+bool postsWait() {
+  if (millis() - keptMs < keptWait) return true;
+  static uint32_t since = 0;
+  if (answerWaiting || !(cloudUp || lineUp) || !cmdAtMs || millis() - cmdAtMs > 6000UL) { since = 0; return false; }
+  if (!since) since = millis();
+  return millis() - since < 45000UL && uxQueueMessagesWaiting(cloudPostQ) < 20;
+}
 void keepEvent(const String& body, uint32_t wait) {
   CloudOut m{nullptr, strdup(body.c_str()), false};
   if (!m.body || xQueueSendToFront(cloudPostQ, &m, 0) != pdTRUE) free(m.body);
@@ -1642,39 +2232,128 @@ void keepEvent(const String& body, uint32_t wait) {
 }
 bool isEventRow(const String& body) { return body.indexOf("\"kind\":\"event\"") >= 0; }
 
-void saveOrKeep(const String& body) {
-  if ((postJson(body) && webLastCode < 500) || !isEventRow(body)) return;
+bool saveOrKeep(const String& body, WebLink& web) {
+  const bool answered = postJson(body, web);
+  if (answered && webLastCode < 500) return true;
+  if (!isEventRow(body)) return answered;
   keepEvent(body, 5000);
+  return false;
 }
+
+// Everything that waits, on the one connection, for at most `forMs`. A live connection is served in between, and a new
+// tap stops it: the rest waits.
+void saveWaiting(WebLink& web, uint32_t forMs) {
+  const uint32_t start = millis();
+  const bool live = cloudUp || lineUp;
+  CloudOut m;
+  while (millis() - start < forMs && WiFi.status() == WL_CONNECTED) {
+#ifdef LINE_HOST
+    if (lineUp) line.loop();
+#endif
+    if (cloudUp) cloudUp = mqtt.loop();
+    if (live && !cloudUp && !lineUp) break;      // the live connection dropped: opening it again comes first
+    if (live) { vTaskDelay(pdMS_TO_TICKS(20)); drainCloudOut(); }   // the main loop acts on what came in
+    if (postsWait() || xQueueReceive(cloudPostQ, &m, 0) != pdTRUE) break;
+    const String body(m.body);
+    free(m.topic); free(m.body);
+    if (body.indexOf("EVENT_REPLY") >= 0) answerWaiting = false;
+    if (!saveOrKeep(body, web)) break;
+  }
+}
+
+// While an app is open it saves the rows for the puck: the puck has memory for one secure connection, and saving by itself
+// would close the live line for some seconds. Each row is signed with the website's secret, which the app does not have, so
+// the website knows it is the puck's own. One row at a time, until the app says it is saved.
+struct Handed { char* body = nullptr; uint32_t n = 0, sentMs = 0; uint8_t tries = 0; } handed;
+uint32_t handOffMs = 0;                          // when the app last could not save (an older app or website), 0 = never
+void takeBackRow() {
+  if (!handed.body) return;
+  CloudOut m{nullptr, handed.body, false};
+  handed.body = nullptr;
+  if (xQueueSendToFront(cloudPostQ, &m, 0) != pdTRUE) free(m.body);
+}
+void sendHandedRow() {
+  uint8_t mac[32]; char sign[65];
+  mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), (const uint8_t*)API_SECRET, strlen(API_SECRET),
+                  (const uint8_t*)handed.body, strlen(handed.body), mac);
+  for (int i = 0; i < 32; i++) snprintf(sign + 2 * i, 3, "%02x", mac[i]);
+  JsonDocument d;
+  JsonObject o = d["save"].to<JsonObject>();
+  o["n"] = handed.n; o["b"] = (const char*)handed.body; o["s"] = (const char*)sign;
+  String out; serializeJson(d, out);
+  handed.sentMs = millis(); handed.tries++;
+  cloudPublish(T_TELEMETRY, out);
+}
+// True: an open app takes care of what is to be saved, the live line stays as it is.
+bool appSavesRows() {
+  if (!appListening() || !(cloudUp || lineUp)) { takeBackRow(); return false; }
+  if (handed.body) {
+    if (rowSaved == handed.n) { free(handed.body); handed.body = nullptr; handOffMs = 0; webSaved++; }
+    else if (millis() - handed.sentMs < 7000UL) return true;
+    else if (handed.tries < 2) { sendHandedRow(); return true; }
+    else { takeBackRow(); handOffMs = millis() | 1; Serial.println("[http] the open app could not save for the puck: the rows wait until it is closed"); }
+  }
+  // The live line is never closed for saving while an app is open: a tap would be lost. Only the family's answer to the
+  // DISCOM may do that. The list keeps the newest rows; the app is asked again every minute.
+  if (handOffMs && millis() - handOffMs < 60000UL) return !answerWaiting;
+  CloudOut m;
+  if (xQueueReceive(cloudPostQ, &m, 0) != pdTRUE) return true;
+  free(m.topic);
+  if (strstr(m.body, "EVENT_REPLY")) answerWaiting = false;
+  static uint32_t n = 0;
+  if (!n) n = esp_random() >> 8;
+  handed.body = m.body; handed.n = ++n; handed.tries = 0;
+  sendHandedRow();
+  return true;
+}
+
+WebLink* webKept = nullptr;                      // the connection to the website, kept between saves while an app is open
+uint32_t webKeptMs = 0;
+void dropWebLink() { delete webKept; webKept = nullptr; }
+#ifdef USE_BLE_SETUP
+bool netAnswers() { return cloudUp || lineUp || bleOn || (webLastCode > 0 && webSaved); }
+#endif
 
 void saveOnWebsite(const String& body) {
   static uint32_t lastPause = 0;
   const bool answer = body.indexOf("EVENT_REPLY") >= 0;
-  const bool noRoom = cloudUp && !webMem[0];     // a second secure connection cannot open: do not lose time trying
+  if (answer) answerWaiting = false;
+  const bool live = cloudUp || lineUp;
+  if (live && !webMem[0] && !webKept) keepWebMem();     // the memory may be free again since the last time
+  const bool noRoom = live && !webMem[0] && !webKept;   // a second secure connection cannot open: do not lose time trying
   lendWebMem();
-  if (!cloudUp) { saveOrKeep(body); return; }
-  if (!noRoom && postJson(body) && (webLastCode < 500 || !isEventRow(body))) { keepWebMem(); return; }
-  if (answer || !lastPause || millis() - lastPause > 60000UL) {
+  bool saved = false;
+  if (!live || !noRoom) {
+    if (!webKept) webKept = new WebLink();
+    WebLink& web = *webKept;
+    if (!live) saved = saveOrKeep(body, web);
+    else saved = postJson(body, web) && (webLastCode < 500 || !isEventRow(body));
+    if (saved) { saveWaiting(web, live ? 15000 : 4000); if (!live || !postsWait()) pollDrOverHttps(&web); }
+    // while an app is open the connection stays, if there is memory for it: the next save then holds up no tap
+    webKeptMs = millis();
+    if (!saved || !live || !appListening() || ESP.getFreeHeap() < 25000 || ESP.getMaxAllocHeap() < 7000) dropWebLink();
+  }
+  if (!live) return;
+  if (saved) { if (!webKept && (cloudUp || lineUp)) keepWebMem(); return; }
+  // No memory for a second connection: the live one closes for the few seconds this takes. While an app is open that is at
+  // most every 3 minutes, and what is to be saved waits for it, readings too.
+  if (answer || !lastPause || millis() - lastPause > (appListening() ? 180000UL : 60000UL)) {
     lastPause = millis();
-    Serial.println("[http] MQTT closed for a moment to save on the website");
-    CloudOut o;                                  // what is waiting to be published goes first
-    while (xQueueReceive(cloudOutQ, &o, 0) == pdTRUE) { mqtt.publish(o.topic, o.body, o.retain); free(o.topic); free(o.body); }
+    Serial.println("[http] the live connection closed for a moment to save on the website");
+    drainCloudOut();                             // what is waiting to be published goes first
     vTaskDelay(pdMS_TO_TICKS(60));
-    mqtt.disconnect();
-    mqttNet.stop();
+#ifdef LINE_HOST
+    line.close(); lastLineTry = 0;
+#endif
+    if (cloudUp) { mqtt.disconnect(); mqttNet.stop(); }
     cloudUp = false;
-    saveOrKeep(body);
-    CloudOut m;
-    for (int n = uxQueueMessagesWaiting(cloudPostQ); n > 0 && !postsWait(); n--) {
-      if (xQueueReceive(cloudPostQ, &m, 0) != pdTRUE) break;
-      saveOrKeep(String(m.body));
-      free(m.topic); free(m.body);
+    {
+      WebLink web;
+      if (saveOrKeep(body, web)) { saveWaiting(web, 4000); pollDrOverHttps(&web); }
     }
     lastMqttTry = millis() - 20000UL;            // connect again at once
-  } else if (isEventRow(body)) {                 // MQTT was closed less than a minute ago: this event waits its turn
-    keepEvent(body, 2000);
-  }
-  if (cloudUp) keepWebMem();
+  } else keepEvent(body, 2000);                  // closed only a moment ago: this waits its turn
+  if (cloudUp || lineUp) keepWebMem();
 }
 
 // The cloud task: keeps the secure MQTT connection, publishes, and sends the web posts. It may block for seconds
@@ -1686,26 +2365,39 @@ void cloudTask(void*) {
     if (bleOn) ready = false;         // not enough memory for TLS until Bluetooth setup is off
 #endif
     if (!ready) {
+      dropWebLink();
       lendWebMem();
-      if (cloudUp) { mqtt.disconnect(); cloudUp = false; }
+      // a clean goodbye does not make the cloud say "offline" by itself, and the app would go on believing "online"
+      if (cloudUp) { if (WiFi.status() == WL_CONNECTED) mqtt.publish(T_STATUS.c_str(), "offline", true); mqtt.disconnect(); cloudUp = false; }
+#ifdef LINE_HOST
+      line.close();
+#endif
       CloudOut m;                     // MQTT messages are only useful live: drop them; web posts wait
       while (xQueueReceive(cloudOutQ, &m, 0) == pdTRUE) { free(m.topic); free(m.body); }
       vTaskDelay(pdMS_TO_TICKS(250));
       continue;
     }
-    if (!mqtt.connected()) {          // set aside first; after a failed try MQTT gets all the memory
-      if (mqttFails) lendWebMem(); else keepWebMem();
+    // given back when the live connection dropped (it needs the memory to open again) or nothing was saved for a while
+    if (webKept && ((!cloudUp && !lineUp) || !appListening() || millis() - webKeptMs > 100000UL)) {
+      dropWebLink();
+      if (cloudUp || lineUp) keepWebMem();
     }
-    ensureMqtt();
-    cloudUp = mqtt.loop();
-    cloudState = mqtt.state();
+    if (!useLine) {
+      if (!mqtt.connected()) {        // set aside first; after a failed try MQTT gets all the memory
+        if (mqttFails) lendWebMem(); else keepWebMem();
+      }
+      ensureMqtt();
+      cloudUp = mqtt.loop();
+      cloudState = mqtt.state();
+    }
+#ifdef LINE_HOST
+    if (!cloudUp) keepLine();
+#endif
+    drainCloudOut();
     CloudOut m;
-    while (xQueueReceive(cloudOutQ, &m, 0) == pdTRUE) {
-      if (cloudUp) mqtt.publish(m.topic, m.body, m.retain);
-      free(m.topic); free(m.body);
-    }
-    pollDrOverHttps();
-    if (!postsWait() && xQueueReceive(cloudPostQ, &m, 0) == pdTRUE) {
+    const bool handing = appSavesRows();
+    if (!handing) pollDrOverHttps(nullptr);      // an open app passes the DISCOM's request on itself
+    if (!handing && !postsWait() && xQueueReceive(cloudPostQ, &m, 0) == pdTRUE) {
       String body(m.body);
       free(m.topic); free(m.body);
       saveOnWebsite(body);
@@ -1759,24 +2451,66 @@ void sendTelemetry() {
     if (lim) d["lim"] = lim;
   }
 #ifdef USE_IR
-  if (taught) {
+  bool halfTaught = teaching;       // in the middle of teaching the list is only half filled: not reported then, the app
+#ifdef USE_BLE_SETUP               // would show it as "not taught yet" on Home until the next reading
+  halfTaught = teaching && setupActive();   // left half way: what is missing is reported again
+#endif
+  if (taught && !halfTaught) {
     // the settings the rules can choose for this family: any of those not taught is listed so the app can ask for it
     const int wish = ctrl.wishSet();
     JsonArray miss = d["teach"].to<JsonArray>();
     for (int c = max(16, wish - 1); c <= max(wish + 1, min(wish + 3, 27)); c++) if (!(taughtMask & (1UL << c))) miss.add(c);
   }
 #endif
+#ifdef USE_IR
+  // the AC's own fan: 2 = every speed (a known brand), 1 = with the extra signals of a taught remote, 0 = not possible
+  d["fanCtl"] = taught ? 1 : rawMode ? 0 : 2;
+  if (out.acOn) d["acFan"] = (int)acFanSent;
+  d["fanSet"] = acFanUser;                          // what the family chose on Home, 0 = auto
+  if (taught) {
+    JsonArray lo = d["fanL"].to<JsonArray>(), hi = d["fanH"].to<JsonArray>();
+    for (int t = 16; t <= 30; t++) { if (fanLowMask & (1UL << t)) lo.add(t); if (fanHighMask & (1UL << t)) hi.add(t); }
+  }
+  if (fanListening()) d["fanHeard"] = fanTeachHeard;
+  if (fanTeachSeq) { d["fanSeq"] = fanTeachSeq; d["fanRes"] = fanTeachRes; }
+#endif
+  // minutes this room needs for 1 C, measured by the puck's own sensor
+  if (pace.pace.coolN) d["coolMin"] = lroundf(pace.pace.coolMin * 10) / 10.0;
+  if (pace.pace.warmN) d["warmMin"] = lroundf(pace.pace.warmMin * 10) / 10.0;
   d["ip"] = WiFi.localIP().toString();
   d["ssid"] = WiFi.SSID();                          // so adding a room can offer to keep this Wi-Fi
   d["room"] = roomNo;
-  d["cloud"] = (bool)cloudUp;
+  d["cloud"] = cloudUp || lineUp;
+  // the last commands carried out: the app sends a command again until it sees it here
+  JsonArray ack = d["ack"].to<JsonArray>();
+  if (lastIdMs && millis() - lastIdMs < 30000UL)
+    for (int i = 5; i < 8; i++) { const String& id = lastIds[(lastIdNext + i) % 8]; if (id.length()) ack.add(id); }
   if (irHeardProto.length()) { d["irHeard"] = irHeardProto; d["irKnown"] = irHeardKnown; irHeardProto = ""; }
   irSentSinceTelemetry = false;
+  bool listed = false;
+#ifdef USE_BLE_SETUP
+  if (wifiListUntil && (int32_t)(wifiListUntil - millis()) > 0) {   // names only, never a password
+    listed = true;
+    JsonArray nets = d["nets"].to<JsonArray>();
+    for (int i = 0; i < wifiCount; i++) {
+      JsonObject o = nets.add<JsonObject>();
+      o["s"] = wifiName(i);
+      if (wifiKeeper.home >> i & 1) o["h"] = 1;
+      if (i == wifiKeeper.use && WiFi.status() == WL_CONNECTED) o["on"] = 1;
+      if (wifiWrong >> i & 1) o["bad"] = 1;
+    }
+  } else wifiListUntil = 0;
+#endif
   String s; serializeJson(d, s);
   lastTelemetryJson = s; lastTelemetryJsonMs = millis();
   // retained: an app that opens gets the latest reading at once instead of waiting for the next one
-  cloudPublish(T_TELEMETRY, s, true);
-  if (!testOn && (millis() - lastPostMs >= HTTP_POST_MS || lastPostMs == 0)) {
+  cloudPublish(T_TELEMETRY, s, !listed);
+  d.remove("nets");                   // the list is for the app only: not kept by MQTT, not saved on the website
+  bool mayPost = !testOn;
+#ifdef USE_BLE_SETUP
+  if (bleOn) mayPost = false;         // nothing can be posted until Bluetooth is off: do not fill the memory with waiting rows
+#endif
+  if (mayPost && (millis() - lastPostMs >= HTTP_POST_MS || lastPostMs == 0)) {
     lastPostMs = millis();
     d["deviceId"] = DEVICE_ID;
     String p; serializeJson(d, p);
@@ -1886,6 +2620,14 @@ void stepMinute(bool quick = false, bool extra = false) {
   tg::Controller& rules = testOn ? testCtrl : ctrl;
   out = rules.step(tg::Inputs{roomC, rhNow, acWanted, userChoice, eventSignal, (uint16_t)minute, pref,
                               (int8_t)(testOn ? 0 : nudge), fromRemote}, extra);
+  acFanWant = (testOn ? testFanRule : fanRule).step(out.acOn, out.mode, roomC, out.setC, rhNow);
+  if (!testOn && acFanUser && (remoteSetC >= 16 || remoteOff)) {   // their own remote is the newer choice
+    acFanUser = 0;
+#ifdef USE_BLE_SETUP
+    prefs.putUChar(RK("fanu"), 0);
+#endif
+  }
+  if (!testOn && acFanUser && out.acOn) acFanWant = (tg::AcFan)acFanUser;
   pendingUserSet = -1;
   if (!testOn && rules.nudgeOver()) nudge = 0;       // the plan has moved on, for example from normal hours to the peak
   // The family chose a temperature: what it says about their own temperature is learned. Several presses in a row (the
@@ -1924,7 +2666,26 @@ void stepMinute(bool quick = false, bool extra = false) {
     autoSend = true;
     sendToAc(out);
     autoSend = false;
+#ifdef USE_IR
+  } else if (acFanNow && !testOn && out.acOn && acPowerBelief && !rawMode) {
+    if (relayAtMs || fanListening()) { /* a send is on its way already and carries the new fan speed */ }
+    else {
+      sendReason = "the family chose the AC fan speed, the temperature stays";
+      autoSend = true;
+      sendToAc(out);
+      autoSend = false;
+    }
+  } else if (automatic && !testOn && !extra && out.acOn && acPowerBelief && !relayAtMs && !fanListening() && !rawMode &&
+             minute >= 7 * 60 && minute < 23 * 60 && millis() - irSentAtMs > 15UL * 60000UL &&
+             (taught ? fanPossible(nearestTaught(out.setC), acFanWant) : acFanWant) != acFanSent) {
+    // only the fan changes: at most every 15 minutes, and never at night, because the AC beeps at every signal
+    sendReason = "automatic: only the AC fan changes, the temperature stays";
+    autoSend = true;
+    sendToAc(out);
+    autoSend = false;
+#endif
   }
+  acFanNow = false;
   if (!out.acOn) ruleHeld = false;
   stepReason = "";
 
@@ -1988,6 +2749,9 @@ void switchRoom(uint8_t r) {
 
 void loadRoom() {
   learner.reset(); nudge = 0; pendingChoice.on = false;
+  pace = tg::PaceMeter(); fanRule = tg::AcFanRule(); acFanWant = acFanSent = tg::AC_FAN_AUTO;
+  acFanUser = min((uint8_t)3, prefs.getUChar(RK("fanu"), 0)); acFanNow = false;
+  if (prefs.getBytesLength(RK("pace")) == sizeof(pace.pace)) prefs.getBytes(RK("pace"), &pace.pace, sizeof(pace.pace));
   cloudProf.clear();
   // learned by firmware before 1.1 against the old 27 / 28 C plan: no longer true, cleared
   if (prefs.isKey(RK("learn"))) prefs.remove(RK("learn"));
@@ -2010,6 +2774,8 @@ void loadRoom() {
     }
   }
   if (taught) { if (LittleFS.begin(true)) scanSlots(); else taught = false; }
+  fanLowMask = fanHighMask = 0; fanTeachUntil = 0;
+  if (taught) scanFanSignals();
   rawMode = prefs.getBool(RK("raw"), false);
   if (rawMode) {
     rawOnLen = prefs.getBytes(RK("rawon"), rawOn, sizeof rawOn) / 2;
@@ -2060,10 +2826,21 @@ void setup() {
   loadLocalKey();
   roomNo = prefs.getUChar("room", 0); if (roomNo > 7) roomNo = 0;
   if (prefs.getBytesLength("timer") == sizeof(acTimer)) prefs.getBytes("timer", &acTimer, sizeof(acTimer));
-  String ssid = prefs.getString("ssid", WIFI_SSID);   // details from Bluetooth setup win over secrets.h
-  String pass = prefs.getString("pass", WIFI_PASSWORD);
-  WiFi.begin(ssid.c_str(), pass.c_str());
+  countSaved();
+  { const uint8_t last = prefs.getUChar("wifiuse", 0); joinSaved(last < wifiCount ? last : 0); }   // the one used last comes first
   loadRoom();
+  // The rules wait for the clock (up to a minute after power-on). Until then the app shows what the AC was last told,
+  // not "AC is off". Nothing is sent to the AC for this.
+#ifdef USE_IR
+  if (acPowerBelief) {
+    out.acOn = true; out.mode = tg::NORMAL;
+    const uint8_t last = prefs.getUChar(RK("lset"), 0);
+    out.setC = last >= 16 && last <= 30 ? last : 24;
+  }
+#endif
+  // set up = the family gave it a Wi-Fi and its AC remote (or its brand)
+  bleFullWindow = prefs.getBool("bleask", false) || !prefs.isKey("ssid") || !(taught || prefs.isKey(RK("acproto")) || prefs.getBool(RK("raw"), false));
+  if (prefs.isKey("bleask")) prefs.remove("bleask");
   setupBle();
 #else
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
@@ -2071,15 +2848,20 @@ void setup() {
   configTzTime(TZ_INFO, "pool.ntp.org", "time.google.com");
   mqttNet.setCACert(MQTT_ROOT_CA);   // EMQX Cloud, port 8883
   mqtt.setServer(MQTT_HOST, MQTT_PORT);
-  mqtt.setBufferSize(1024);   // a signed command is longer than the command alone
+  mqtt.setBufferSize(1800);   // a signed command is longer than the command alone
   mqtt.setKeepAlive(30);
   mqtt.setSocketTimeout(6);
+  mqttNet.setTimeout(7);             // seconds: a router that blocks the port gives no answer at all
   mqttNet.setHandshakeTimeout(8);    // seconds: an unreachable broker must not freeze the puck for long
   mqtt.setCallback(onMessage);
   cloudOutQ = xQueueCreate(8, sizeof(CloudOut));
-  cloudPostQ = xQueueCreate(12, sizeof(CloudOut));
-  cloudInQ = xQueueCreate(6, sizeof(CloudOut));
+  cloudPostQ = xQueueCreate(24, sizeof(CloudOut));
+  cloudInQ = xQueueCreate(16, sizeof(CloudOut));
   Serial.printf("11 PM spread slot: +%u min\n", ctrl.spreadSlot());
+  // If the main program ever stops for 75 s the puck restarts by itself. The longest normal wait is joining a new
+  // Wi-Fi (three tries and a scan, under 50 s). What the family taught so far is already in flash.
+  esp_task_wdt_init(75, true);
+  enableLoopWDT();
 }
 
 String localKeyHex() {
@@ -2096,6 +2878,29 @@ void loadLocalKey() {
 }
 
 static int hexVal(char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
+
+/**
+ * A text the app locked with the pairing key: 64 bytes XORed with HMAC-SHA256(key, "thandagrid wifi v1:<n>:0") and ":1".
+ * Whoever carries the command (Wi-Fi, cloud) cannot read it. The command's own signature protects it from changes.
+ */
+bool unlockText(const char* nonce, const char* hex, String& out) {
+  if (!localKeyOk || strlen(hex) != 128 || strlen(nonce) < 16 || strlen(nonce) > 32) return false;
+  char text[65];
+  for (int block = 0; block < 2; block++) {
+    const String label = String("thandagrid wifi v1:") + nonce + ":" + block;
+    uint8_t mac[32];
+    mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), localKey, sizeof(localKey), (const uint8_t*)label.c_str(), label.length(), mac);
+    for (int i = 0; i < 32; i++) {
+      const int at = block * 32 + i, hi = hexVal(hex[2 * at]), lo = hexVal(hex[2 * at + 1]);
+      if (hi < 0 || lo < 0) return false;
+      text[at] = (char)((hi << 4 | lo) ^ mac[i]);
+    }
+  }
+  text[64] = 0;
+  out = text;
+  memset(text, 0, sizeof text);
+  return true;
+}
 
 /**
  * A request over Wi-Fi is {"c": "<the command JSON>", "s": "<HMAC-SHA256 of c with the pairing key, hex>"}, and the
@@ -2144,6 +2949,7 @@ void serveLocal() {
     if (WiFi.status() != WL_CONNECTED) return;
     // read-only: the latest reading, the same JSON as the MQTT telemetry; commands still go through the cloud
     localServer.on("/t", HTTP_GET, []() {
+      appAskedMs = millis();
       localServer.sendHeader("Access-Control-Allow-Origin", "*");
       localServer.sendHeader("Cache-Control", "no-store");
       if (!lastTelemetryJson.length() || millis() - lastTelemetryJsonMs > 10000UL) {
@@ -2160,6 +2966,7 @@ void serveLocal() {
                   : rawMode ? String("copied remote signal") : typeToString(acProtocol);
 #endif
       t += String("\ncloud (MQTT): ") + (cloudUp ? "connected" : "NOT connected") + " (state " + (int)cloudState + "), uptime " + millis() / 1000 + "s" +
+           "\nlive line (port 443): " + (lineUp ? "open" : useLine ? "opening" : "not needed") + ", app open far away: " + (appListening() ? "yes" : "no") +
            (mqttLastError[0] ? String("\nlast cloud failure: ") + mqttLastError : String("")) +
            "\ngrid request: " + (drHeardMs ? (dr.active ? String("ACTIVE, start ") + dr.start + ", end " + dr.end : String("none")) +
            ", came by " + drVia + ", " + (millis() - drHeardMs) / 1000 + " s ago" : String("nothing heard yet"));
@@ -2167,6 +2974,10 @@ void serveLocal() {
       t += String("\nmemory free ") + ESP.getFreeHeap() + ", largest block " + ESP.getMaxAllocHeap() + ", clock " + (timeKnown() ? "set" : "NOT set") + ", Wi-Fi signal " + WiFi.RSSI() + " dBm";
       t += String("\ncloud task: ") + (cloudTaskHandle ? String("running, least stack left ") + (unsigned)uxTaskGetStackHighWaterMark(cloudTaskHandle) + " bytes" : String("not started (Bluetooth setup is on)"));
       t += String("\nlast restart reason: ") + (int)esp_reset_reason() + " (1 power-on, 3 software, 4 crash, 5/6/7 watchdog, 9 brown-out)";
+#ifdef USE_BLE_SETUP
+      t += String("\nBluetooth setup: ") + (bleOn ? "on" : "off") + (bleConnected ? ", phone connected" : "") + ", least memory free while on: " + bleLowestHeap;
+      t += String("\nsaved Wi-Fi networks: ") + wifiCount + ", using number " + (wifiKeeper.use + 1) + ", changes since power-on: " + wifiMoves;
+#endif
       t += String("\nAC believed ") + (acPowerBelief ? "on" : "off");
 #ifdef USE_IR
       if (taught) {
@@ -2174,6 +2985,8 @@ void serveLocal() {
         for (int slot = 0; slot <= 30; slot++) if (slotLen[slot]) t += String(" ") + slot + ":" + slotLen[slot];
       }
 #endif
+      t += String("\nAC fan: wanted ") + (int)acFanWant + ", last sent " + (int)acFanSent + " (0 left to the AC, 1 low, 2 medium, 3 high)";
+      if (pace.pace.coolN || pace.pace.warmN) t += String("\nroom: 1 C cooler in ") + String(pace.pace.coolMin, 1) + " min, 1 C warmer in " + String(pace.pace.warmMin, 1) + " min";
       t += "\n\nlast save attempts while teaching:\n";
       for (uint8_t i = 0; i < 12; i++) { const String& l = teachLog[(teachLogNext + i) % 12]; if (l.length()) t += l + "\n"; }
       if (teachRefusedRaw.length()) t += "last refused save, timings after clean-up (us):\n" + teachRefusedRaw + "\n";
@@ -2194,6 +3007,7 @@ void serveLocal() {
     // the same commands as the cloud topic, straight over Wi-Fi: no internet needed between the app and the puck
     // Only a phone paired with this puck can use it: every request is signed with the pairing key (checkSigned).
     localServer.on("/cmd", HTTP_POST, []() {
+      appAskedMs = millis();
       localServer.sendHeader("Access-Control-Allow-Origin", "*");
       const char* why = "";
       const String c = checkSigned(localServer.arg("plain"), why);
@@ -2262,6 +3076,18 @@ void serveLocal() {
   localServer.handleClient();
 }
 
+// The radio naps between messages, which holds a tap up. While an app on this Wi-Fi is open (it asks every second) the
+// radio stays awake; afterwards it naps again, so it makes no extra heat next to the sensor. Never with Bluetooth on:
+// the two share the radio and the chip does not allow it.
+void keepRadioAwake() {
+  static bool awake = false;
+  bool want = ((appAskedMs && millis() - appAskedMs < 30000UL) || appListening()) && WiFi.status() == WL_CONNECTED;
+#ifdef USE_BLE_SETUP
+  if (bleOn) want = false;
+#endif
+  if (want != awake && WiFi.setSleep(!want)) awake = want;
+}
+
 // The secure cloud connection needs the real time. The first time request used to go out before Wi-Fi was up and
 // the retry came minutes later; now it is asked again the moment Wi-Fi connects and every 4 s until it arrives.
 void syncClock() {
@@ -2279,8 +3105,18 @@ void syncClock() {
     Serial.printf("[wifi] name lookups: 8.8.8.8, then %s\n", own.toString().c_str());
     // the last time server is a plain address (Google's), so the clock can come even without name lookups
     if (!timeKnown()) { configTzTime(TZ_INFO, "time.google.com", "pool.ntp.org", "216.239.35.0"); lastAsk = millis(); }
+    webLastCode = 0;
+    mqttWorkedHere = false; mqttFails = 0;                      // another network may allow what the last one did not
+    useLine = prefs.getUInt("linenet", 0) == wifiHash();
+    if (timeKnown()) lastMqttTry = millis() - 60000UL;          // back on a network: to the cloud now, not at the next retry
   }
   wifiWasUp = wifiUp;
+  if (lineNetNote >= 0 && wifiUp) {
+    const uint32_t here = wifiHash(), kept = prefs.getUInt("linenet", 0);
+    if (lineNetNote == 1 && kept != here) prefs.putUInt("linenet", here);
+    if (lineNetNote == 0 && kept == here) prefs.putUInt("linenet", 0);
+    lineNetNote = -1;
+  }
   if (timeKnown()) {
     if (!announced) {
       announced = true;
@@ -2321,8 +3157,15 @@ void runTimer() {
 }
 
 void loop() {
+#if defined(USE_IR) && defined(USE_BLE_SETUP)
+  if (fanTeachUntil && !fanListening()) fanTeachEnd();     // the app was closed in the middle
+#endif
   relayRemote();
+#ifdef USE_BLE_SETUP
+  keepWifi();
+#endif
   syncClock();
+  keepRadioAwake();
   // The cloud task starts only once Bluetooth setup is off: its memory is needed by Bluetooth until then.
   static bool cloudStarted = false;
   bool cloudMayStart = true;
@@ -2386,6 +3229,11 @@ void loop() {
     }
     firstStep = false;
     stepMinute(pressed, pressed && !due);
+    if (due && !testOn && !isnan(lastC) && millis() - lastReadMs < 60000UL && pace.minute(out.acOn && acPowerBelief, lastC, out.setC)) {
+      prefs.putBytes(RK("pace"), &pace.pace, sizeof(pace.pace));
+      sendEvent("ROOM_PACE", String("this room: 1 C cooler in ") + String(pace.pace.coolMin, 1) + " min (" + pace.pace.coolN + " runs), 1 C warmer in " +
+                             String(pace.pace.warmMin, 1) + " min (" + pace.pace.warmN + " runs)");
+    }
     if (pressed || testOn) sendNow = true;   // in a fast test every step is reported, so the app follows it live
   }
   if (sendNow || millis() - lastTelemetryMs >= telemetryMs) {

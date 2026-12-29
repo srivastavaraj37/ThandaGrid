@@ -1,8 +1,8 @@
 import { requireOptionalNativeModule, type NativeModule } from 'expo';
 
 type TalkAudioEvents = {
-  /** loudness of the mic every 100 ms (dBFS) */
-  level(event: { level: number }): void;
+  /** every 100 ms: the loudness of the mic (dBFS), and how much it sounds like a voice (0 to 1) */
+  level(event: { level: number; tone?: number }): void;
   voice(event: { id: number; state: 'start' | 'end' | 'error'; message?: string | null }): void;
 };
 

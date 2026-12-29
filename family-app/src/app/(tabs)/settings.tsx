@@ -7,7 +7,7 @@ import { radii, spacing, type Palette, useThemedStyles, useColors } from '@/them
 import { haptic } from '@/lib/haptics';
 import { puckView } from '@/lib/liveState';
 import { useNow } from '@/lib/useNow';
-import { DEMO_HREF, SETUP_AGAIN_HREF } from '@/lib/routes';
+import { DEMO_HREF, LINK_HREF, SETUP_AGAIN_HREF, WIFI_HREF } from '@/lib/routes';
 import { useApp } from '@/state/AppProvider';
 import { useTranslation } from '@/i18n';
 import { Screen } from '@/components/layout/Screen';
@@ -19,6 +19,11 @@ import { T } from '@/components/ui/T';
 import { TextField } from '@/components/ui/TextField';
 
 const APP_VERSION = Constants.expoConfig?.version ?? '1.0.0';
+
+const olderThan = (fw: string | undefined, major: number, minor: number) => {
+  const [a, b] = (fw ?? '').split('.').map(Number);
+  return a < major || (a === major && b < minor);
+};
 
 const UNIT_OPTIONS = [
   { value: 'celsius', label: '°C' },
@@ -43,6 +48,7 @@ export default function SettingsScreen() {
     device,
     telemetry,
     connection,
+    puckLink,
     settings,
     totalCredits,
     activeGridHelp,
@@ -111,6 +117,23 @@ export default function SettingsScreen() {
               </T>
               <ChevronRight size={18} strokeWidth={1.75} color={colors.ink40} />
             </View>
+          </Pressable>
+          <Pressable
+            onPress={() => {
+              haptic.tap();
+              // a puck with older firmware keeps no list: its Wi-Fi is changed over Bluetooth
+              router.push(!settings.mockMode && olderThan(telemetry.firmware, 1, 5) ? '/setup/bluetooth?mode=wifi' : WIFI_HREF);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={t('wifi.title')}
+            style={[styles.row, styles.rowDivider]}>
+            <View style={styles.rowText}>
+              <T variant="body">{t('wifi.title')}</T>
+              <T variant="caption" tone="muted">
+                {t('wifi.settingsNote')}
+              </T>
+            </View>
+            <ChevronRight size={18} strokeWidth={1.75} color={colors.ink40} />
           </Pressable>
         </View>
       </View>
@@ -188,7 +211,7 @@ export default function SettingsScreen() {
           <View style={styles.row}>
             <T variant="body">{t('settings.connection')}</T>
             <T variant="body" tone={online ? 'blue' : 'muted'}>
-              {settings.mockMode ? t('home.demoBadge') : online ? t('common.online') : t('common.offline')}
+              {settings.mockMode ? t('home.demoBadge') : online ? t(puckLink ? `home.link_${puckLink}` : 'common.online') : t('common.offline')}
             </T>
           </View>
           <View style={[styles.row, styles.rowDivider]}>
@@ -216,27 +239,11 @@ export default function SettingsScreen() {
           <Pressable
             onPress={() => {
               haptic.tap();
-              router.push('/setup/bluetooth?mode=wifi');
-            }}
-            accessibilityRole="button"
-            accessibilityLabel={t('settings.changeWifi')}
-            style={styles.row}>
-            <View style={styles.rowText}>
-              <T variant="body">{t('settings.changeWifi')}</T>
-              <T variant="caption" tone="muted">
-                {t('settings.changeWifiNote')}
-              </T>
-            </View>
-            <ChevronRight size={18} strokeWidth={1.75} color={colors.ink40} />
-          </Pressable>
-          <Pressable
-            onPress={() => {
-              haptic.tap();
               router.push(SETUP_AGAIN_HREF);
             }}
             accessibilityRole="button"
             accessibilityLabel={t('settings.setupAgain')}
-            style={[styles.row, styles.rowDivider]}>
+            style={styles.row}>
             <T variant="body">{t('settings.setupAgain')}</T>
             <ChevronRight size={18} strokeWidth={1.75} color={colors.ink40} />
           </Pressable>
@@ -347,6 +354,24 @@ export default function SettingsScreen() {
 
       <View style={styles.section}>
         <View style={styles.card}>
+          {Platform.OS === 'web' || settings.mockMode ? null : (
+            <Pressable
+              onPress={() => {
+                haptic.tap();
+                router.push(LINK_HREF);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={t('link.title')}
+              style={styles.row}>
+              <View style={styles.rowText}>
+                <T variant="body">{t('link.title')}</T>
+                <T variant="caption" tone="muted">
+                  {t('link.settingsNote')}
+                </T>
+              </View>
+              <ChevronRight size={18} strokeWidth={1.75} color={colors.ink40} />
+            </Pressable>
+          )}
           <Pressable
             onPress={() => {
               haptic.tap();
@@ -354,7 +379,7 @@ export default function SettingsScreen() {
             }}
             accessibilityRole="button"
             accessibilityLabel={t('settings.signOut')}
-            style={styles.row}>
+            style={[styles.row, Platform.OS === 'web' || settings.mockMode ? null : styles.rowDivider]}>
             <T variant="body" tone="peach">
               {t('settings.signOut')}
             </T>
