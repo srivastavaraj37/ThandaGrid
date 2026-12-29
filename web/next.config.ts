@@ -78,6 +78,13 @@ const nextConfig: NextConfig = {
         headers: [{ key: "Content-Security-Policy", value: csp("https: wss: data: blob:", " 'wasm-unsafe-eval'") }],
       },
       {
+        source: "/ThandaGrid.apk",
+        headers: [
+          { key: "Content-Type", value: "application/vnd.android.package-archive" },
+          { key: "Content-Disposition", value: 'attachment; filename="ThandaGrid.apk"' },
+        ],
+      },
+      {
         source: "/sw.js",
         headers: [
           { key: "Cache-Control", value: "no-cache" },

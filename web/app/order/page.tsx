@@ -1,4 +1,4 @@
-import { Check } from "lucide-react";
+import { Check, Download } from "lucide-react";
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
@@ -8,6 +8,7 @@ import { PuckOpener } from "@/components/order/puck-opener";
 import { Reviews } from "@/components/order/reviews";
 import { SiteFooter } from "@/components/site/site-footer";
 import { SiteHeader } from "@/components/site/site-header";
+import { APP_FILE, APP_NEEDS } from "@/lib/app-download";
 
 export const metadata: Metadata = {
   title: "Order a ThandaPuck",
@@ -45,6 +46,17 @@ export default function OrderPage() {
               ))}
             </ul>
             <OrderForm />
+            <div className="flex items-center gap-3 border-t border-line pt-5 sm:gap-4">
+              <Image src="/icons/logo.svg" alt="" width={48} height={48} unoptimized className="shrink-0 max-sm:w-11" />
+              <div className="min-w-0 flex-1">
+                <b className="block font-semibold">Free family app</b>
+                <span className="block text-ink-soft">{APP_NEEDS}</span>
+              </div>
+              <a href={APP_FILE} download aria-label="Download the family app for Android" className="btn shrink-0">
+                <Download size={18} strokeWidth={2.25} aria-hidden />
+                Download
+              </a>
+            </div>
             <p className="m-0 border-t border-line pt-4 text-ink-soft">
               Today we have one working prototype. We take requests now and confirm each one personally.
             </p>

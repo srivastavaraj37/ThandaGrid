@@ -3,6 +3,7 @@
 import { Check } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Field, Problem } from "@/components/discom/fields";
+import { APP_FILE } from "@/lib/app-download";
 
 /** What the app in the phone offers to this page: family-app/src/components/web/WebBridge.web.tsx */
 interface FamilyApp {
@@ -100,7 +101,12 @@ export function FamilyPhone({ children }: { children: React.ReactNode }) {
                 <>
                   <h1 className={TITLE}>Control the AC from here</h1>
                   <LinkThis app={app} />
-                  <p className="m-0 opacity-80">On this phone it is easier in the ThandaGrid app.</p>
+                  <p className="m-0">
+                    On this phone it is easier in the app.{" "}
+                    <a href={APP_FILE} download className="font-semibold underline underline-offset-4">
+                      Download for Android
+                    </a>
+                  </p>
                   <button type="button" className={QUIET} onClick={() => setLinking(false)}>
                     Back to my home
                   </button>

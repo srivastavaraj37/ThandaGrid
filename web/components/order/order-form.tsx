@@ -1,9 +1,9 @@
 "use client";
 
-import { Check, Minus, Plus } from "lucide-react";
-import Link from "next/link";
+import { Check, Download, Minus, Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Problem } from "@/components/discom/fields";
+import { APP_FILE } from "@/lib/app-download";
 import { newId } from "@/lib/new-id";
 import { checkOrder, LIMITS, MAX_PUCKS, type Order, type OrderProblems } from "@/lib/order";
 import { Text } from "./text-field";
@@ -154,9 +154,10 @@ function Received({ order, number, onAgain }: { order: Order; number: string; on
         ))}
       </dl>
       <div className="flex flex-wrap gap-3">
-        <Link href="/home" className="btn btn-main btn-go">
-          Try the family app
-        </Link>
+        <a href={APP_FILE} download className="btn btn-main">
+          <Download size={18} strokeWidth={2.25} aria-hidden />
+          Get the app for Android
+        </a>
         <button type="button" onClick={onAgain} className="btn">
           Place another order
         </button>

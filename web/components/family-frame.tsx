@@ -1,9 +1,11 @@
 "use client";
 
+import { Download } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { FamilyAccount, FamilyPhone } from "@/components/family-account";
 import { HandPhone } from "@/components/site/hand-phone";
 import { SiteHeader } from "@/components/site/site-header";
+import { APP_FILE, APP_NEEDS } from "@/lib/app-download";
 
 /** The family app is built from family-app and served at /family. */
 const APP_URL = "/family/";
@@ -61,6 +63,13 @@ export function FamilyFrame() {
               <p className="m-0 lg:text-lg">Tap and scroll as you would on a phone. Choose the demo puck to look around without a device.</p>
               <p className="m-0 opacity-80">With the demo puck the room is simulated, and the app says so.</p>
             </FamilyAccount>
+            <div className="mt-2 flex w-full flex-wrap items-center gap-x-4 gap-y-2 border-t border-current/15 pt-5">
+              <a href={APP_FILE} download className="btn border-current bg-transparent text-inherit">
+                <Download size={18} strokeWidth={2.25} aria-hidden />
+                Download for Android
+              </a>
+              <span className="text-sm opacity-80">{APP_NEEDS}</span>
+            </div>
           </div>
           <div className="relative h-full min-h-0 w-full">
             <HandPhone className="top-[3%] left-1/2 h-[112%] -translate-x-[36%] max-lg:top-auto max-lg:-bottom-6 max-lg:h-[min(112%,84vw)]">

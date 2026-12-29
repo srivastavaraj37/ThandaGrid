@@ -1234,15 +1234,26 @@ export function deviceIdFromBleName(name: string | null | undefined): string | n
   return match ? match[1].toUpperCase() : null;
 }
 
+let leaving: Promise<void> | null = null;
+
+/**
+ * Setup is finished: says goodbye and lets go. On "bye" the puck switches Bluetooth off at once and goes online
+ * (firmware 1.6.0+); without it, it waits up to a minute in case the app still needs it.
+ */
 export async function disconnectPuck(deviceId?: string | null): Promise<void> {
   if (!deviceId || deviceId.startsWith(WIFI_LINK) || usesMockBle() || !managerPromise) return;
   wifiInstead.delete(deviceId);
-  await bleLinks.close(deviceId);
+  const gone = Promise.race([bleLinks.write(deviceId, { type: 'bye' }).catch(() => undefined), new Promise<void>((r) => setTimeout(r, 1000))]).then(() =>
+    bleLinks.close(deviceId),
+  );
+  leaving = gone;
+  await gone;
 }
 
 /** Setup was left, by any way: lets go of the puck, so it can switch Bluetooth off and go online. */
 export async function releaseBluetooth(): Promise<void> {
   wifiInstead.clear();
   if (usesMockBle() || !managerPromise) return;
+  await leaving; // the goodbye goes out first
   await bleLinks.closeAll();
 }

@@ -1,7 +1,10 @@
+import { Download } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
+import { APP_FILE } from "@/lib/app-download";
 import { AppStory } from "./app-story";
 import { EveningChart } from "./evening-chart";
+import { GetApp } from "./get-app";
 import { SiteFooter } from "./site-footer";
 import { SiteHeader } from "./site-header";
 
@@ -79,10 +82,17 @@ export function HomePage() {
               <Link href="/order" className="btn btn-go border-dusk-ink bg-dusk-ink text-dusk">
                 Order a ThandaPuck
               </Link>
-              <Link href="/home" className="btn border-dusk-ink text-dusk-ink hover:bg-dusk-ink hover:text-dusk">
-                <span className="max-sm:hidden">Try the family app</span>
-                <span className="sm:hidden">Family app</span>
+              <Link
+                href="/home"
+                className="btn border-dusk-ink text-dusk-ink hover:bg-dusk-ink hover:text-dusk max-sm:hidden max-sm:supports-[-webkit-touch-callout:none]:inline-flex"
+              >
+                Try the family app
               </Link>
+              {/* a phone can install the app; a laptop and an iPhone try it in the browser */}
+              <a href={APP_FILE} download className="btn border-dusk-ink text-dusk-ink sm:hidden supports-[-webkit-touch-callout:none]:hidden">
+                <Download size={18} strokeWidth={2.25} aria-hidden />
+                Get the app
+              </a>
             </div>
             <Link href="/discom" className="mt-2 flex min-h-11 w-fit items-center text-dusk-ink underline underline-offset-4 lg:pointer-events-auto">
               Open the DISCOM dashboard
@@ -140,6 +150,8 @@ export function HomePage() {
         </section>
 
         <AppStory />
+
+        <GetApp />
 
         <section aria-labelledby="puck" className="rise-in wrap grid items-center gap-10 pt-20 md:grid-cols-[5fr_6fr] md:gap-20 md:pt-28">
           <div className="tilt puck-light">

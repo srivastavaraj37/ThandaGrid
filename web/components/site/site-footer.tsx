@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { APP_FILE } from "@/lib/app-download";
 import { config, isDiscomApp } from "@/lib/config";
 import { PAGES } from "./pages";
 
@@ -26,6 +27,11 @@ export function SiteFooter() {
             <Link href="/order" className="flex min-h-9 items-center text-white no-underline hover:underline">
               Order a ThandaPuck
             </Link>
+          </li>
+          <li>
+            <a href={APP_FILE} download className="flex min-h-9 items-center text-white no-underline hover:underline">
+              Download the Android app
+            </a>
           </li>
           {config.demoVideo && (
             <li>

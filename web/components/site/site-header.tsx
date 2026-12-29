@@ -1,11 +1,12 @@
 "use client";
 
-import { ArrowLeft, Info, Keyboard, Menu, X } from "lucide-react";
+import { ArrowLeft, Download, Info, Keyboard, Menu, X } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { APP_FILE } from "@/lib/app-download";
 import { isDiscomApp } from "@/lib/config";
 import { SHORTCUTS_OPEN } from "@/lib/shortcuts";
 import { cn } from "@/lib/format";
@@ -80,8 +81,13 @@ export function SiteHeader({ className, account }: { className?: string; account
             </button>
           )}
           <ThemeToggle />
+          {!isDiscomApp && !account && (
+            <a href={APP_FILE} download className="ml-1 flex min-h-11 items-center rounded-md px-3 whitespace-nowrap text-ink no-underline hover:bg-surface-2 max-xl:hidden">
+              Get the app
+            </a>
+          )}
           {!isDiscomApp && !account && home && path !== "/home" && (
-            <Link href="/home" className="ml-1 flex min-h-11 items-center rounded-md px-3 font-semibold whitespace-nowrap text-ink no-underline hover:bg-surface-2 max-sm:hidden">
+            <Link href="/home" className="xl:ml-0 ml-1 flex min-h-11 items-center rounded-md px-3 font-semibold whitespace-nowrap text-ink no-underline hover:bg-surface-2 max-sm:hidden">
               {home}
             </Link>
           )}
@@ -115,16 +121,20 @@ export function SiteHeader({ className, account }: { className?: string; account
               href={p.href}
               onClick={() => setOpen(false)}
               aria-current={on(p.href) ? "page" : undefined}
-              className={cn("flex min-h-13 items-center border-b border-line text-lg text-ink no-underline last:border-0", on(p.href) && "font-semibold text-brand-ink")}
+              className={cn("flex min-h-13 items-center border-b border-line text-lg text-ink no-underline", on(p.href) && "font-semibold text-brand-ink")}
             >
               {p.label}
             </Link>
           ))}
           {!account && home && path !== "/home" && (
-            <Link href="/home" onClick={() => setOpen(false)} className="flex min-h-13 items-center text-lg font-semibold text-ink no-underline sm:hidden">
+            <Link href="/home" onClick={() => setOpen(false)} className="flex min-h-13 items-center border-b border-line text-lg font-semibold text-ink no-underline sm:hidden">
               {home}
             </Link>
           )}
+          <a href={APP_FILE} download onClick={() => setOpen(false)} className="flex min-h-13 items-center gap-2.5 text-lg text-ink no-underline">
+            <Download size={20} aria-hidden />
+            Get the Android app
+          </a>
         </nav>
       )}
     </header>

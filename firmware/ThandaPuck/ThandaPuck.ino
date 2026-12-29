@@ -117,6 +117,7 @@ struct WebLink;                     // one secure connection to the website (bel
   uint32_t bleIdleSince = 0;          // last boot or app disconnect
   volatile uint32_t bleLastWriteMs = 0; // last message from the app
   uint32_t setupDoneMs = 0;           // when the app's last setup step (beep test) finished
+  volatile uint32_t byeMs = 0;        // the app said setup is over: Bluetooth goes off at once and the cloud can open
   // Bluetooth and TLS do not fit in the ESP32's memory together: with Bluetooth on only ~65 KB is free and
   // every TLS handshake fails (mbedTLS then reports "certificate verification failed"). So Bluetooth setup
   // stays on while the app is connected and for this long after Wi-Fi works and no app is connected, then
@@ -544,6 +545,7 @@ class TgServerCallbacks : public BLEServerCallbacks {
   void onConnect(BLEServer* server) override {
     bleConnected = true;
     bleFullWindow = true;
+    byeMs = 0;
     bleShowAtMs = millis() + 3000;   // a phone paired in Settings must not hide the puck from the app (see manageBle)
   }
   void onDisconnect(BLEServer* server) override {
@@ -568,6 +570,8 @@ void takeSetupRequest(JsonDocument& d, bool overBle) {
     pendingStatus = true;
   } else if (!strcmp(type, "bluetooth")) {
     pendingBluetooth = true;
+  } else if (!strcmp(type, "bye")) {
+    if (overBle) byeMs = millis() | 1;
   } else if (!strcmp(type, "test")) {
     pendingTest = true;
   } else if (!strcmp(type, "scan")) {
@@ -637,7 +641,7 @@ void manageBle() {
   // off when: no app and the window has passed; or the AC check was sent 30 s ago; or an app has been connected
   // but silent for 3 minutes (a phone that never lets go must not keep the puck offline)
   const bool idleWindowOver = !bleConnected && now - bleIdleSince > (bleFullWindow ? BLE_SETUP_WINDOW_MS : BLE_SHORT_WINDOW_MS);
-  const bool setupFinished = setupDoneMs && now - setupDoneMs > 30000UL;
+  const bool setupFinished = (setupDoneMs && now - setupDoneMs > 30000UL) || (byeMs && now - byeMs > 700UL && now - byeMs < 0x80000000UL);
   // a press on the remote counts too: a family teaching slowly must not lose the connection
   const bool appSilent = bleConnected && now - max(max((uint32_t)bleLastWriteMs, bleIdleSince), lastIrHeardMs) > 180000UL;
   if (bleOn) {
