@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, startTransition, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { AppState, Platform } from 'react-native';
 import { apiUrl, config } from '@/lib/config';
@@ -549,7 +549,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (Object.keys(optimistic).length > 0) {
         const next: Telemetry = { ...telemetryRef.current, ...optimistic };
         telemetryRef.current = next;
-        setTelemetryByDevice((prev) => ({ ...prev, [device.id]: next }));
+        const show = () => setTelemetryByDevice((prev) => ({ ...prev, [device.id]: next }));
+        // on and off change most of Home: drawing that must not hold up the switch under the finger
+        if (cmd.type === 'AC') startTransition(show);
+        else show();
       }
       transportRef.current?.command(puckOf(device), cmd).then((sent) => {
         if (sent === false) notSent();

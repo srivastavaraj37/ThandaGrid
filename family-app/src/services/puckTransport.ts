@@ -262,6 +262,7 @@ const HI_MS = 10_000; // tells the puck an app is open: it answers, and stays qu
 const HI_FIRST_MS = 1500; // until the puck is heard, for the first half minute: one lost hello must not cost 10 s
 const HI_FIRST_FOR_MS = 30_000;
 const LINE_FRESH_MS = 12_000;
+const SAVE_TURN_MS = 1500; // how long the website leaves a row to the phone
 const SAVED_POLL_MS = 15_000; // website copy: the newest reading saved in the cloud, while MQTT is blocked
 
 export class MqttPuckTransport implements PuckTransport {
@@ -269,6 +270,7 @@ export class MqttPuckTransport implements PuckTransport {
   private handlers: TransportHandlers | null = null;
   private state: ConnectionState = 'connecting';
   private saving = 0; // the puck's row being saved just now
+  private offered = 0; // the newest row the puck offered
   private overrideUntil: number | null = null;
   private holdAskedAt = 0;
   private appStateSub: NativeEventSubscription | null = null;
@@ -488,6 +490,12 @@ export class MqttPuckTransport implements PuckTransport {
     const url = apiUrl('/api/telemetry');
     if (typeof b !== 'string' || typeof s !== 'string' || typeof n !== 'number' || !url || this.saving === n) return;
     this.saving = n;
+    // With the phone and the website both open, the phone saves. The website steps in only when no other row followed.
+    this.offered = n;
+    if (Platform.OS === 'web') {
+      await new Promise((r) => setTimeout(r, SAVE_TURN_MS));
+      if (this.offered !== n) return;
+    }
     const ctrl = new AbortController();
     const timeout = setTimeout(() => ctrl.abort(), 6000);
     try {

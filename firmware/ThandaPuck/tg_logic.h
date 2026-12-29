@@ -288,7 +288,12 @@ class Controller {
     } else if (t >= cfg.lateStart + slot && t < cfg.lateEnd + slot) {
       set = raised(wish, cfg.lateRaise, cfg.wishMax);
     }
-    if (corrected && o.mode != COMFORT_GUARD) set += trim;
+    if (corrected && o.mode != COMFORT_GUARD) {
+      set += trim;
+      // the promise of the peak and of grid help holds for this correction too; a family already warmer than that stays
+      const uint8_t most = o.mode == PEAK ? cfg.peakMax : o.mode == EVENT ? cfg.helpMax : 30;
+      if (set > most) set = wish > most ? wish : most;
+    }
     o.setC = (uint8_t)clampi(set, 16, 30);
     return o;
   }

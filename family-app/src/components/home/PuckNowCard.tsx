@@ -12,7 +12,7 @@ import { useApp } from '@/state/AppProvider';
 import { radii, spacing, type Palette, useThemedStyles } from '@/theme';
 
 /** Room for "Back to plan now" also when it is not there: the AC switch below must not jump away under the finger. */
-const CARD_H = 122;
+const CARD_H = 142;
 
 interface Props {
   /** the phone clock, ticking, from the screen */

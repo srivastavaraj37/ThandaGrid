@@ -84,6 +84,9 @@ export interface PuckTelemetry {
   /** temperatures a taught remote can also send with the fan on low / on high */
   fanL?: number[];
   fanH?: number[];
+  /** firmware 1.5.4+: speeds of a taught remote taught once, and those usable with every temperature: bit n = speed n */
+  fanS?: number;
+  fanR?: number;
   /** only while the puck listens for a fan signal: presses heard since the last save */
   fanHeard?: number;
   /** the answer to the last FAN_SAVE, and a number that grows with each answer */
@@ -127,8 +130,8 @@ export type PuckCmd =
   | { type: 'FAN_TEACH'; on: boolean }
   /** the family's own AC fan speed: 0 auto, 1 low, 2 medium, 3 high */
   | { type: 'FAN'; f: 0 | 1 | 2 | 3 }
-  /** keep the last press heard as temperature t with the AC fan low (1) or high (3) */
-  | { type: 'FAN_SAVE'; t: number; f: 1 | 3 }
+  /** firmware 1.5.4+: keep the last press heard as this fan speed; the puck uses it with every temperature */
+  | { type: 'FAN_SAVE'; f: 0 | 1 | 2 | 3 }
   /** firmware 1.5.0+: the Wi-Fi networks the puck knows. p is the password, locked with the pairing key (lib/lockText) */
   | { type: 'WIFI_LIST' }
   | { type: 'WIFI_ADD'; ssid: string; home: boolean; n: string; p: string }
@@ -202,6 +205,8 @@ export function fromPuckTelemetry(raw: PuckTelemetry, previousOverrideUntil: num
     fanSet: num(raw.fanSet),
     fanLow: nums(raw.fanL),
     fanHigh: nums(raw.fanH),
+    fanSaved: num(raw.fanS),
+    fanReady: num(raw.fanR),
     fanHeard: num(raw.fanHeard),
     fanSeq: num(raw.fanSeq),
     fanRes: typeof raw.fanRes === 'string' ? raw.fanRes : undefined,

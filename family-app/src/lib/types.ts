@@ -61,6 +61,9 @@ export interface Telemetry {
   fanSet?: number;
   fanLow?: number[];
   fanHigh?: number[];
+  /** firmware 1.5.4+: fan speeds taught once, and those usable with every temperature (bit n = speed n) */
+  fanSaved?: number;
+  fanReady?: number;
   fanHeard?: number;
   fanSeq?: number;
   fanRes?: string;

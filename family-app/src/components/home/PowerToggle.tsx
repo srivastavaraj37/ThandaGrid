@@ -56,7 +56,7 @@ export function PowerToggle({ on: puckOn, onChange }: Props) {
           setTapped(next);
           if (clear.current) clearTimeout(clear.current);
           clear.current = setTimeout(() => setTapped(null), 1000);
-          requestAnimationFrame(() => onChange(next));
+          onChange(next); // sent at once; the page redraws behind the moving switch (AppProvider)
         }}
         accessibilityRole="switch"
         accessibilityState={{ checked: on }}

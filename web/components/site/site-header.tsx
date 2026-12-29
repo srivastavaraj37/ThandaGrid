@@ -41,7 +41,7 @@ export function SiteHeader({ className, account }: { className?: string; account
         )}
         <Link href="/" className="flex min-h-11 items-center gap-2.5 text-ink no-underline">
           <Image src="/icons/logo.svg" alt="" width={30} height={30} unoptimized priority />
-          <span className="text-xl font-semibold">{isDiscomApp ? "ThandaGrid for DISCOMs" : "ThandaGrid"}</span>
+          <span className="text-xl font-semibold max-[359px]:text-base">{isDiscomApp ? "ThandaGrid for DISCOMs" : "ThandaGrid"}</span>
         </Link>
 
         {!isDiscomApp && (
@@ -120,6 +120,11 @@ export function SiteHeader({ className, account }: { className?: string; account
               {p.label}
             </Link>
           ))}
+          {!account && home && path !== "/home" && (
+            <Link href="/home" onClick={() => setOpen(false)} className="flex min-h-13 items-center text-lg font-semibold text-ink no-underline sm:hidden">
+              {home}
+            </Link>
+          )}
         </nav>
       )}
     </header>

@@ -13,6 +13,9 @@ interface FamilyApp {
   /** the room of this home's puck; null without one */
   puck: string | null;
   linked: boolean;
+  /** the demo puck is in use */
+  demo?: boolean;
+  startDemo?: () => void;
   signIn: (email: string, password: string) => Promise<string | null>;
   create: (email: string, password: string) => Promise<string | null>;
   reset: (email: string) => Promise<string | null>;
@@ -23,16 +26,20 @@ interface FamilyApp {
 const appInPhone = () =>
   ((document.getElementById("family-app") as HTMLIFrameElement | null)?.contentWindow as unknown as { tgApp?: FamilyApp } | null)?.tgApp ?? null;
 
-/** The column beside the phone: sign in, then link this browser once, then it stays out of the way. */
-export function FamilyAccount({ children }: { children: React.ReactNode }) {
+function useFamilyApp() {
   const [app, setApp] = useState<FamilyApp | null>(null);
-
   useEffect(() => {
     const look = () => setApp(appInPhone());
     look();
     window.addEventListener("tg-app", look);
     return () => window.removeEventListener("tg-app", look);
   }, []);
+  return app;
+}
+
+/** The column beside the phone: sign in, then link this browser once, then it stays out of the way. */
+export function FamilyAccount({ children }: { children: React.ReactNode }) {
+  const app = useFamilyApp();
 
   if (!process.env.NEXT_PUBLIC_FAMILY_LOGIN || (app && !app.available)) return children;
   if (!app?.ready) return <h1 className={TITLE}>The family app</h1>;
@@ -40,10 +47,88 @@ export function FamilyAccount({ children }: { children: React.ReactNode }) {
   return <Home app={app} />;
 }
 
-const TITLE = "m-0 text-3xl leading-tight font-semibold lg:text-5xl";
+/**
+ * On a phone the app has the whole page. Sign-in comes first, or the demo; after that only one line stays above the app,
+ * and only while there is something to do.
+ */
+export function FamilyPhone({ children }: { children: React.ReactNode }) {
+  const app = useFamilyApp();
+  const [signingIn, setSigningIn] = useState(false);
+  const [linking, setLinking] = useState(false);
+  // a copy of the app without sign-in, or one that never answers, is simply shown
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setWaited(true), 15_000);
+    return () => clearTimeout(timer);
+  }, []);
+
+  const login = !!process.env.NEXT_PUBLIC_FAMILY_LOGIN && (app ? app.available : !waited);
+  const opening = login && !app?.ready;
+  const email = app?.email ?? null;
+  const signIn = login && !opening && !email && (signingIn || !app?.demo);
+  const canLink = login && !!email && !!app?.puck && !app.linked;
+  const cover = opening || signIn || (canLink && linking);
+
+  return (
+    <>
+      {login && !opening && !cover && !email && app?.demo && (
+        <Bar text="Have an account?" action="Sign in" onAction={() => setSigningIn(true)} />
+      )}
+      {canLink && !linking && <Bar text="You see your room here." action="Control the AC" onAction={() => setLinking(true)} />}
+      <div className="relative min-h-0 flex-1">
+        <div className="absolute inset-0" inert={cover}>
+          {children}
+        </div>
+        {cover && (
+          <div data-step={0} className="story absolute inset-0 overflow-y-auto">
+            <div className="wrap mx-auto flex max-w-lg flex-col items-start gap-3 py-8">
+              {opening && (
+                <p role="status" className="m-0 text-lg">
+                  Opening the family app…
+                </p>
+              )}
+              {signIn && app && (
+                <SignIn
+                  app={app}
+                  onDemo={() => {
+                    if (!app.demo) app.startDemo?.();
+                    setSigningIn(false);
+                  }}
+                />
+              )}
+              {canLink && linking && (
+                <>
+                  <h1 className={TITLE}>Control the AC from here</h1>
+                  <LinkThis app={app} />
+                  <p className="m-0 opacity-80">On this phone it is easier in the ThandaGrid app.</p>
+                  <button type="button" className={QUIET} onClick={() => setLinking(false)}>
+                    Back to my home
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+function Bar({ text, action, onAction }: { text: string; action: string; onAction: () => void }) {
+  return (
+    <div className="flex min-h-12 items-center justify-between gap-3 border-b border-line bg-surface-2 px-4.5">
+      <span>{text}</span>
+      <button type="button" onClick={onAction} className="min-h-11 font-semibold whitespace-nowrap text-brand-ink underline underline-offset-4">
+        {action}
+      </button>
+    </div>
+  );
+}
+
+const TITLE = "m-0 text-3xl leading-tight font-semibold md:text-4xl lg:text-5xl";
 const QUIET = "min-h-11 font-semibold underline-offset-4 hover:underline";
 
-function SignIn({ app }: { app: FamilyApp }) {
+function SignIn({ app, onDemo }: { app: FamilyApp; onDemo?: () => void }) {
   const [creating, setCreating] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -100,7 +185,16 @@ function SignIn({ app }: { app: FamilyApp }) {
           </button>
         )}
       </div>
-      <p className="m-0 w-full border-t border-current/15 pt-4 opacity-80">Just looking? Choose the demo puck on the phone. Its room is simulated.</p>
+      {onDemo ? (
+        <div className="flex w-full flex-col gap-2 border-t border-current/15 pt-5">
+          <button type="button" onClick={onDemo} className="btn min-h-13 rounded-lg border-current bg-transparent text-lg text-inherit">
+            Try the demo
+          </button>
+          <p className="m-0 text-center opacity-80">No account needed. The room is simulated.</p>
+        </div>
+      ) : (
+        <p className="m-0 w-full border-t border-current/15 pt-4 opacity-80">Just looking? Choose the demo puck on the phone. Its room is simulated.</p>
+      )}
     </>
   );
 }
@@ -168,7 +262,7 @@ function LinkThis({ app }: { app: FamilyApp }) {
   return (
     <>
       <p className="m-0 lg:text-lg">You see your room. To control the AC from here, link this browser once.</p>
-      <div className="flex w-full items-center gap-5 pt-1">
+      <div className="flex w-full items-center gap-5 pt-1 max-sm:flex-col max-sm:items-start">
         {code && (
           <svg viewBox={`-2 -2 ${code.size + 4} ${code.size + 4}`} role="img" aria-label="Code to scan with the ThandaGrid app" shapeRendering="crispEdges" className="w-48 shrink-0 rounded-lg bg-white">
             <path d={code.path} fill="#17211d" />

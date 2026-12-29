@@ -44,6 +44,7 @@
 #include "tg_fan.h"
 #undef private
 #include "tg_capture.h"
+#include "tg_fanmix.h"
 #include "tg_learn.h"
 #include "tg_wifi.h"
 #include "tg_line.h"
@@ -230,6 +231,8 @@ tg::PaceMeter pace;
 // teach a few extra signals: a temperature with the fan on low or high. They are kept beside the taught ones, never
 // over them, and are only used when both the temperature and the fan fit. bit n = temperature n.
 uint32_t fanLowMask = 0, fanHighMask = 0;
+// Newer and simpler (tg_fanmix.h): each fan speed is taught once and is put into every taught temperature signal.
+tgmix::FanMix fanMix;
 uint32_t fanTeachUntil = 0;                 // listening for such a signal until then (ms); presses are not commands meanwhile
 uint32_t fanTeachSeq = 0;                   // counts answers, so the app knows a new one
 String fanTeachRes;                         // the last answer: ok, same, unclear, none, storage
@@ -307,6 +310,7 @@ String teachRefusedRaw;                         // the timings of the last refus
 String irLastUnknownRaw, irLastKnownRaw;          // their timings, to see why a press was not read
 uint32_t irCountKnown = 0, irCountUnknown = 0;
 uint32_t lastIrHeardMs = 0;        // when the receiver last heard a remote: the sensor read waits so it cannot spoil the next press
+uint32_t tempAtMs = 0;             // the power-on signal is out, its temperature follows then (0 = nothing waiting)
 uint32_t relayAtMs = 0;            // when to repeat the family's remote setting to the AC (0 = nothing waiting)
 static const uint32_t REMOTE_RELAY_PAUSE_MS = 1200;
 bool acPowerBelief = false;        // whether the AC is on, as far as the puck knows (its own sends and the family's remote)
@@ -655,6 +659,8 @@ void manageBle() {
   }
 }
 
+bool afterPowerOn = false;           // the send in progress is the temperature that follows a power-on
+String sendReasonOn;                 // why the AC was switched on, for the temperature that follows
 String lastEcho;                     // what the puck's own receiver heard of the last taught signal it sent
 void sendToAc(const tg::Outputs& o);
 #ifdef USE_IR
@@ -671,10 +677,16 @@ uint16_t usualTimings();
 uint16_t expectedTempLen(int except);
 bool sendSlot(int slot);
 String fanPath(int temp, bool high);
+String fanSpeedPath(uint8_t f);
+uint16_t loadFanSpeed(uint8_t f, uint16_t* buf);
+uint16_t loadFanSignal(int temp, bool high, uint16_t* buf);
 void scanFanSignals();
 void clearFanSignals();
 bool sendFanSignal(int temp, bool high);
 tg::AcFan fanPossible(int temp, tg::AcFan want);
+bool sendFanMix(int temp, uint8_t f);
+void loadFanMix();
+void fanSpeedSave(uint8_t f);
 void fanTeachSave(int temp, bool high);
 void fanTeachEnd();
 int nearestTaught(int c);
@@ -989,6 +1001,7 @@ void handleBleActions() {
   if (pendingTeachDone) {
     pendingTeachDone = false;
     scanSlots();
+    loadFanMix();
     // Every temperature signal of one remote has the same number of timings. One that differs from most of the
     // others was probably not heard cleanly: the app offers to teach those again (the family may also keep them).
     String odd;
@@ -1070,6 +1083,10 @@ void sampleSensor() {
 
 // ---------- infrared ----------
 void sendToAc(const tg::Outputs& o) {
+  if (tempAtMs) {                      // the family changed their mind in between: the power-on is still reported
+    tempAtMs = 0;
+    sendEvent("IR_SENT", String("taught remote signal: power on | ") + sendReasonOn);
+  }
   String why = String("reason: ") + sendReason;
   if (cmdAtMs && millis() - cmdAtMs < 10000UL) why += String(", ") + (millis() - cmdAtMs) + " ms after the app command";
   cmdAtMs = 0;
@@ -1090,11 +1107,27 @@ void sendToAc(const tg::Outputs& o) {
       else did = (taughtMask & 1) ? "already off, nothing sent" : "power off was not taught, nothing sent";
     } else {
       // a send decided by the rules never carries a power signal: only the family switches the AC on or off
-      if (!autoSend && !acPowerBelief && (taughtMask & 2)) { sendSlot(1); did = "power on, "; delay(400); }
+      if (!autoSend && !acPowerBelief && (taughtMask & 2)) {
+        // On first. The AC needs a pause before the temperature: the puck does not stand still for it, so the app
+        // gets its answer at once and a quick "off" is not held up (finishPowerOn sends the temperature).
+        const uint32_t sentAt = millis();
+        sendSlot(1);
+        acPowerBelief = true; prefs.putBool(RK("acpow"), true);
+        sendReasonOn = sendReason;
+        tempAtMs = (sentAt + 550) | 1;
+        irSentAtMs = millis();
+        blink(300);
+        return;
+      }
+      if (afterPowerOn) did = "power on, ";
       int t = nearestTaught(o.setC);
       const tg::AcFan fan = t > 0 ? fanPossible(t, acFanWant) : tg::AC_FAN_AUTO;
       acFanSent = tg::AC_FAN_AUTO;
-      if (fan != tg::AC_FAN_AUTO && sendFanSignal(t, fan == tg::AC_FAN_HIGH)) {
+      if (t > 0 && sendFanMix(t, (uint8_t)(fan == tg::AC_FAN_AUTO ? 0 : fan))) {
+        acFanSent = fan;
+        did += String(t) + " C, AC fan " + (fan == tg::AC_FAN_HIGH ? "high" : fan == tg::AC_FAN_MEDIUM ? "medium" : fan == tg::AC_FAN_LOW ? "low" : "auto");
+      }
+      else if (fan != tg::AC_FAN_AUTO && sendFanSignal(t, fan == tg::AC_FAN_HIGH)) {
         acFanSent = fan;
         did += String(t) + " C, AC fan " + (fan == tg::AC_FAN_HIGH ? "high" : "low");
       }
@@ -1387,6 +1420,18 @@ uint16_t loadFanSignal(int temp, bool high, uint16_t* buf) {
   return (uint16_t)(r / 2);
 }
 
+String fanSpeedPath(uint8_t f) { return String("/f") + roomNo + "_s" + f + ".bin"; }
+
+uint16_t loadFanSpeed(uint8_t f, uint16_t* buf) {
+  File file = LittleFS.open(fanSpeedPath(f), "r");
+  if (!file) return 0;
+  const size_t size = file.size();
+  size_t r = 0;
+  if (size >= 2 && size <= (size_t)RAW_MAX * 2) r = file.read((uint8_t*)buf, size);
+  file.close();
+  return (uint16_t)(r / 2);
+}
+
 void scanFanSignals() {
   fanLowMask = fanHighMask = 0;
   for (int t = 16; t <= 30; t++) {
@@ -1397,11 +1442,70 @@ void scanFanSignals() {
 
 void clearFanSignals() {
   for (int t = 16; t <= 30; t++) { LittleFS.remove(fanPath(t, false)); LittleFS.remove(fanPath(t, true)); }
+  for (uint8_t f = 0; f < tgmix::SPEEDS; f++) LittleFS.remove(fanSpeedPath(f));
   fanLowMask = fanHighMask = 0;
+  fanMix.clear();
+}
+
+// ---- each fan speed taught once, used with every temperature (tg_fanmix.h) ----
+void loadFanMix() {
+  fanMix.clear();
+  for (int t = 16; t <= 30; t++) if (taughtMask & (1UL << t)) { const uint16_t n = loadSlot(t, rawOff); if (n) fanMix.addTemp(rawOff, n); }
+  for (uint8_t f = 0; f < tgmix::SPEEDS; f++) {
+    uint16_t n = loadFanSpeed(f, rawOff);
+    // taught the older way, for one temperature: it holds the same fan speed, so the family need not teach it again
+    const uint32_t old = f == 1 ? fanLowMask : f == 3 ? fanHighMask : 0;
+    for (int t = 16; !n && t <= 30; t++) if (old & (1UL << t)) n = loadFanSignal(t, f == 3, rawOff);
+    if (n) fanMix.addSpeed(f, rawOff, n);
+  }
+  const int why = fanMix.learn();
+  Serial.printf("[fan] speeds known %d, usable with every temperature %d (%d)\n", fanMix.have(), fanMix.ready(), why);
+}
+
+bool sendFanMix(int temp, uint8_t f) {
+  if (!(fanMix.ready() >> f & 1)) return false;
+  const uint16_t n = loadSlot(temp, rawOn);
+  if (!n || !fanMix.apply(rawOn, n, f)) return false;
+  irrecv.resume();
+  irsend.sendRaw(rawOn, n, 38);
+  lastEcho = echoOfSlot(n);
+  Serial.printf("[ir] %d C with fan speed %d sent, %u timings: %s\n", temp, f, n, lastEcho.c_str());
+  return true;
+}
+
+// The family pressed the fan button once for this speed and tapped Save.
+void fanSpeedSave(uint8_t f) {
+  const char* res = "ok";
+  const uint16_t want = expectedTempLen(0);
+  if (!capLen) res = "none";
+  else if (tgcap::damageReason(capBuf, capLen) || (want && capLen != want)) res = "unclear";
+  else {
+    // tried first, stored only when it fits: a wrong press never replaces a speed that works
+    if (!fanMix.addSpeed(f, capBuf, capLen)) res = "unfit";
+    else {
+      const tgmix::FanMix::Why why = fanMix.learn();
+      if (why == tgmix::FanMix::SAME) res = "same";
+      else if (why == tgmix::FanMix::NO_READ || why == tgmix::FanMix::NO_SUM) res = "unfit";
+      else if (fanMix.have() != (1 << f) && why == tgmix::FanMix::FEW) res = "few";
+    }
+    if (res[0] == 'o') {
+      File file = LittleFS.open(fanSpeedPath(f), "w");
+      const size_t size = (size_t)capLen * 2;
+      const size_t w = file ? file.write((const uint8_t*)capBuf, size) : 0;
+      if (file) file.close();
+      if (w != size) { LittleFS.remove(fanSpeedPath(f)); res = "storage"; }
+    }
+    if (res[0] != 'o') loadFanMix();
+  }
+  Serial.printf("[fan] teach speed %d: %s (%u timings)\n", f, res, capLen);
+  if (strcmp(res, "none")) { capLen = 0; fanTeachHeard = 0; }
+  fanTeachRes = res; fanTeachSeq++;
 }
 
 // What a taught remote can do of the fan speed wanted at this temperature; auto = its normal signal, as it was taught.
 tg::AcFan fanPossible(int temp, tg::AcFan want) {
+  if (want != tg::AC_FAN_AUTO && (fanMix.ready() >> want & 1)) return want;
+  if (want == tg::AC_FAN_MEDIUM && (fanMix.ready() >> tg::AC_FAN_HIGH & 1)) return tg::AC_FAN_HIGH;
   if (want == tg::AC_FAN_LOW && (fanLowMask & (1UL << temp))) return tg::AC_FAN_LOW;
   if (want >= tg::AC_FAN_MEDIUM && (fanHighMask & (1UL << temp))) return tg::AC_FAN_HIGH;
   return tg::AC_FAN_AUTO;
@@ -1866,10 +1970,11 @@ void handleCommand(JsonDocument& d, const char* via) {
     relayAtMs = 0;
     sendNow = true;
   } else if (!strcmp(type, "FAN_SAVE")) {
-    const int t = d["t"] | 0;
-    if (!fanListening() || t < 16 || t > 30) return;
+    const int t = d["t"] | 0, f = d["f"] | -1;
+    if (!fanListening() || (t ? t < 16 || t > 30 : f < 0 || f > 3)) return;
     fanTeachUntil = millis() + 180000UL; if (!fanTeachUntil) fanTeachUntil = 1;
-    fanTeachSave(t, (d["f"] | 0) == 3);
+    if (t) { fanTeachSave(t, f == 3); loadFanMix(); }     // one temperature with one speed: apps before 1.5.4
+    else fanSpeedSave((uint8_t)f);
     sendNow = true;
   } else if (!strcmp(type, "FAN_CLEAR")) {
     clearFanSignals();
@@ -2471,6 +2576,7 @@ void sendTelemetry() {
     JsonArray lo = d["fanL"].to<JsonArray>(), hi = d["fanH"].to<JsonArray>();
     for (int t = 16; t <= 30; t++) { if (fanLowMask & (1UL << t)) lo.add(t); if (fanHighMask & (1UL << t)) hi.add(t); }
   }
+  if (taught) { d["fanS"] = fanMix.have(); d["fanR"] = fanMix.ready(); }   // speeds taught once, and usable with every temperature: bit n = speed n
   if (fanListening()) d["fanHeard"] = fanTeachHeard;
   if (fanTeachSeq) { d["fanSeq"] = fanTeachSeq; d["fanRes"] = fanTeachRes; }
 #endif
@@ -2741,7 +2847,7 @@ void switchRoom(uint8_t r) {
   }
   ctrl.restore(back.c);
   acWanted = back.acWanted;
-  pendingUserSet = -1; remoteSetC = -1; remoteOff = false; relayAtMs = 0;   // a press heard for the old room stays there
+  pendingUserSet = -1; remoteSetC = -1; remoteOff = false; relayAtMs = 0; tempAtMs = 0;   // a press heard for the old room stays there
   out.acOn = back.c.lastOn; out.setC = back.c.lastSet; out.fanSpeed = back.c.lastFan; out.sendIr = false;
   out.mode = !back.c.lastOn ? tg::OFF : back.c.fastLeftMin ? tg::COOL_FAST : back.c.holdLeftMin ? tg::USER_HOLD : tg::NORMAL;
   Serial.printf("[room] room %d in use: AC %s, %d C\n", r, out.acOn ? "on" : "off", (int)out.setC);
@@ -2775,7 +2881,7 @@ void loadRoom() {
   }
   if (taught) { if (LittleFS.begin(true)) scanSlots(); else taught = false; }
   fanLowMask = fanHighMask = 0; fanTeachUntil = 0;
-  if (taught) scanFanSignals();
+  if (taught) { scanFanSignals(); loadFanMix(); } else fanMix.clear();
   rawMode = prefs.getBool(RK("raw"), false);
   if (rawMode) {
     rawOnLen = prefs.getBytes(RK("rawon"), rawOn, sizeof rawOn) / 2;
@@ -2985,6 +3091,7 @@ void serveLocal() {
         for (int slot = 0; slot <= 30; slot++) if (slotLen[slot]) t += String(" ") + slot + ":" + slotLen[slot];
       }
 #endif
+      t += String("\nfan speeds taught ") + fanMix.have() + ", usable with every temperature " + fanMix.ready();
       t += String("\nAC fan: wanted ") + (int)acFanWant + ", last sent " + (int)acFanSent + " (0 left to the AC, 1 low, 2 medium, 3 high)";
       if (pace.pace.coolN || pace.pace.warmN) t += String("\nroom: 1 C cooler in ") + String(pace.pace.coolMin, 1) + " min, 1 C warmer in " + String(pace.pace.warmMin, 1) + " min";
       t += "\n\nlast save attempts while teaching:\n";
@@ -3128,6 +3235,16 @@ void syncClock() {
   if (wifiUp && millis() - lastAsk > 4000UL) { lastAsk = millis(); sntp_restart(); }
 }
 
+// The temperature that belongs to the power-on signal sent a moment ago.
+void finishPowerOn() {
+  if (!tempAtMs || (int32_t)(millis() - tempAtMs) < 0) return;
+  tempAtMs = 0;
+  sendReason = sendReasonOn;
+  afterPowerOn = true;
+  if (out.acOn) sendToAc(out);
+  afterPowerOn = false;
+}
+
 // Repeats the setting from the family's own remote to the AC, once, after they have stopped pressing.
 void relayRemote() {
   if (!relayAtMs || millis() < relayAtMs) return;
@@ -3160,6 +3277,7 @@ void loop() {
 #if defined(USE_IR) && defined(USE_BLE_SETUP)
   if (fanTeachUntil && !fanListening()) fanTeachEnd();     // the app was closed in the middle
 #endif
+  finishPowerOn();
   relayRemote();
 #ifdef USE_BLE_SETUP
   keepWifi();

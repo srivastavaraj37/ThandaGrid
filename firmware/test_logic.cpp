@@ -43,6 +43,9 @@ int main() {
     CHECK(o.setC == 26, "8 PM, likes 25 C: 26 C, never above it"); }
   { Controller k(1); auto o = runTo(k, 20 * H, 20 * H + 10, 27.0f, 50, false, 3);
     CHECK(o.setC == 27 && o.mode == PEAK, "8 PM, likes 27 C already: left alone"); }
+  { Controller k(1); runTo(k, 19 * H, 19 * H + 5, 27.0f, 50); uint8_t top = 0;   // the room comes down and stays too cold
+    for (int m = 6; m < 200; m++) { auto o = k.step(in(24.0f, 50, 19 * H + m)); if (o.setC > top) top = o.setC; }
+    CHECK(top == 26, "8 PM, the room is colder than the setting for hours: warmer, but never above 26 C"); }
   { Controller k(1); auto o = runTo(k, 20 * H, 20 * H + 10, 29.0f, 50, true, 5);
     CHECK(o.setC == 29, "a family that likes 29 C is never pulled cooler"); }
   { Controller k(1); auto o = runTo(k, 20 * H, 20 * H + 10, 25.5f, 50, true);

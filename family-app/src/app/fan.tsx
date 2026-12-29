@@ -6,7 +6,7 @@ import { Screen } from '@/components/layout/Screen';
 import { Button } from '@/components/ui/Button';
 import { T } from '@/components/ui/T';
 import { useTranslation, type TranslationKey } from '@/i18n';
-import { fanPresses, fanTaught, type FanPress } from '@/lib/acFan';
+import { FAN_SPEEDS, type FanSpeed, fanTaught } from '@/lib/acFan';
 import { haptic } from '@/lib/haptics';
 import { useApp } from '@/state/AppProvider';
 import { radii, spacing, type Palette, useColors, useThemedStyles } from '@/theme';
@@ -15,7 +15,8 @@ const SAVE_TIMEOUT_MS = 8000;
 
 const ANSWERS: Record<string, TranslationKey> = {
   same: 'fan.resSame',
-  temp: 'fan.resTemp',
+  unfit: 'fan.resUnfit',
+  few: 'fan.resFew',
   unclear: 'fan.resUnclear',
   none: 'fan.resNone',
   storage: 'fan.resStorage',
@@ -23,29 +24,27 @@ const ANSWERS: Record<string, TranslationKey> = {
 };
 
 /**
- * The AC's own fan with a taught remote. A few extra presses, each with the fan set on the remote; the signals the
- * family already taught are not touched. The puck listens only while this screen is open, over the normal link.
+ * The AC's own fan with a taught remote: the remote's fan button, once for each speed, at any temperature. The puck puts
+ * the speed into every temperature it already knows. It listens only while this screen is open, over the normal link.
  */
 export default function FanScreen() {
   const colors = useColors();
   const styles = useThemedStyles(makeStyles);
   const { t } = useTranslation();
   const { telemetry, connection, settings, fanCommand } = useApp();
-  // the wish can move by a degree with the humidity: the list stays as it was when the screen was opened
-  const params = useLocalSearchParams<{ t?: string; f?: string }>();
-  const [asked] = useState<FanPress | null>(() => {
-    const temp = Number(params.t);
-    return temp >= 16 && temp <= 30 ? { t: temp, f: params.f === '1' ? 1 : 3 } : null;
-  });
-  const [presses] = useState<FanPress[]>(() => fanPresses(telemetry.wish ?? 24, asked ?? undefined));
+  // the speed they tapped on Home: it is used at once when it is saved
+  const params = useLocalSearchParams<{ f?: string }>();
+  const asked = FAN_SPEEDS.find((f) => String(f) === params.f && f > 0);
   const [picked, setPicked] = useState<number | null>(null);
-  const [saving, setSaving] = useState<{ seq: number; press: FanPress } | null>(null);
+  const [saving, setSaving] = useState<{ seq: number; speed: FanSpeed } | null>(null);
   const [message, setMessage] = useState<TranslationKey | null>(null);
 
   const online = !settings.mockMode && connection === 'online' && !!telemetry.live;
-  const firstOpen = presses.findIndex((p) => !fanTaught(telemetry, p));
+  // an older puck does not know this way of teaching yet
+  const ready = telemetry.fanSaved !== undefined;
+  const firstOpen = FAN_SPEEDS.findIndex((f) => !fanTaught(telemetry, f));
   const index = picked ?? firstOpen;
-  const current = index >= 0 ? presses[index] : null;
+  const current = index >= 0 ? FAN_SPEEDS[index] : null;
   const allDone = firstOpen < 0;
   const heard = telemetry.fanHeard ?? 0;
   const listening = telemetry.fanHeard !== undefined;
@@ -57,14 +56,14 @@ export default function FanScreen() {
 
   // the puck listens for 3 minutes at a time; closing the screen ends it
   useEffect(() => {
-    if (!online) return;
+    if (!online || !ready) return;
     send.current({ type: 'FAN_TEACH', on: true });
     const again = setInterval(() => send.current({ type: 'FAN_TEACH', on: true }), 60_000);
     return () => {
       clearInterval(again);
       send.current({ type: 'FAN_TEACH', on: false });
     };
-  }, [online]);
+  }, [online, ready]);
 
   const seq = telemetry.fanSeq ?? 0;
   const result = telemetry.fanRes;
@@ -77,8 +76,7 @@ export default function FanScreen() {
     setSaving(null);
     setMessage(ok ? null : (ANSWERS[result ?? ''] ?? 'fan.resUnclear'));
     if (ok) setPicked(null);
-    // the speed they tapped on Home: it is used at once
-    if (ok && asked && saving.press.t === asked.t && saving.press.f === asked.f) send.current({ type: 'FAN', f: asked.f });
+    if (ok && asked && saving.speed === asked) send.current({ type: 'FAN', f: asked });
   }, [seq, result, saving, asked]);
   useEffect(() => {
     if (!saving) return;
@@ -89,10 +87,8 @@ export default function FanScreen() {
     return () => clearTimeout(timer);
   }, [saving]);
 
-  const deg = (c: number) => (settings.unit === 'fahrenheit' ? `${c} °C (${Math.round(c * 1.8 + 32)} °F)` : `${c} °C`);
-  const speed = (p: FanPress) => t(p.f === 3 ? 'fan.high' : 'fan.low');
-  const why = (p: FanPress): TranslationKey =>
-    asked && p.t === asked.t && p.f === asked.f ? 'fan.whyAsked' : p.f === 1 ? 'fan.whyDamp' : p.t === 16 ? 'fan.whyFast' : p.t === (telemetry.wish ?? 24) ? 'fan.whyOwn' : 'fan.whyPeak';
+  const names: Record<FanSpeed, TranslationKey> = { 0: 'home.fanAuto', 1: 'home.fanLow', 2: 'home.fanMedium', 3: 'home.fanHigh' };
+  const speed = (f: FanSpeed) => t(names[f]);
 
   return (
     <Screen scroll tabBar={false}>
@@ -111,12 +107,12 @@ export default function FanScreen() {
       </View>
 
       <View style={styles.list}>
-        {presses.map((p, i) => {
-          const done = fanTaught(telemetry, p);
-          const on = i === index;
+        {FAN_SPEEDS.map((f, i) => {
+          const done = fanTaught(telemetry, f);
+          const on = online && ready && i === index;
           return (
             <Pressable
-              key={`${p.t}-${p.f}`}
+              key={f}
               onPress={() => {
                 haptic.tap();
                 setPicked(i);
@@ -124,14 +120,11 @@ export default function FanScreen() {
               }}
               accessibilityRole="button"
               accessibilityState={{ selected: on, checked: done }}
-              accessibilityLabel={`${deg(p.t)}, ${speed(p)}`}
+              accessibilityLabel={speed(f)}
               style={[styles.item, on && styles.itemOn]}>
-              <View style={styles.itemText}>
-                <T variant="section">{`${deg(p.t)}, ${speed(p)}`}</T>
-                <T variant="caption" tone="muted">
-                  {t(why(p))}
-                </T>
-              </View>
+              <T variant="section" style={styles.itemText}>
+                {speed(f)}
+              </T>
               {done ? <Check size={20} strokeWidth={2} color={colors.blue} accessibilityLabel={t('fan.saved')} /> : null}
             </Pressable>
           );
@@ -142,9 +135,13 @@ export default function FanScreen() {
         <T variant="body" tone="peach" style={styles.note} accessibilityLiveRegion="polite">
           {t('fan.offline')}
         </T>
-      ) : current ? (
+      ) : !ready ? (
+        <T variant="body" tone="peach" style={styles.note}>
+          {t('fan.oldPuck')}
+        </T>
+      ) : current !== null ? (
         <View style={styles.now}>
-          <T variant="body">{t('fan.how', { temp: deg(current.t), speed: speed(current) })}</T>
+          <T variant="body">{t('fan.how', { speed: speed(current) })}</T>
           <T variant="caption" tone={message ? 'peach' : heard > 0 ? 'blue' : 'muted'} accessibilityLiveRegion="polite">
             {message ? t(message) : heard > 0 ? t('fan.heard') : t(listening ? 'fan.waiting' : 'fan.starting')}
           </T>
@@ -155,8 +152,8 @@ export default function FanScreen() {
             onPress={() => {
               haptic.tap();
               setMessage(null);
-              setSaving({ seq, press: current });
-              fanCommand({ type: 'FAN_SAVE', t: current.t, f: current.f });
+              setSaving({ seq, speed: current });
+              fanCommand({ type: 'FAN_SAVE', f: current });
             }}
           />
         </View>
@@ -177,7 +174,7 @@ const makeStyles = (colors: Palette) =>
     titleBlock: { marginTop: spacing.lg, gap: spacing.xs },
     list: { marginTop: spacing.xl, gap: spacing.xs },
     item: {
-      minHeight: 68,
+      minHeight: 56,
       flexDirection: 'row',
       alignItems: 'center',
       gap: spacing.md,
@@ -189,7 +186,7 @@ const makeStyles = (colors: Palette) =>
       backgroundColor: colors.creamLight,
     },
     itemOn: { borderColor: colors.blue },
-    itemText: { flex: 1, gap: 2 },
+    itemText: { flex: 1 },
     now: { marginTop: spacing.xl, marginBottom: spacing.sm, gap: spacing.md },
     note: { marginVertical: spacing.lg },
   });

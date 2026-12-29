@@ -1,33 +1,23 @@
-import { peakSetFor } from './tg-logic';
 import type { Telemetry } from './types';
 
-/** One extra signal of a taught remote: this temperature with the AC's fan on low (1) or high (3). */
-export interface FanPress {
-  t: number;
-  f: 1 | 3;
-}
+export type FanSpeed = 0 | 1 | 2 | 3;
 
-/**
- * The signals this home uses most: low and high at the family's own temperature, then cooling fast and the evening
- * peak (firmware tg_fan.h). `first` is the one the family asked for on Home just now.
- */
-export function fanPresses(wish: number, first?: FanPress): FanPress[] {
-  const usual: FanPress[] = [
-    { t: wish, f: 1 },
-    { t: wish, f: 3 },
-    { t: peakSetFor(wish), f: 3 },
-    { t: 16, f: 3 },
-  ];
-  const all = first ? [first, ...usual] : usual;
-  return all.filter((p, i) => all.findIndex((q) => q.t === p.t && q.f === p.f) === i);
-}
+/** What the family teaches once, with the remote's fan button. The puck uses each speed with every temperature. */
+export const FAN_SPEEDS: readonly FanSpeed[] = [0, 2, 3];
 
-export const fanTaught = (telemetry: Telemetry, p: FanPress) =>
-  ((p.f === 3 ? telemetry.fanHigh : telemetry.fanLow) ?? []).includes(p.t);
+const has = (mask: number | undefined, f: number) => (((mask ?? 0) >> f) & 1) === 1;
 
-/** Can the puck send this fan speed at this temperature? A known brand always, a taught remote only what it was taught. */
+export const fanTaught = (t: Telemetry, f: FanSpeed) => has(t.fanSaved, f);
+
+/** Can the puck send this fan speed now? A known brand always, a taught remote only what it was taught. */
 export const canSendFan = (t: Telemetry, f: number) =>
-  f === 0 || t.fanCtl === 2 || (t.fanCtl === 1 && ((f === 1 ? t.fanLow : t.fanHigh) ?? []).includes(t.setTemp));
+  f === 0 ||
+  t.fanCtl === 2 ||
+  (t.fanCtl === 1 && (has(t.fanReady, f) || ((f === 1 ? t.fanLow : f === 3 ? t.fanHigh : undefined) ?? []).includes(t.setTemp)));
+
+/** The speeds shown on Home. Low is there only when the puck can send it: it is not one of the three taught. */
+export const fanChoices = (t: Telemetry): FanSpeed[] =>
+  t.fanCtl === 1 ? (canSendFan(t, 1) || t.fanSaved === undefined ? [0, 1, 2, 3] : [0, 2, 3]) : [0, 1, 2, 3];
 
 /** The puck's automatic fan (firmware tg_fan.h), for the demo puck. */
 export function autoFan(mode: string | undefined, above: number, humidity: number): 0 | 1 | 2 | 3 {

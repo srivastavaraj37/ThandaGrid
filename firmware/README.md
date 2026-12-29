@@ -99,3 +99,4 @@ pause after 5 minutes without a valid reading.
   has to be typed in. The app shows it; the rules do not use it.
 - No energy saving is claimed for the fan: there is no power meter on the puck.
 - Tests: `g++ -std=c++17 test_fan.cpp -o t && ./t` (21 checks).
+- Fan speeds with a taught remote (`tg_fanmix.h`, firmware 1.5.4): the family presses the fan button once each for auto, medium and high. The puck finds the place of the fan and the control sum in the taught signals and puts the speed into every temperature. A remote it cannot read this way is left alone. Tests: `g++ -std=c++17 test_fanmix.cpp -o t && ./t` (17 checks, one real press included).

@@ -31,7 +31,7 @@ export function answerIn(topic: string, body: string, waiting: Waiting[]): PuckA
 /** Saves an event of a puck once: the same one can come over MQTT and from the puck itself. */
 export async function saveEventOnce(row: { device_id: string; ts: string; type: string; detail: string | null }) {
   const e = encodeURIComponent;
-  const same = await serverSelect<{ ts: string }>(`events?select=ts&device_id=eq.${e(row.device_id)}&type=eq.${e(row.type)}&ts=eq.${e(row.ts)}&limit=1`);
+  const same = await serverSelect<{ ts: string }>(`events?select=ts&device_id=eq.${e(row.device_id)}&type=eq.${e(row.type)}&ts=eq.${e(row.ts)}${row.type === "IR_SENT" && row.detail ? `&detail=eq.${e(row.detail)}` : ""}&limit=1`);
   if (!same.length) await serverInsert("events", row);
 }
 

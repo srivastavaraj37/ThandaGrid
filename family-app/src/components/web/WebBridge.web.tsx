@@ -11,12 +11,12 @@ import { hasPuckKey, loadPuckKeys } from '@/services/puckKeys';
 import { useApp } from '@/state/AppProvider';
 
 /**
- * On a laptop the website shows this app in a phone and its own sign-in form beside it (web/components/family-account.tsx).
+ * The website shows this app with its own sign-in form: beside it on a laptop, before it on a phone (web/components/family-account.tsx).
  * That form has no sign-in code of its own: it calls `window.tgApp` here, and hears of changes by the event "tg-app".
  */
 export function WebBridge() {
   const { t } = useTranslation();
-  const { isReady, signIn, signOut, completeWelcome, accountState, device, flags, retryConnection } = useApp();
+  const { isReady, signIn, signOut, startDemo, completeWelcome, accountState, device, flags, settings, retryConnection } = useApp();
   const [linked, setLinked] = useState<string | null>(null);
   const email = currentPhoneUser()?.email ?? null;
   const puck = puckOf(device);
@@ -44,6 +44,8 @@ export function WebBridge() {
       account: accountState,
       puck: hasPuck ? device.room : null,
       linked: linked === puck,
+      demo: settings.mockMode && flags.setupDone,
+      startDemo,
       signIn: (address: string, password: string) => enter(() => signInWithEmail(address, password)),
       create: (address: string, password: string) => enter(() => signUpWithEmail(address, password)),
       reset: (address: string) =>
@@ -74,7 +76,7 @@ export function WebBridge() {
         return { path, size: modules.size, stop: () => void (live = false) };
       },
     };
-  }, [t, signIn, signOut, completeWelcome, retryConnection, isReady, email, accountState, hasPuck, device.room, puck, linked]);
+  }, [t, signIn, signOut, startDemo, settings.mockMode, flags.setupDone, completeWelcome, retryConnection, isReady, email, accountState, hasPuck, device.room, puck, linked]);
 
   useEffect(() => {
     (window as unknown as { tgApp?: typeof bridge }).tgApp = bridge;

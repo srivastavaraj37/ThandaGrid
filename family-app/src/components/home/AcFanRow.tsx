@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { T } from '@/components/ui/T';
 import { useTranslation, type TranslationKey } from '@/i18n';
-import { canSendFan } from '@/lib/acFan';
+import { canSendFan, fanChoices } from '@/lib/acFan';
 import { haptic } from '@/lib/haptics';
 import { FAN_HREF } from '@/lib/routes';
 import type { Telemetry } from '@/lib/types';
@@ -17,7 +17,7 @@ const SHOW_ASKED_MS = 6000;
 
 /**
  * The AC's own fan, beside the temperature. Auto lets the puck choose; a speed stays until the family picks Auto or uses
- * their remote. A taught remote can only send speeds it was taught, so an unknown one opens its single teaching press.
+ * their remote. With a taught remote the fan speeds are taught once; a speed not taught yet opens that page.
  */
 export function AcFanRow({ telemetry }: { telemetry: Telemetry }) {
   const { t } = useTranslation();
@@ -32,14 +32,10 @@ export function AcFanRow({ telemetry }: { telemetry: Telemetry }) {
   const sent = telemetry.acFan ?? 0;
   const taughtHere = canSendFan(telemetry, Number(shown));
 
-  const options: { value: Speed; label: string }[] = [
-    { value: '0', label: t('home.fanAuto') },
-    { value: '1', label: t('home.fanLow') },
-    ...(known === 1 ? [] : [{ value: '2' as const, label: t('home.fanMedium') }]),
-    { value: '3', label: t('home.fanHigh') },
-  ];
+  const names: Record<Speed, TranslationKey> = { '0': 'home.fanAuto', '1': 'home.fanLow', '2': 'home.fanMedium', '3': 'home.fanHigh' };
+  const options = fanChoices(telemetry).map((f) => ({ value: String(f) as Speed, label: t(names[String(f) as Speed]) }));
 
-  const teach = (f: Speed) => router.push(`${FAN_HREF as string}?t=${telemetry.setTemp}&f=${f}` as typeof FAN_HREF);
+  const teach = (f: Speed) => router.push(`${FAN_HREF as string}?f=${f}` as typeof FAN_HREF);
   const choose = (f: Speed) => {
     if (!canSendFan(telemetry, Number(f))) return teach(f);
     setAsked({ f, at: Date.now() });
@@ -80,7 +76,7 @@ export function AcFanRow({ telemetry }: { telemetry: Telemetry }) {
           hitSlop={8}
           style={styles.link}>
           <T variant="caption" tone="peach">
-            {t('home.fanNotTaughtHere', { temp: telemetry.setTemp })}{' '}
+            {t('home.fanNotTaughtHere')}{' '}
             <T variant="caption" tone="blue">
               {t('puckNow.teachButton')}
             </T>

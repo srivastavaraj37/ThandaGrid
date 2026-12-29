@@ -378,7 +378,12 @@ export class Controller {
     } else if (t >= c.lateStart + this.slot && t < c.lateEnd + this.slot) {
       set = raised(wish, c.lateRaise, c.wishMax);
     }
-    if (corrected && o.mode !== Mode.COMFORT_GUARD) set += this.trim;
+    if (corrected && o.mode !== Mode.COMFORT_GUARD) {
+      set += this.trim;
+      // the promise of the peak and of grid help holds for this correction too; a family already warmer than that stays
+      const most = o.mode === Mode.PEAK ? c.peakMax : o.mode === Mode.EVENT ? c.helpMax : 30;
+      if (set > most) set = Math.max(wish, most);
+    }
     o.setC = clampi(set, 16, 30);
     return o;
   }
