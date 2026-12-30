@@ -7,6 +7,7 @@ import { APP_FILE } from "@/lib/app-download";
 import { newId } from "@/lib/new-id";
 import { checkOrder, LIMITS, MAX_PUCKS, type Order, type OrderProblems } from "@/lib/order";
 import { Text } from "./text-field";
+import { TRACK_EVENT } from "./track-order";
 
 const EMPTY: Order = { name: "", phone: "", address: "", city: "", pin: "", ac: "", pucks: 1 };
 const NOT_SAVED = "Your order was not saved. Wait a minute, then try again. Your details are still here.";
@@ -143,7 +144,7 @@ function Received({ order, number, onAgain }: { order: Order; number: string; on
         <h2 id="received-title" ref={title} tabIndex={-1} className="m-0 text-2xl leading-tight font-semibold outline-none! sm:text-3xl">
           We have your order request
         </h2>
-        <p className="m-0 mt-2 text-ink-soft">We will contact you on your mobile number to confirm the delivery date.</p>
+        <p className="m-0 mt-2 text-ink-soft">Keep the order number. We will contact you on your mobile number to confirm the delivery date.</p>
       </div>
       <dl className="m-0">
         {rows.map(([k, v]) => (
@@ -154,7 +155,10 @@ function Received({ order, number, onAgain }: { order: Order; number: string; on
         ))}
       </dl>
       <div className="flex flex-wrap gap-3">
-        <a href={APP_FILE} download className="btn btn-main">
+        <a href="#track" onClick={() => window.dispatchEvent(new CustomEvent(TRACK_EVENT, { detail: { number, phone: order.phone } }))} className="btn btn-main">
+          Track this order
+        </a>
+        <a href={APP_FILE} download className="btn">
           <Download size={18} strokeWidth={2.25} aria-hidden />
           Get the app for Android
         </a>

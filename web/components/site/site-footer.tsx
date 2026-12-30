@@ -29,6 +29,16 @@ export function SiteFooter() {
             </Link>
           </li>
           <li>
+            <Link href="/order#track" className="flex min-h-9 items-center text-white no-underline hover:underline">
+              Track your order
+            </Link>
+          </li>
+          <li>
+            <Link href="/order#contact" className="flex min-h-9 items-center text-white no-underline hover:underline">
+              Contact us
+            </Link>
+          </li>
+          <li>
             <a href={APP_FILE} download className="flex min-h-9 items-center text-white no-underline hover:underline">
               Download the Android app
             </a>

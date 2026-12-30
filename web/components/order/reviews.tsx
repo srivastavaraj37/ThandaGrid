@@ -1,6 +1,6 @@
 "use client";
 
-import { Star } from "lucide-react";
+import { Star, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Problem } from "@/components/discom/fields";
 import { cn } from "@/lib/format";
@@ -9,6 +9,35 @@ import { checkReview, REVIEW_LIMITS, type ReviewProblems, SEEN, type Seen, type 
 import { Text } from "./text-field";
 
 const FEEL = ["", "Not for me", "Could be better", "It is okay", "I like it", "I love it"];
+/** Loaded once for the whole page: the stars under the name and the list further down show the same reviews. */
+let loaded: Promise<ShownReview[]> | null = null;
+const loadReviews = () =>
+  (loaded ??= fetch("/api/review", { signal: AbortSignal.timeout(15_000) })
+    .then((r) => (r.ok ? r.json() : Promise.reject()))
+    .then((d) => d.reviews as ShownReview[])
+    .catch((err) => {
+      loaded = null;
+      throw err;
+    }));
+
+/** The average under the product name. Nothing is shown while there is no review. */
+export function StarsLine() {
+  const [reviews, setReviews] = useState<ShownReview[]>([]);
+  useEffect(() => {
+    loadReviews().then(setReviews, () => {});
+  }, []);
+  const sum = summary(reviews);
+  if (!sum) return null;
+  return (
+    <a href="#reviews" className="mt-4 inline-flex min-h-11 items-center gap-2.5 text-ink no-underline hover:underline">
+      <Stars value={sum.average} />
+      <span>
+        <b className="font-semibold">{sum.average.toFixed(1)}</b> · {sum.count} {sum.count === 1 ? "review" : "reviews"}
+      </span>
+    </a>
+  );
+}
+
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" });
 
 export function Stars({ value, size = 20 }: { value: number; size?: number }) {
@@ -26,93 +55,170 @@ export function Stars({ value, size = 20 }: { value: number; size?: number }) {
   );
 }
 
+type Sort = "new" | "high" | "low";
+const SORTS: Record<Sort, string> = { new: "Newest first", high: "Most stars first", low: "Fewest stars first" };
+const FIRST = 6;
+
 export function Reviews() {
   const [reviews, setReviews] = useState<ShownReview[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [all, setAll] = useState(false);
+  const [only, setOnly] = useState(0);
+  const [sort, setSort] = useState<Sort>("new");
+  const [writing, setWriting] = useState(false);
+  const form = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    fetch("/api/review", { signal: AbortSignal.timeout(15_000) })
-      .then((r) => (r.ok ? r.json() : Promise.reject()))
-      .then((d) => setReviews(d.reviews))
-      .catch(() => setFailed(true));
+    loadReviews().then(setReviews, () => setFailed(true));
   }, []);
   const sum = summary(reviews ?? []);
-  const shown = all ? reviews : reviews?.slice(0, 6);
+  const list = (reviews ?? [])
+    .filter((r) => !only || r.stars === only)
+    .sort((a, b) => (sort === "new" ? 0 : sort === "high" ? b.stars - a.stars : a.stars - b.stars) || b.created_at.localeCompare(a.created_at));
+  const shown = all ? list : list.slice(0, FIRST);
+  const write = () => {
+    setWriting(true);
+    requestAnimationFrame(() => form.current?.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }));
+  };
 
   return (
     <section id="reviews" aria-labelledby="reviews-title" className="wrap scroll-mt-20 pt-20 md:pt-28">
-      <div className="grid gap-10 md:grid-cols-[5fr_7fr] md:gap-20">
-        <div>
-          <h2 id="reviews-title" className="m-0 text-3xl leading-[1.1] font-semibold text-balance md:text-[2.75rem]">
-            What people say
-          </h2>
+      <h2 id="reviews-title" className="m-0 text-3xl leading-[1.1] font-semibold text-balance md:text-[2.75rem]">
+        Reviews
+      </h2>
+      <div className="mt-8 grid items-start gap-10 md:mt-10 md:grid-cols-[19rem_minmax(0,1fr)] md:gap-16 lg:gap-24">
+        <div className="md:sticky md:top-24">
           {sum ? (
             <>
-              <p className="m-0 mt-6 flex items-center gap-4">
-                <b className="text-6xl leading-none font-semibold">{sum.average.toFixed(1)}</b>
-                <span>
+              <p className="m-0 flex items-center gap-4">
+                <b className="text-7xl leading-none font-semibold">{sum.average.toFixed(1)}</b>
+                <span className="leading-snug">
                   <Stars value={sum.average} size={22} />
                   <span className="block text-ink-soft">
                     {sum.count} {sum.count === 1 ? "review" : "reviews"}
                   </span>
                 </span>
               </p>
-              <dl className="m-0 mt-6 flex max-w-sm flex-col gap-2">
+              <ul className="m-0 mt-5 list-none p-0">
                 {sum.bars.map((b) => (
-                  <div key={b.stars} className="grid grid-cols-[4rem_1fr_2rem] items-center gap-3">
-                    <dt>{b.stars === 1 ? "1 star" : `${b.stars} stars`}</dt>
-                    <dd aria-hidden className="m-0 h-2 overflow-hidden rounded-full bg-line">
-                      <span className="block h-full bg-[var(--star)]" style={{ width: `${(b.count / sum.count) * 100}%` }} />
-                    </dd>
-                    <dd className="m-0 text-right text-ink-soft">{b.count}</dd>
-                  </div>
+                  <li key={b.stars}>
+                    <button
+                      type="button"
+                      disabled={!b.count}
+                      aria-pressed={only === b.stars}
+                      aria-label={`${b.stars} ${b.stars === 1 ? "star" : "stars"}: ${b.count}. Show only these`}
+                      onClick={() => setOnly(only === b.stars ? 0 : b.stars)}
+                      className={cn("-mx-2 grid min-h-9 w-[calc(100%+1rem)] grid-cols-[2rem_1fr_1.5rem] items-center gap-3 rounded-md px-2 transition-colors enabled:hover:bg-surface-2 disabled:text-ink-soft", only === b.stars && "bg-surface-2")}
+                    >
+                      <span aria-hidden className="flex items-center gap-1">
+                        {b.stars}
+                        <Star size={14} strokeWidth={0} fill="var(--star)" />
+                      </span>
+                      <span aria-hidden className="h-2 overflow-hidden rounded-full bg-line">
+                        <span className="block h-full rounded-full bg-[var(--star)]" style={{ width: `${(b.count / sum.count) * 100}%` }} />
+                      </span>
+                      <span aria-hidden className="text-right tabular-nums">
+                        {b.count}
+                      </span>
+                    </button>
+                  </li>
                 ))}
-              </dl>
+              </ul>
+              <button type="button" onClick={write} className="btn btn-main mt-5 w-full">
+                Write a review
+              </button>
             </>
           ) : (
-            <p className="m-0 mt-4 max-w-sm text-lg text-ink-soft">
+            <p className="m-0 text-lg text-ink-soft">
               {failed ? "The reviews cannot be loaded right now. Try again in a minute." : reviews ? "No reviews yet. Yours can be the first." : "Loading the reviews…"}
             </p>
           )}
-          <p className="m-0 mt-6 max-w-sm text-ink-soft">
-            We read each review before it appears here. We only hold back spam and abuse, never low stars.
-          </p>
+          <p className="m-0 mt-4 text-ink-soft">Reviews appear at once. We only hold back spam and abuse, never low stars.</p>
         </div>
-        <ReviewForm />
-      </div>
 
-      {shown && shown.length > 0 && (
-        <ul className="m-0 mt-14 grid list-none gap-x-20 p-0 md:grid-cols-2">
-          {shown.map((r) => (
-            <li key={r.id} className="border-t border-line py-6">
-              <Stars value={r.stars} size={18} />
-              <p className="m-0 mt-2 text-lg break-words">{r.text}</p>
-              <p className="m-0 mt-3 break-words">
-                <b className="font-semibold">{r.name}</b> <span className="text-ink-soft">· {SEEN[r.seen].tag} · {day(r.created_at)}</span>
-              </p>
-            </li>
-          ))}
-        </ul>
-      )}
-      {!all && reviews && reviews.length > 6 && (
-        <button type="button" onClick={() => setAll(true)} className="btn mt-2">
-          Show all {reviews.length} reviews
-        </button>
-      )}
+        <div className="min-w-0">
+          {(writing || (!sum && (reviews || failed))) && (
+            <div ref={form} className={cn(sum && "order-open mb-10")}>
+              <ReviewForm
+                onShown={(r) => {
+                  setReviews((old) => [r, ...(old ?? [])]);
+                  setWriting(true);
+                  setOnly(0);
+                }}
+              />
+            </div>
+          )}
+          {sum && (
+            <>
+              {(sum.count > 1 || only > 0) && (
+                <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-6 gap-y-2 pb-4">
+                  {only ? (
+                    <button type="button" onClick={() => setOnly(0)} className="btn rounded-full font-normal">
+                      {only === 1 ? "1 star" : `${only} stars`}
+                      <X size={16} aria-hidden />
+                      <span className="sr-only">Show all reviews</span>
+                    </button>
+                  ) : (
+                    <span className="text-ink-soft">
+                      {list.length} {list.length === 1 ? "review" : "reviews"}
+                    </span>
+                  )}
+                  <label className="flex items-center gap-2">
+                    <span className="sr-only">Order of the reviews</span>
+                    <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} className="h-11 rounded-md border border-line-strong bg-surface px-3 text-ink hover:border-ink">
+                      {(Object.keys(SORTS) as Sort[]).map((k) => (
+                        <option key={k} value={k}>
+                          {SORTS[k]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              )}
+              <ul className="m-0 list-none border-t border-line p-0">
+                {shown.map((r) => (
+                  <li key={r.id} className="grid gap-x-10 gap-y-3 border-b border-line py-7 lg:grid-cols-[12rem_minmax(0,1fr)]">
+                    <div className="flex items-center gap-3 self-start">
+                      <span aria-hidden className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-surface-2 text-lg font-semibold uppercase">
+                        {[...r.name][0]}
+                      </span>
+                      <p className="m-0 min-w-0 leading-snug">
+                        <b className="block font-semibold break-words">{r.name}</b>
+                        <span className="block text-ink-soft">{SEEN[r.seen].tag}</span>
+                      </p>
+                    </div>
+                    <div className="min-w-0">
+                      <p className="m-0 flex flex-wrap items-center gap-x-3 leading-none">
+                        <Stars value={r.stars} size={20} />
+                        <span className="text-ink-soft">{day(r.created_at)}</span>
+                      </p>
+                      <p className="m-0 mt-2.5 max-w-[62ch] text-lg leading-relaxed break-words">{r.text}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              {!all && list.length > FIRST && (
+                <button type="button" onClick={() => setAll(true)} className="btn mt-6">
+                  Show all {list.length} reviews
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      </div>
     </section>
   );
 }
 
 const NOT_SAVED = "Your review was not saved. Wait a minute, then try again. Your words are still here.";
 
-function ReviewForm() {
+function ReviewForm({ onShown }: { onShown: (r: ShownReview) => void }) {
   const [stars, setStars] = useState(0);
   const [over, setOver] = useState(0);
   const [text, setText] = useState("");
   const [name, setName] = useState("");
   const [seen, setSeen] = useState<Seen | "">("");
   const [problems, setProblems] = useState<ReviewProblems>({});
-  const [state, setState] = useState<"write" | "busy" | "done">("write");
+  const [state, setState] = useState<"write" | "busy" | "done" | "waits">("write");
   const [failed, setFailed] = useState<string | null>(null);
   const id = useRef("");
   const form = useRef<HTMLFormElement>(null);
@@ -136,7 +242,11 @@ function ReviewForm() {
         body: JSON.stringify({ ...review, id: id.current }),
         signal: AbortSignal.timeout(20_000),
       });
-      if (res.ok) return setState("done");
+      if (res.ok) {
+        const { shown } = await res.json();
+        if (shown) onShown({ stars, name: name.trim(), text: text.trim(), seen: seen as Seen, id: id.current, created_at: new Date().toISOString() });
+        return setState(shown ? "done" : "waits");
+      }
       setFailed(res.status === 429 ? "Too many reviews at the moment. Wait a few minutes, then try again." : NOT_SAVED);
     } catch {
       setFailed(NOT_SAVED);
@@ -144,18 +254,18 @@ function ReviewForm() {
     setState("write");
   };
 
-  if (state === "done")
+  if (state === "done" || state === "waits")
     return (
-      <div role="status" className="self-start rounded-lg bg-surface-2 p-6 sm:p-8">
+      <div role="status" className="rounded-lg bg-surface-2 p-6 sm:p-8">
         <Stars value={stars} size={28} />
         <p className="m-0 mt-3 text-2xl font-semibold">Thank you, {name.trim()}</p>
-        <p className="m-0 mt-1 text-ink-soft">We read your review first. It then appears on this page.</p>
+        <p className="m-0 mt-1 text-ink-soft">{state === "done" ? "Your review is on this page now." : "The team looks at your review first. It then appears on this page."}</p>
       </div>
     );
 
   const lit = over || stars;
   return (
-    <form ref={form} onSubmit={submit} noValidate aria-label="Write a review" className="flex flex-col gap-5 self-start rounded-lg bg-surface-2 p-6 sm:p-8">
+    <form ref={form} onSubmit={submit} noValidate aria-label="Write a review" className="flex flex-col gap-5 rounded-lg bg-surface-2 p-6 sm:p-8">
       <fieldset className="m-0 border-0 p-0">
         <legend className="p-0 text-xl font-semibold">How do you like the ThandaPuck?</legend>
         <div className="mt-2 -ml-1.5 flex flex-wrap items-center gap-x-4" onMouseLeave={() => setOver(0)}>

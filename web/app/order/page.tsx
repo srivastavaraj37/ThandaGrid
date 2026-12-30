@@ -2,10 +2,12 @@ import { Check, Download } from "lucide-react";
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
+import { HelpBox } from "@/components/order/help-box";
 import { OrderForm } from "@/components/order/order-form";
+import { OrderHelp } from "@/components/order/order-help";
 import { PuckGallery } from "@/components/order/puck-gallery";
 import { PuckOpener } from "@/components/order/puck-opener";
-import { Reviews } from "@/components/order/reviews";
+import { Reviews, StarsLine } from "@/components/order/reviews";
 import { SiteFooter } from "@/components/site/site-footer";
 import { SiteHeader } from "@/components/site/site-header";
 import { APP_FILE, APP_NEEDS } from "@/lib/app-download";
@@ -32,6 +34,7 @@ export default function OrderPage() {
               <p className="m-0 mt-4 text-xl leading-snug text-pretty">
                 Makes the split AC you already own learn what your family likes, and use less power in the evening.
               </p>
+              <StarsLine />
             </div>
             <p className="m-0">
               <b className="block text-3xl leading-tight font-semibold">Rs 1,299</b>
@@ -58,7 +61,10 @@ export default function OrderPage() {
               </a>
             </div>
             <p className="m-0 border-t border-line pt-4 text-ink-soft">
-              Today we have one working prototype. We take requests now and confirm each one personally.
+              Today we have one working prototype. We take requests now and confirm each one personally.{" "}
+              <a href="#track" className="link">
+                Track your order
+              </a>
             </p>
           </div>
         </section>
@@ -120,8 +126,10 @@ export default function OrderPage() {
         </section>
 
         <Reviews />
+        <OrderHelp />
       </main>
       <SiteFooter />
+      <HelpBox />
     </div>
   );
 }

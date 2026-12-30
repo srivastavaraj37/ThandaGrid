@@ -19,12 +19,12 @@ describe("reviews", () => {
     expect(summary([{ stars: 5 }, { stars: 2 }])).toMatchObject({ count: 2, average: 3.5 });
     expect(summary([{ stars: 5 }, { stars: 2 }])!.bars.map((b) => b.count)).toEqual([1, 0, 0, 1, 0]);
   });
-  it("only the key from the team's message opens a review", async () => {
+  it("only the key from the team's message opens a review, and it opens nothing else", async () => {
     vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "test");
-    const { reviewKey, keyFits } = await import("./server/reviews");
+    const { linkKey, linkFits } = await import("./server/team-page");
     const id = "a1b2c3d4-0000-4000-8000-000000000000";
-    expect(keyFits(id, reviewKey(id))).toBe(true);
-    for (const wrong of ["", "x", reviewKey("b1b2c3d4-0000-4000-8000-000000000000")]) expect(keyFits(id, wrong)).toBe(false);
+    expect(linkFits("review", id, linkKey("review", id))).toBe(true);
+    for (const wrong of ["", "x", linkKey("order", id), linkKey("review", "b1b2c3d4-0000-4000-8000-000000000000")]) expect(linkFits("review", id, wrong)).toBe(false);
     vi.unstubAllEnvs();
   });
 });

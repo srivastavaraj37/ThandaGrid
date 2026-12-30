@@ -33,6 +33,7 @@ export async function POST(req: Request) {
     console.error("order not saved:", (err as Error).message);
     return reply({ error: "not saved" }, 503);
   }
-  after(() => sendWaitingOrders().catch((err) => console.error("order not sent:", (err as Error).message)));
+  const site = req.headers.get("origin")!;
+  after(() => sendWaitingOrders(site).catch((err) => console.error("order not sent:", (err as Error).message)));
   return reply({ ok: true, number: orderNumber(id) });
 }

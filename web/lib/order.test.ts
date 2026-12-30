@@ -51,7 +51,7 @@ describe("order request", () => {
         if (url.includes("telegram")) return new Response("{}", { status: ok ? 200 : 401 });
         return Response.json([{ ...readOrder(good)!, id: "a1b2c3d4-0000-4000-8000-000000000000" }]);
       });
-      await sendWaitingOrders();
+      await sendWaitingOrders("https://site.test");
       expect(calls.filter((c) => c.startsWith("PATCH"))).toHaveLength(ok ? 1 : 0);
       expect(calls).toContain("POST api.telegram.org");
     }
