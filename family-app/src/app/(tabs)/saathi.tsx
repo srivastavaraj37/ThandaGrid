@@ -23,6 +23,7 @@ import { KeyboardAvoid, useKeyboardOpen } from '@/components/layout/KeyboardAvoi
 import { useTabBarSpace } from '@/lib/useTabBarSpace';
 import { apiUrl } from '@/lib/config';
 import { formatClock, toDisplayTemp } from '@/lib/format';
+import { explainPuck } from '@/lib/puckExplain';
 import { savingsEstimate } from '@/lib/savingsModel';
 import { useNow } from '@/lib/useNow';
 import { useMic } from '@/lib/useMic';
@@ -55,7 +56,7 @@ interface Msg {
 /** Same comfort rules the puck runs, in words, for the facts list. */
 const MODE_WORDS: Record<string, string> = {
   OFF: 'AC off',
-  NORMAL: "holding the family's own temperature",
+  NORMAL: 'the daily plan',
   PRE_COOL: 'pre-cool before the evening peak',
   PEAK: "evening peak, 7 to 11 PM: up to 2 °C above the family's own temperature, never above 26 °C",
   EVENT: "helping the grid: up to 3 °C above the family's own temperature, never above 27 °C, until about midnight",
@@ -157,6 +158,7 @@ export default function SaathiScreen() {
         : 'No timer is set.',
     ];
     const wish = telemetry.wish ?? DEFAULT_CONFIG.startSet;
+    const peakRise = toDisplayTemp(peakSetFor(wish), settings.unit) - toDisplayTemp(wish, settings.unit);
     if (!noReading) lines.push(...readings);
     // said outright, so an answer never mixes up the room with the AC's setting, or the morning with the evening peak
     const minute = new Date(now).getHours() * 60 + new Date(now).getMinutes();
@@ -167,9 +169,14 @@ export default function SaathiScreen() {
       lines.push(
         `The room is at ${toDisplayTemp(telemetry.temp, settings.unit)}, the AC is set to ${toDisplayTemp(telemetry.setTemp, settings.unit)}: two different things.${own ? ` Why the AC is at ${toDisplayTemp(telemetry.setTemp, settings.unit)}: the family chose it themselves.` : ''}`,
       );
+      if (!own) {
+        // the same reason and next step as the card on Home, so the two never disagree
+        const said = explainPuck(telemetry, now, (c) => `${toDisplayTemp(c, settings.unit)} °${unit}`);
+        lines.push(`Why the AC is at ${toDisplayTemp(telemetry.setTemp, settings.unit)} now: ${translate('english', said.why.key, said.why.params)} ${translate('english', said.next.key, said.next.params)}`);
+      }
     }
     lines.push(
-      `The family's own temperature: ${toDisplayTemp(wish, settings.unit)} °${unit} (${telemetry.learnN ? `learned from ${telemetry.learnN} of their choices` : 'the start for a new home, nothing learned yet'}). Evening peak ${formatClock(plan.peakStart)} to ${formatClock(plan.peakEnd)}: ${toDisplayTemp(peakSetFor(wish), settings.unit)} °${unit}; back to their own at ${formatClock(23 * 60 + (telemetry.slot ?? 0))}. While helping the grid: ${toDisplayTemp(helpSetFor(wish), settings.unit)} °${unit}. The puck does not control the ceiling fan; a fan on low is only a tip.`,
+      `The family's own temperature: ${toDisplayTemp(wish, settings.unit)} °${unit} (${telemetry.learnN ? `learned from ${telemetry.learnN} of their choices` : 'the start for a new home, nothing learned yet'}). Evening peak ${formatClock(plan.peakStart)} to ${formatClock(plan.peakEnd)}: ${toDisplayTemp(peakSetFor(wish), settings.unit)} °${unit} (${peakRise === 0 ? 'the same as their own' : `${peakRise} °${unit} above their own`}); back to their own at ${formatClock(23 * 60 + (telemetry.slot ?? 0))}. While helping the grid: ${toDisplayTemp(helpSetFor(wish), settings.unit)} °${unit}. The puck does not control the ceiling fan; a fan on low is only a tip.`,
       `DISCOM grid help now: ${activeGridHelp ? `yes, until ${activeGridHelp.untilLabel}` : 'no'}. Grid credits earned so far: ${totalCredits}`,
       `SIMULATED savings estimate for a summer season: about Rs ${est.seasonRs} (${Math.round(est.seasonKwhSaved)} kWh), compared with the same AC left at 24 °C all night. With the real Delhi weather of 25 to 31 May 2026: about Rs ${est.weekRs} in that week, Rs ${Math.max(...est.week.map((d) => d.rs))} on the best day and Rs ${Math.min(...est.week.map((d) => d.rs))} on the lowest.`,
       'There is no power meter yet, so exact savings for this home are not known.',

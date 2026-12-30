@@ -26,7 +26,7 @@ run `cd web && npm run check`.
 
 ## Real vs simulated data
 
-There is one real device: our breadboard ThandaPuck with a DHT11 sensor. The family app shows its readings
+There is one real device: our working prototype of the ThandaPuck with a DHT11 sensor. The family app shows its readings
 when it is connected (live mode); without a puck it runs a Demo puck, labelled as such on Home, which runs the
 real comfort rules against a simulated room. Its readings are shown with a
 LIVE DEVICE badge and stored exactly as sent; if it is offline the apps say "Device offline, last seen at ..." and

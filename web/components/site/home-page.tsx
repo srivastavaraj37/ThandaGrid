@@ -154,16 +154,17 @@ export function HomePage() {
         <GetApp />
 
         <section aria-labelledby="puck" className="rise-in wrap grid items-center gap-10 pt-20 md:grid-cols-[5fr_6fr] md:gap-20 md:pt-28">
-          <div className="tilt puck-light">
-          <Image
-            src="/site/puck.webp"
-            alt="The ThandaPuck: a low round white device with a dark band and a small blue sensor window"
-            width={1100}
-            height={991}
-            unoptimized
-            className="tilt-inner mx-auto h-auto w-[min(30rem,88%)]"
-          />
-          </div>
+          <figure className="m-0">
+            <Image
+              src="/site/real-puck.webp"
+              alt="Our real ThandaPuck, switched on: a red light glows through the clear lid above a black base with a blue sensor"
+              width={1600}
+              height={1400}
+              unoptimized
+              className="block h-auto w-full rounded-lg"
+            />
+            <figcaption className="mt-3 text-ink-soft">Our real prototype, switched on</figcaption>
+          </figure>
           <div className="flex flex-col items-start gap-5">
             <h2 id="puck" className={h2}>
               One small puck for the split AC you have
@@ -177,7 +178,7 @@ export function HomePage() {
                 ["Senses", "Room temperature and humidity"],
                 ["Listens", "Hears your own remote, and respects it"],
                 ["Cost to make", "About Rs 650 each when 10,000 are made"],
-                ["Today", "A working breadboard prototype. The case shown here is designed, not yet made."],
+                ["Today", "One working prototype, in its own 3D-printed case"],
               ].map(([k, v]) => (
                 <div key={k} className="lit -mx-3 grid gap-x-6 border-t border-line px-3 py-3 sm:grid-cols-[9rem_1fr]">
                   <dt className="font-semibold">{k}</dt>

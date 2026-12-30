@@ -12,7 +12,7 @@ type Kind = "real" | "sample" | "simulated";
 
 const SOURCES: { name: string; kind: Kind; what: string; where: string }[] = [
   {
-    name: "ThandaPuck (our breadboard device)",
+    name: "ThandaPuck (our working prototype)",
     kind: "real",
     what: "Room temperature and humidity from a real DHT11 sensor (accurate to about 2 °C, read in 0.1 °C steps), the AC setting and mode chosen by the firmware, events. Stored exactly as sent, never edited or smoothed. The website shows everyone only the latest reading; the history is private. If the device is offline, the app says so; it never fills the gap.",
     where: "Family app, Device page, DISCOM dashboard, Live (counts only)",

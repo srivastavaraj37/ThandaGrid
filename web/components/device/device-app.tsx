@@ -110,7 +110,7 @@ export function DeviceApp() {
             <div className="flex flex-col gap-5">
               <h1 className="m-0 text-5xl leading-[1.02] font-semibold text-balance md:text-6xl">The real ThandaPuck</h1>
               <p className="m-0 max-w-md text-lg">
-                Our breadboard prototype, {config.deviceId}, in a real room. Everything here comes from the device itself.
+                Our working prototype, {config.deviceId}, in a real room. Everything here comes from the device itself.
               </p>
               <p className="m-0 flex items-start gap-2.5" role="status">
                 <span aria-hidden className={cn("mt-1.5 h-3 w-3 shrink-0 rounded-full", tel ? "bg-[var(--dial)]" : "border-2 border-current")} />

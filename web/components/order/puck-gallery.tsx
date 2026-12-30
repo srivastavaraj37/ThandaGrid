@@ -4,13 +4,13 @@ import Image from "next/image";
 import { useState } from "react";
 import { cn } from "@/lib/format";
 
-/** Pictures of the ThandaPuck. To use a new photo, save it under the same name in public/site. */
+/** Studio pictures of our real prototype, made from our own photos: cut out, retouched (one missing screw filled in), on a studio background. */
 const PICTURES = [
-  { src: "/site/puck-room.webp", alt: "The ThandaPuck on a wooden shelf in evening light: a low round white device with a dark band", label: "On a shelf" },
-  { src: "/site/puck-sensor.webp", alt: "The side of the ThandaPuck with the blue sensor window", label: "Sensor side" },
-  { src: "/site/puck-switch.webp", alt: "The side of the ThandaPuck with the on and off switch and the power socket", label: "Switch side" },
-  { src: "/site/puck-sensor-close.webp", alt: "The sensor window up close, below the dark band", label: "Sensor up close" },
-  { src: "/site/puck-switch-close.webp", alt: "The switch and the power socket up close", label: "Switch up close" },
+  { src: "/site/real-off.webp", alt: "Our real ThandaPuck switched off, with the blue sensor in the black base", label: "Sensor side" },
+  { src: "/site/real-switch.webp", alt: "The side of our real ThandaPuck with the power socket and the on and off switch", label: "Switch side" },
+  { src: "/site/real-sensor.webp", alt: "Our real ThandaPuck, switched on: a soft red light glows through the clear lid, and the blue sensor sits in the black base", label: "Switched on, sensor side" },
+  { src: "/site/real-front.webp", alt: "The front of our real ThandaPuck: the arrow on the lid points at the AC", label: "Front, points at the AC" },
+  { src: "/site/real-top.webp", alt: "Our real ThandaPuck from above: the infrared lights in the slot, and the arrow", label: "From above" },
 ];
 
 export function PuckGallery() {
@@ -46,7 +46,7 @@ export function PuckGallery() {
           </button>
         ))}
       </div>
-      <figcaption className="text-ink-soft">3D pictures of our case design. Today’s working prototype is on a breadboard.</figcaption>
+      <figcaption className="text-ink-soft">Photos of our real working prototype, retouched and set on a studio background. The 3D pictures below show the case in white.</figcaption>
     </figure>
   );
 }
