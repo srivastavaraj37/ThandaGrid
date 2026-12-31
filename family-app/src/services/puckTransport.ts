@@ -40,6 +40,8 @@ export interface PuckTransport {
   start(deviceId: string, handlers: TransportHandlers, options?: TransportStartOptions): Promise<void>;
   /** Sends one command to the puck. Resolves false when it could not be sent (offline). */
   command(deviceId: string, cmd: PuckCmd): Promise<boolean>;
+  /** Asks the website for the grid help request now. */
+  askDr?(): Promise<void>;
   stop(): void;
 }
 
@@ -293,19 +295,26 @@ export class MqttPuckTransport implements PuckTransport {
   private deviceKey = '';
   private drTimer: ReturnType<typeof setTimeout> | null = null;
   private lastDrText = '-';
+  private lastDr: DrMessage | null = null;
   private drDevice = '';
   private savedTimer: ReturnType<typeof setTimeout> | null = null;
 
   /**
-   * DISCOM grid help request from the website over HTTPS, every 3 s while the app is open, only while MQTT is not
-   * connected (some networks block the MQTT ports). The same handler as the MQTT message; a change is passed on once,
-   * and handed to the puck at once over Wi-Fi (signed), so it reacts in seconds too.
+   * DISCOM grid help request from the website over HTTPS, every 3 to 5 s while the app is open, also while MQTT is
+   * connected: the website's own MQTT message can fail, and then neither the request nor its end would come that way.
+   * The same handler as the MQTT message; a change is passed on once, and handed to the puck at once.
    */
   private async pollDr() {
     this.drTimer = null;
     if (!this.handlers) return;
+    await this.askDr();
+    if (this.handlers) this.drTimer = setTimeout(() => void this.pollDr(), this.client?.connected ? 5000 : 3000);
+  }
+
+  /** Asks the website for the request now (a push notification came, or the family answered one not heard of yet). */
+  async askDr() {
     const url = apiUrl(`/api/dr?feeder=${FEEDER_ID}`);
-    if (url && !this.client?.connected && AppState.currentState === 'active') {
+    if (url && AppState.currentState === 'active') {
       const ctrl = new AbortController();
       const timeout = setTimeout(() => ctrl.abort(), 8000);
       try {
@@ -313,13 +322,7 @@ export class MqttPuckTransport implements PuckTransport {
         if (res.ok) {
           const body = (await res.json()) as { dr?: DrMessage | null };
           const dr = body.dr && typeof body.dr.active === 'boolean' ? body.dr : null;
-          const text = JSON.stringify(dr);
-          if (text !== this.lastDrText && this.handlers) {
-            this.lastDrText = text;
-            this.handlers.onGridRequest?.(dr);
-            // goes to the puck at once too (sending the same request twice does no harm)
-            if (dr && this.drDevice) void this.command(this.drDevice, { type: 'DR', active: dr.active, start: dr.start, end: dr.end });
-          }
+          if (this.handlers) this.takeGridRequest(dr);
         }
       } catch {
         // not reached: asked again next minute
@@ -327,7 +330,6 @@ export class MqttPuckTransport implements PuckTransport {
         clearTimeout(timeout);
       }
     }
-    if (this.handlers) this.drTimer = setTimeout(() => void this.pollDr(), 3000);
   }
 
   /**
@@ -468,6 +470,28 @@ export class MqttPuckTransport implements PuckTransport {
     if (this.handlers) this.scheduleLocal(directPollMs(this.localFails, this.state === 'online' && !this.localFresh()));
   }
 
+  /**
+   * A grid help request, by MQTT or from the website. The puck may be on a network that blocks MQTT and never hear it
+   * itself, so the app always hands it over too (hearing the same request twice does no harm). An older one than the
+   * one already known (a saved MQTT message can be old) is left out: an ended request has the time it ended as its start.
+   */
+  private takeGridRequest(dr: DrMessage | null) {
+    if (dr && this.lastDr && dr.start < this.lastDr.start) return;
+    const text = dr ? `${dr.active} ${dr.start} ${dr.end}` : 'none';
+    if (text === this.lastDrText) return;
+    this.lastDrText = text;
+    this.lastDr = dr;
+    this.handlers?.onGridRequest?.(dr);
+    if (dr) void this.passGridRequest(this.drDevice);
+  }
+
+  private async passGridRequest(deviceId: string) {
+    const dr = this.lastDr;
+    if (!dr || !deviceId) return;
+    const cmd: PuckCmd = { type: 'DR', active: dr.active, start: dr.start, end: dr.end };
+    if (signForPuck(deviceId, cmd)) await this.command(deviceId, cmd); // the puck takes it only from a paired phone
+  }
+
   /** The state comes from the puck itself being heard (connectionNow), so a line that opens again never shows as a disconnect. */
   private emitConnection(error?: string | null) {
     if (!this.handlers) return;
@@ -525,6 +549,7 @@ export class MqttPuckTransport implements PuckTransport {
     this.handlers = handlers;
     handlers.onConnection('connecting');
     this.lastDrText = '-';
+    this.lastDr = null;
     this.drDevice = deviceId;
     this.drTimer = setTimeout(() => void this.pollDr(), 3000);
     this.askedAt = Date.now();
@@ -624,12 +649,7 @@ export class MqttPuckTransport implements PuckTransport {
             this.takeReading(data, !!packet?.retain);
           } else if (topic === topics.dr(FEEDER_ID)) {
             const dr = text ? (JSON.parse(text) as DrMessage) : null;
-            handlers.onGridRequest?.(dr);
-            // a puck on the live line cannot hear this itself: passed on at once
-            if (dr && this.lineFresh() && text !== this.lastDrText) {
-              this.lastDrText = text;
-              void this.command(deviceId, { type: 'DR', active: dr.active, start: dr.start, end: dr.end });
-            }
+            this.takeGridRequest(dr);
           }
         } catch {
           // Malformed messages are ignored; the last real reading stays on screen with its time.
@@ -646,6 +666,12 @@ export class MqttPuckTransport implements PuckTransport {
    * sent again until the puck says it has carried it out.
    */
   async command(deviceId: string, cmd: PuckCmd): Promise<boolean> {
+    // yes or no belongs to a request: the puck is told which one first, but a slow answer never holds the tap up
+    if (cmd.type === 'EVENT_REPLY') {
+      const atMost = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+      if (!this.lastDr?.active) await Promise.race([this.askDr(), atMost(2500)]);
+      await Promise.race([this.passGridRequest(deviceId), atMost(1200)]);
+    }
     const cloudUp = this.client?.connected === true;
     const wifiUp = this.localIp !== null && this.localFresh();
     const lineUp = this.line?.up === true;

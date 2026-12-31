@@ -990,9 +990,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   useEffect(
     () =>
-      listenForGridRequests((event) =>
-        setPendingGridEvent((prev) => (prev?.id === event.id ? prev : event)),
-      ),
+      listenForGridRequests((event) => {
+        if (answeredRef.current.has(event.id)) return;
+        setPendingGridEvent((prev) => (prev?.id === event.id ? prev : event));
+        void transportRef.current?.askDr?.(); // the push can come first: the request itself is needed to answer it
+      }),
     [],
   );
 

@@ -48,6 +48,7 @@
 #include "tg_learn.h"
 #include "tg_wifi.h"
 #include "tg_line.h"
+#include "tg_help.h"
 #include <functional>
 struct WebLink;                     // one secure connection to the website (below); named here for the Arduino builder
 
@@ -205,7 +206,7 @@ struct Dr { bool active = false; uint32_t start = 0, end = 0; } dr;
 static const char* T_DR_HTTPS = "https:dr";   // the same request, read from the website when MQTT is blocked
 String drVia = "";                             // how the latest grid help request came: MQTT or HTTPS
 uint32_t drHeardMs = 0;
-uint32_t optedOutStart = 0;        // DR request the family declined ("Not today")
+tg::HelpAnswer helpAnswer;         // the AC helps the DISCOM only after the family said yes to that request (kept over a power cut)
 bool acWanted = true;              // follows the family's remote, the app and the AC command
 int8_t pendingUserSet = -1;        // set by the family's remote or "I feel hot", consumed by the next step
 float lastC = NAN; int lastRH = -1; uint32_t lastReadMs = 0;
@@ -1847,6 +1848,7 @@ void cloudMessage(const String& t, const char* payload, unsigned int len) {
     dr.active = d["active"] | false;
     dr.start = d["start"] | 0;
     dr.end = d["end"] | 0;
+    if (helpAnswer.request(dr.active, dr.start, millis())) prefs.putUInt("helpyes", helpAnswer.yesTo);
     Serial.printf("[dr] active=%d start=%u end=%u\n", dr.active, dr.start, dr.end);
     return;
   }
@@ -2074,11 +2076,12 @@ void handleCommand(JsonDocument& d, const char* via) {
     if (e < s || e - s > 12UL * 3600UL) { sendEvent("EVENT_REPLY", "ignored: grid request out of range"); return; }
     dr.active = d["active"] | false; dr.start = s; dr.end = e;
     drVia = "APP"; drHeardMs = millis();
+    if (helpAnswer.request(dr.active, dr.start, millis())) prefs.putUInt("helpyes", helpAnswer.yesTo);
     Serial.printf("[dr] from the app: active=%d start=%u end=%u\n", dr.active, dr.start, dr.end);
     stepNow = true;
   } else if (!strcmp(type, "EVENT_REPLY")) {
     bool accept = d["accept"] | true;
-    optedOutStart = accept ? 0 : dr.start;
+    if (helpAnswer.reply(accept, dr.active, dr.start, millis())) prefs.putUInt("helpyes", helpAnswer.yesTo);
     // "Help" is their newest choice: the AC helps at once, also when a 2-hour setting or a tap was still running
     if (accept && !testOn && dr.active && currentMinute() >= 0 && ctrl.helpWindow((uint16_t)currentMinute())) {
       if (ctrl.endHold() || nudge) { nudge = 0; ctrl.sendNow(); }
@@ -2797,7 +2800,7 @@ void stepMinute(bool quick = false, bool extra = false) {
   if (taught && pendingUserSet >= 16) { int t = nearestTaught(pendingUserSet); if (t > 0) pendingUserSet = (int8_t)t; }
 #endif
 
-  bool eventSignal = dr.active && dr.start != optedOutStart;
+  bool eventSignal = helpAnswer.helps(dr.active, dr.start);
 #ifndef DEMO_MODE
   uint32_t n = nowEpoch();
   eventSignal = eventSignal && n >= dr.start && n < dr.end;
@@ -3024,6 +3027,7 @@ void setup() {
   pinMode(0, INPUT_PULLUP);
   prefs.begin("thandagrid", false);
   loadLocalKey();
+  helpAnswer.yesTo = prefs.getUInt("helpyes", 0);
   roomNo = prefs.getUChar("room", 0); if (roomNo > 7) roomNo = 0;
   if (prefs.getBytesLength("timer") == sizeof(acTimer)) prefs.getBytes("timer", &acTimer, sizeof(acTimer));
   countSaved();
@@ -3168,7 +3172,7 @@ void serveLocal() {
       t += String("\ncloud (MQTT): ") + (cloudUp ? "connected" : "NOT connected") + " (state " + (int)cloudState + "), uptime " + millis() / 1000 + "s" +
            "\nlive line (port 443): " + (lineUp ? "open" : useLine ? "opening" : "not needed") + ", app open far away: " + (appListening() ? "yes" : "no") +
            (mqttLastError[0] ? String("\nlast cloud failure: ") + mqttLastError : String("")) +
-           "\ngrid request: " + (drHeardMs ? (dr.active ? String("ACTIVE, start ") + dr.start + ", end " + dr.end : String("none")) +
+           "\ngrid request: " + (drHeardMs ? (dr.active ? String("ACTIVE, start ") + dr.start + ", end " + dr.end + (helpAnswer.helps(dr.active, dr.start) ? ", family said yes" : ", waiting for the family's yes") : String("none")) +
            ", came by " + drVia + ", " + (millis() - drHeardMs) / 1000 + " s ago" : String("nothing heard yet"));
       t += String("\nsaved on the website: ") + webSaved + ", failed: " + webFailed + ", last answer " + webLastCode + (webMem[0] ? ", memory set aside" : ", no memory set aside");
       t += String("\nmemory free ") + ESP.getFreeHeap() + ", largest block " + ESP.getMaxAllocHeap() + ", clock " + (timeKnown() ? "set" : "NOT set") + ", Wi-Fi signal " + WiFi.RSSI() + " dBm";
