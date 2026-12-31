@@ -86,7 +86,7 @@ export function HelpBox() {
         type="button"
         onClick={() => setOpen(true)}
         aria-label="Help: ask Saathi"
-        className={cn("btn btn-main fixed right-3 bottom-4 z-40 min-h-12 rounded-full px-4 shadow-lg md:bottom-6", open && "invisible")}
+        className={cn("btn btn-main fixed right-3 bottom-[calc(var(--order-bar,0rem)+1rem)] z-40 min-h-12 rounded-full px-4 shadow-lg transition-[bottom] duration-300 md:bottom-[calc(var(--order-bar,0rem)+1.5rem)]", open && "invisible")}
       >
         <MessageCircle size={20} aria-hidden />
         Help

@@ -9,8 +9,8 @@ export type Said = { from: "you" | "saathi"; text: string };
 export type HelpForm = "none" | "track" | "problem" | "contact";
 
 export const SHOP_FACTS = `ABOUT THE THANDAPUCK
-- A small round device. It makes the split AC a family already owns smart: it learns the temperature the family likes and uses less power in the evening.
-- It works with a split AC that has an infrared remote. It is tested on one AC so far. During setup the app teaches the puck the family's own remote. No wiring and no new AC.
+- A small round device. It makes the AC a family already owns smart: it learns the temperature the family likes and uses less power in the evening.
+- It works with any AC that has an infrared remote (the kind you point at the AC): split, window or portable. It copies the remote, so the kind of AC does not matter. An AC with no remote cannot be used. It is tested on one split AC so far. During setup the app teaches the puck the family's own remote. No wiring and no new AC.
 - Put it where it can see the AC. It needs power and home Wi-Fi (2.4 GHz). Without internet the comfort rules keep running in the puck, but the app cannot reach it from outside.
 - Inside: a sensor for room temperature and humidity, a small computer (ESP32), infrared lights and a battery.
 - The free family app, for Android 7 or newer, in English, Hindi and Tamil: turn the AC on or off, change the temperature and the fan, a timer, the plan of the day, several rooms, several Wi-Fi networks. The same app opens in a web browser on the page "Family app". There is no iPhone app; iPhone users can use the browser.

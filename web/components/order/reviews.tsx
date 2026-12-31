@@ -82,7 +82,7 @@ export function Reviews() {
 
   return (
     <section id="reviews" aria-labelledby="reviews-title" className="wrap scroll-mt-20 pt-20 md:pt-28">
-      <h2 id="reviews-title" className="m-0 text-3xl leading-[1.1] font-semibold text-balance md:text-[2.75rem]">
+      <h2 id="reviews-title" className="m-0 text-3xl leading-[1.08] font-semibold text-balance md:text-5xl">
         Reviews
       </h2>
       <div className="mt-8 grid items-start gap-10 md:mt-10 md:grid-cols-[19rem_minmax(0,1fr)] md:gap-16 lg:gap-24">

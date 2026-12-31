@@ -32,12 +32,18 @@ const SUMMER = [
   { label: "With ThandaGrid, for a family that likes 24 °C", kwh: 668 },
 ];
 
+const REQUEST = [
+  ["The DISCOM asks", "On a hard evening, staff send a help request to homes."],
+  ["The family decides", "The request reaches the phone. Yes or no, it is their choice."],
+  ["The AC eases off", "For homes that say yes, up to 3 °C warmer, and never above 27 °C unless the family already likes it warmer."],
+  ["The result is checked", "The dashboard shows how many homes said yes. Checking the drop on the feeder meter is our next step."],
+];
 const WHY = [
   ["Starts from your family", "It learns the temperature you like. There is no single fixed setting for every home."],
   ["Decides inside the puck", "The comfort rules keep running without internet."],
   ["No new peak at 11 PM", "Homes come back at different minutes, not all together."],
   ["You can always say no", "From the app or your own remote, at any time."],
-  ["For the split AC you own", "The app speaks English, Hindi and Tamil."],
+  ["For the AC you own", "Any split or window AC with an infrared remote. The app speaks English, Hindi and Tamil."],
 ];
 
 /** What each level could share. Nothing here is connected today, and the page says so. */
@@ -62,38 +68,117 @@ const SCHNEIDER = [
   },
 ];
 
-const h2 = "m-0 text-3xl leading-[1.1] font-semibold text-balance md:text-[2.75rem]";
+const FACTS = [
+  ["Any AC with a remote", "Split or window, you keep the one you own."],
+  ["No wiring", "Put it where it can see the AC."],
+  ["Works without internet", "The evening plan runs inside the puck."],
+  ["Rs 1,299", "No payment when you order."],
+];
+
+const ROOMS = [
+  {
+    src: "/site/room-window.webp",
+    alt: "A bright living room with a window AC above a green sofa, and a ThandaPuck on the table in front",
+    title: "Window AC",
+    text: "The puck sits anywhere it can see the AC.",
+    at: "50% 60%",
+  },
+  {
+    src: "/site/teach-remote.webp",
+    alt: "An AC remote on a wooden table, pointing at a ThandaPuck",
+    title: "It learns from your own remote",
+    text: "Point it at the puck once, during setup.",
+    at: "50% 50%",
+  },
+];
+
+const h2Big = "m-0 text-4xl leading-[1.05] font-semibold text-balance md:text-6xl";
+const h2 = "m-0 text-3xl leading-[1.08] font-semibold text-balance md:text-5xl";
 
 export function HomePage() {
   return (
     <div className="min-h-dvh overflow-x-clip bg-canvas">
       <SiteHeader />
       <main>
-        <section className="bg-dusk text-dusk-ink">
-          <div className="wrap relative z-10 pt-7 pb-5 md:pt-16 md:pb-8 lg:pointer-events-none lg:-mb-20 lg:pb-0">
-            <h1 className="m-0 text-[2.6rem] leading-[1.02] font-semibold sm:text-6xl lg:text-7xl">
+        <section className="hero text-white">
+          <div className="hero-picture">
+            <Image
+              src="/site/room-evening.webp"
+              alt="A bedroom in the evening: a ThandaPuck on a wooden table, and behind it a bed, a lamp and a split AC set to 26 °C"
+              fill
+              priority
+              unoptimized
+              sizes="100vw"
+              className="object-cover"
+            />
+          </div>
+          <div className="wrap hero-text">
+            <h1 className="m-0 text-[clamp(1.9rem,9.6vw,2.9rem)] leading-[1.04] font-semibold sm:text-6xl lg:text-7xl xl:text-[5.25rem]">
               <span className="block">Less evening load.</span> <span className="block">Cool, your way.</span>
             </h1>
-            <p className="mt-4 mb-0 max-w-[33rem] md:mt-5 text-lg leading-normal md:text-xl lg:max-w-[27rem] xl:max-w-[33rem]">
+            <p className="mt-5 mb-0 max-w-[30rem] text-lg leading-normal md:text-xl">
               ThandaGrid learns the temperature your family likes on the AC you already own. It runs a little warmer only in the hours
               when India’s grid is under the most strain.
             </p>
-            <div className="mt-5 flex flex-wrap gap-3 md:mt-7 lg:pointer-events-auto lg:w-fit">
-              <Link href="/order" className="btn btn-go border-dusk-ink bg-dusk-ink text-dusk">
+            <div className="mt-7 flex flex-wrap gap-3">
+              <Link href="/order" className="btn btn-go min-h-13 border-white bg-white px-6 text-lg text-[#2b1a12] hover:border-white">
                 Order a ThandaPuck
               </Link>
               <Link
                 href="/home"
-                className="btn border-dusk-ink text-dusk-ink hover:bg-dusk-ink hover:text-dusk max-sm:hidden max-sm:supports-[-webkit-touch-callout:none]:inline-flex"
+                className="btn min-h-13 border-white/70 px-6 text-lg text-white hover:border-white hover:bg-white hover:text-[#2b1a12] max-sm:hidden max-sm:supports-[-webkit-touch-callout:none]:inline-flex"
               >
                 Try the family app
               </Link>
               {/* a phone can install the app; a laptop and an iPhone try it in the browser */}
-              <a href={APP_FILE} download className="btn border-dusk-ink text-dusk-ink sm:hidden supports-[-webkit-touch-callout:none]:hidden">
+              <a href={APP_FILE} download className="btn min-h-13 border-white/70 px-6 text-lg text-white sm:hidden supports-[-webkit-touch-callout:none]:hidden">
                 <Download size={18} strokeWidth={2.25} aria-hidden />
                 Get the app
               </a>
             </div>
+          </div>
+        </section>
+
+        <ul className="wrap my-0 grid list-none grid-cols-2 gap-x-8 gap-y-6 py-9 md:grid-cols-4 md:py-12">
+          {FACTS.map(([k, v]) => (
+            <li key={k}>
+              <b className="block text-xl leading-tight font-semibold md:text-2xl">{k}</b>
+              <span className="mt-1 block text-ink-soft">{v}</span>
+            </li>
+          ))}
+        </ul>
+
+        <section aria-labelledby="works-with" className="rise-in wrap pt-12 md:pt-20">
+          <div className="grid items-end gap-5 md:grid-cols-2 md:gap-20">
+            <h2 id="works-with" className={h2Big}>
+              Split or window. Keep the AC you own.
+            </h2>
+            <p className="m-0 max-w-xl text-lg">
+              The puck sends the same signals as your remote. If you point a remote at your AC, the puck can learn it.
+            </p>
+          </div>
+          <div className="mt-10 grid gap-x-6 gap-y-10 md:mt-12 md:grid-cols-[7fr_5fr]">
+            {ROOMS.map((r) => (
+              <figure key={r.src} className="m-0">
+                <div className="picture relative aspect-[4/3] overflow-hidden rounded-2xl md:aspect-auto md:h-[min(41vw,34rem)]">
+                  <Image src={r.src} alt={r.alt} fill unoptimized sizes="(min-width: 768px) 58vw, 100vw" className="object-cover" style={{ objectPosition: r.at }} />
+                </div>
+                <figcaption className="mt-4">
+                  <b className="block text-xl font-semibold">{r.title}</b>
+                  <span className="text-ink-soft">{r.text}</span>
+                </figcaption>
+              </figure>
+            ))}
+          </div>
+          <p className="m-0 mt-6 text-sm text-ink-soft">The room and remote pictures on this page are 3D. A photo of the real puck is further down.</p>
+        </section>
+
+        <section aria-labelledby="peak" className="mt-20 bg-dusk text-dusk-ink md:mt-28">
+          <div className="wrap relative z-10 pt-14 md:pt-20 lg:pointer-events-none lg:-mb-24">
+            <h2 id="peak" className={`${h2Big} max-w-xl`}>
+              A lower peak on the hottest evenings
+            </h2>
+            <p className="mt-4 mb-0 max-w-[27rem] text-lg">One hot evening, 1,000 simulated homes. Move over the chart, or touch it, to read any time.</p>
             <Link href="/discom" className="mt-2 flex min-h-11 w-fit items-center text-dusk-ink underline underline-offset-4 lg:pointer-events-auto">
               Open the DISCOM dashboard
             </Link>
@@ -149,6 +234,29 @@ export function HomePage() {
           </div>
         </section>
 
+        <section aria-labelledby="remotes" className="rise-in wrap pt-20 md:pt-28">
+          <div className="grid items-end gap-5 md:grid-cols-2 md:gap-20">
+            <h2 id="remotes" className={h2Big}>
+              Let the remotes rest.
+            </h2>
+            <p className="m-0 max-w-xl text-lg">
+              Set the temperature, ask Saathi to switch the AC off at seven, or do it while you are out. It is all on the phone you already carry.
+            </p>
+          </div>
+          {/* a phone gets its own upright picture, not a cut of the wide one */}
+          <picture className="picture mt-8 block overflow-hidden rounded-2xl md:mt-12">
+            <source media="(max-width: 639px)" srcSet="/site/remotes-tall.webp" width={1080} height={1350} />
+            <img
+              src="/site/remotes.webp"
+              alt="An open drawer crowded with AC remotes, and beside it a clear table with only a phone showing the family app and a ThandaPuck"
+              width={1800}
+              height={900}
+              loading="lazy"
+              className="block h-auto w-full"
+            />
+          </picture>
+        </section>
+
         <AppStory />
 
         <GetApp />
@@ -161,13 +269,13 @@ export function HomePage() {
               width={1600}
               height={1400}
               unoptimized
-              className="block h-auto w-full rounded-lg"
+              className="block h-auto w-full rounded-2xl"
             />
             <figcaption className="mt-3 text-ink-soft">Our real prototype, switched on</figcaption>
           </figure>
           <div className="flex flex-col items-start gap-5">
             <h2 id="puck" className={h2}>
-              One small puck for the split AC you have
+              One small puck for the AC you have
             </h2>
             <p className="m-0 max-w-xl text-lg">
               It talks to the AC the way a remote does, so there is nothing to rewire and no new AC to buy. The rules run inside the
@@ -290,7 +398,18 @@ export function HomePage() {
               </Link>
             </div>
           </div>
-          <Link href="/discom" className="lift-soft mt-10 block overflow-hidden rounded-lg border border-line">
+          <ol className="m-0 mt-10 grid list-none gap-8 p-0 sm:grid-cols-2 lg:grid-cols-4">
+            {REQUEST.map(([k, v], i) => (
+              <li key={k} className="border-t-2 border-ink pt-4">
+                <h3 className="m-0 text-xl font-semibold">
+                  <span className="mr-2 text-brand">{i + 1}</span>
+                  {k}
+                </h3>
+                <p className="m-0 mt-1 text-ink-soft">{v}</p>
+              </li>
+            ))}
+          </ol>
+          <Link href="/discom" className="lift-soft mt-10 block overflow-hidden rounded-2xl border border-line">
             <Image
               src="/site/dashboard.webp"
               alt="The Planning area of the DISCOM dashboard, with three simulated feeders and the evening load of Feeder 2"

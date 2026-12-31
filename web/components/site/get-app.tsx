@@ -10,7 +10,7 @@ export function GetApp() {
   return (
     <section aria-labelledby="get-app" className="rise-in wrap grid items-center gap-10 pt-20 md:grid-cols-[1fr_auto] md:gap-20 md:pt-28">
       <div className="flex flex-col items-start">
-        <h2 id="get-app" className="m-0 text-3xl leading-[1.1] font-semibold text-balance md:text-[2.75rem]">
+        <h2 id="get-app" className="m-0 text-3xl leading-[1.08] font-semibold text-balance md:text-5xl">
           Get the app on your phone
         </h2>
         <p className="m-0 mt-4 max-w-2xl text-lg">Free for the whole family. No ThandaPuck yet? Look around with the demo puck.</p>

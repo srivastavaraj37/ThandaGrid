@@ -472,6 +472,60 @@ body {
     background: linear-gradient(transparent, color-mix(in srgb, var(--dusk-ink) 45%, transparent) 25% 90%, transparent);
   }
 
+  /* The front page opens on an evening room. On a phone the words come first and the picture follows. */
+  .hero {
+    position: relative;
+    display: flex;
+    flex-direction: column-reverse;
+    background: #3a2c26;
+  }
+  .hero-picture {
+    position: relative;
+    aspect-ratio: 1 / 1;
+    overflow: hidden;
+  }
+  .hero-picture img {
+    object-position: 76% 50%;
+  }
+  .hero-picture::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(#3a2c26, transparent 22%);
+  }
+  .hero-text {
+    position: relative;
+    padding-block: 2.5rem 1.5rem;
+  }
+  @media (min-width: 1024px) {
+    .hero {
+      display: block;
+      height: clamp(34rem, 100svh - 4rem, 56vw);
+    }
+    .hero-picture {
+      position: absolute;
+      inset: 0;
+      aspect-ratio: auto;
+    }
+    .hero-picture img {
+      object-position: 50% 62%;
+    }
+    .hero-picture::after {
+      background: linear-gradient(90deg, rgb(34 24 20 / 0.72), rgb(34 24 20 / 0.42) 38%, transparent 62%);
+    }
+    .hero-text {
+      padding-block: clamp(3rem, 11vh, 7rem) 0;
+    }
+  }
+  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    .picture img {
+      transition: transform 0.9s cubic-bezier(0.2, 0.7, 0.2, 1);
+    }
+    .picture:hover img {
+      transform: scale(1.03);
+    }
+  }
+
   /* The phone in the hand. Only the light and the background change through the evening. */
   .story {
     --bg: var(--dusk);

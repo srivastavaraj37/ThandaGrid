@@ -4,7 +4,7 @@ import { ContactLinks } from "./contact-links";
 import { HELP_EVENT } from "./help-box";
 import { TrackOrder } from "./track-order";
 
-const h2 = "m-0 text-3xl leading-[1.1] font-semibold text-balance md:text-[2.75rem]";
+const h2 = "m-0 text-3xl leading-[1.08] font-semibold text-balance md:text-5xl";
 
 /** Track an order, and reach the team. */
 export function OrderHelp() {
