@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { router } from 'expo-router';
-import { ChevronLeft, CircleCheck } from 'lucide-react-native';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { CircleCheck } from 'lucide-react-native';
+import { StyleSheet, View } from 'react-native';
 import { Screen } from '@/components/layout/Screen';
 import { QrScanner } from '@/components/setup/QrScanner';
 import { Button } from '@/components/ui/Button';
+import { BackButton } from '@/components/ui/BackButton';
 import { T } from '@/components/ui/T';
 import { useTranslation, type TranslationKey } from '@/i18n';
 import { haptic } from '@/lib/haptics';
@@ -49,10 +50,7 @@ export default function LinkScreen() {
 
   return (
     <Screen tabBar={false}>
-      <Pressable onPress={() => router.back()} accessibilityRole="button" accessibilityLabel={t('common.back')} hitSlop={8} style={styles.back}>
-        <ChevronLeft size={22} strokeWidth={1.75} color={colors.ink} />
-        <T variant="body">{t('common.back')}</T>
-      </Pressable>
+      <BackButton />
       <View style={styles.title}>
         <T variant="title">{t('link.title')}</T>
         {state === 'done' ? null : (
@@ -92,7 +90,6 @@ export default function LinkScreen() {
 }
 
 const styles = StyleSheet.create({
-  back: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minHeight: 44, alignSelf: 'flex-start' },
   title: { gap: spacing.xs, marginBottom: spacing.lg },
   done: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.md },
   center: { textAlign: 'center' },

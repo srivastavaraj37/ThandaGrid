@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { router } from 'expo-router';
+import { router, type Href } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 import { testErrorKey } from '@/components/setup/errorKeys';
 import { SetupScreen } from '@/components/setup/SetupScreen';
@@ -44,7 +44,7 @@ export default function SetupTestScreen() {
     controllerRef.current?.abort();
     setTestPassed(passed);
     haptic.confirm();
-    router.push('/setup/name');
+    router.push('/setup/ac' as Href);
   };
 
   return (

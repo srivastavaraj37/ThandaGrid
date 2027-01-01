@@ -252,7 +252,7 @@ export default function SetupRemoteScreen() {
           </View>
         }>
         <View style={styles.waiting}>
-          <WaitingPulse tone="peach" label={t('setup.brandTitle')} />
+          <WaitingPulse label={t('setup.brandTitle')} />
           <T variant="body" tone="muted" style={styles.status} accessibilityLiveRegion="polite">
             {learned
               ? t('setup.remoteLearned')
@@ -323,7 +323,7 @@ export default function SetupRemoteScreen() {
         </View>
       }>
       <View style={styles.waiting}>
-        <WaitingPulse tone="peach" label={learned ? t('setup.remoteLearned') : t('setup.remoteWaiting')} />
+        <WaitingPulse label={learned ? t('setup.remoteLearned') : t('setup.remoteWaiting')} />
         <T variant="body" tone="muted" style={styles.status}>
           {learned ? t('setup.remoteLearned') : t('setup.remoteWaiting')}
         </T>

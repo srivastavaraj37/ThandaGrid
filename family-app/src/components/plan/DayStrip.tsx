@@ -1,5 +1,5 @@
 import { Pressable, StyleSheet, View } from 'react-native';
-import { radii, spacing, type Palette, useThemedStyles, useColors } from '@/theme';
+import { radii, type Palette, useThemedStyles, useColors } from '@/theme';
 import { formatClock } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
 import { useTranslation, type TranslationKey } from '@/i18n';
@@ -17,29 +17,45 @@ const TICKS: TranslationKey[] = [
 
 interface Props {
   plan: DayPlan;
+  /** the puck's own plan: each part of the day, warmer than the family's temperature or not */
+  blocks?: { start: number; end: number; warm: boolean }[];
   /** Omit to show the plan without letting it be changed (the puck's rules are fixed). */
   onPeakPress?: () => void;
 }
 
 /** A quiet 24-hour strip: blue normally, peach for the peak. */
-export function DayStrip({ plan, onPeakPress }: Props) {
+export function DayStrip({ plan, blocks, onPeakPress }: Props) {
   const colors = useColors();
   const styles = useThemedStyles(makeStyles);
   const { t } = useTranslation();
   const start = (plan.peakStart / MINUTES_IN_DAY) * 100;
   const peak = ((plan.peakEnd - plan.peakStart) / MINUTES_IN_DAY) * 100;
 
+  // a part that runs past midnight is drawn at both ends of the strip
+  const parts = (
+    blocks ?? [
+      { start: 0, end: plan.peakStart, warm: false },
+      { start: plan.peakStart, end: plan.peakEnd, warm: true },
+      { start: plan.peakEnd, end: MINUTES_IN_DAY, warm: false },
+    ]
+  ).flatMap((part) => (part.end > part.start ? [part] : [{ ...part, end: MINUTES_IN_DAY }, { ...part, start: 0 }]));
+
   return (
     <View style={styles.wrap}>
       <View style={styles.strip}>
-        <View style={[styles.segment, { left: '0%', width: `${start}%`, backgroundColor: colors.lightBlue }]} />
-        <View style={[styles.segment, { left: `${start}%`, width: `${peak}%`, backgroundColor: colors.peach }]} />
-        <View
-          style={[
-            styles.segment,
-            { left: `${start + peak}%`, width: `${100 - start - peak}%`, backgroundColor: colors.lightBlue },
-          ]}
-        />
+        {parts.map((part) => (
+          <View
+            key={part.start}
+            style={[
+              styles.segment,
+              {
+                left: `${(part.start / MINUTES_IN_DAY) * 100}%`,
+                width: `${((part.end - part.start) / MINUTES_IN_DAY) * 100}%`,
+                backgroundColor: part.warm ? colors.peach : colors.lightBlue,
+              },
+            ]}
+          />
+        ))}
       </View>
 
       <Pressable
@@ -68,21 +84,21 @@ export function DayStrip({ plan, onPeakPress }: Props) {
 }
 
 const makeStyles = (colors: Palette) => StyleSheet.create({
-  wrap: { paddingTop: spacing.lg },
+  wrap: { paddingTop: 0 },
   strip: {
     position: 'absolute',
-    top: spacing.lg,
+    top: 0,
     left: 0,
     right: 0,
-    height: 24,
+    height: 14,
     borderRadius: radii.pill,
     overflow: 'hidden',
     flexDirection: 'row',
   },
   segment: { position: 'absolute', top: 0, bottom: 0 },
-  peakTouch: { position: 'absolute', top: spacing.lg, height: 24 },
+  peakTouch: { position: 'absolute', top: 0, height: 14 },
   ticks: {
-    marginTop: spacing.xl,
+    marginTop: 22,
     flexDirection: 'row',
     justifyContent: 'space-between',
   },

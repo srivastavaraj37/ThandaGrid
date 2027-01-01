@@ -1,5 +1,6 @@
 import { AppState, Platform, type NativeEventSubscription } from 'react-native';
 import { apiUrl, config } from '@/lib/config';
+import { readTimers, withTimers, type AcTimer } from '@/lib/timers';
 import { readJson, writeJson } from '@/services/storage';
 import type { ConnectionState, PuckLink, Telemetry } from '@/lib/types';
 import { INITIAL_TELEMETRY } from '@/data/mock';
@@ -24,6 +25,8 @@ import {
 
 export interface TransportHandlers {
   onTelemetry: (telemetry: Telemetry) => void;
+  /** the sensor does not answer, but the puck still says which timers it keeps */
+  onTimers?: (timers: AcTimer[], room?: number) => void;
   onConnection: (state: ConnectionState, error?: string | null) => void;
   /** How the puck is reached now, sent when it changes (real puck only; null while it is not reached). */
   onLink?: (link: PuckLink | null) => void;
@@ -79,7 +82,7 @@ export class MockPuckTransport implements PuckTransport {
   // Learned 10 s after the last press, like the puck: 23, 22 ... 16 on the way to "cool me fast" is one wish, not eight.
   private choice: { at: number; want: number; base: number; temp: number; rh: number; minute: number; target?: number } | null = null;
   private nudge = 0; // "Too cold" / "Too warm", C on the setting, until learned or the plan moves on
-  private acTimer: { at: number; on: boolean } | null = null;   // the family's timer, like the puck's
+  private timers: AcTimer[] = [];   // the family's timers, like the puck's
   private eventUntil = 0;
   private fanSet: 0 | 1 | 2 | 3 = 0; // the family's AC fan choice, 0 = auto
   private lastStep = 0;
@@ -163,14 +166,14 @@ export class MockPuckTransport implements PuckTransport {
     const temp = this.state.temp + (target - this.state.temp) * (this.state.acOn ? 0.08 : 0.04) + Math.sin(now / 18_000) * 0.04;
     this.rh = Math.min(72, Math.max(45, this.rh + Math.sin(now / 24_000) * 0.2));
     this.state = { ...this.state, temp: Number(Math.min(34, Math.max(16, temp)).toFixed(1)), humidity: Math.round(this.rh), ts: now };
-    if (this.acTimer && now >= this.acTimer.at) {
-      this.acWanted = this.acTimer.on;
-      this.acTimer = null;
+    while (this.timers.length && now >= this.timers[0].at) {
+      this.acWanted = this.timers[0].on;
+      this.timers = this.timers.slice(1);
       this.step();
     }
     // the simulated room cools within minutes, so the end of a fast cooling is checked on every tick
     if (now - this.lastStep >= 60_000 || (this.state.puckMode === 'COOL_FAST' && this.state.temp <= (this.state.wish ?? 24) + 0.3)) this.step();
-    this.state = { ...this.state, timerAt: this.acTimer?.at, timerOn: this.acTimer?.on };
+    this.state = { ...this.state, timers: this.timers };
     if (this.online) this.handlers?.onTelemetry({ ...this.state });
   }
 
@@ -216,9 +219,12 @@ export class MockPuckTransport implements PuckTransport {
     } else if (cmd.type === 'PROFILE_CLEAR') {
       this.profile = null;
     } else if (cmd.type === 'TIMER') {
-      if (cmd.inMin >= 1 && cmd.inMin <= 24 * 60) this.acTimer = { at: Date.now() + cmd.inMin * 60_000, on: cmd.on };
+      const more = 'list' in cmd ? cmd.list.map(([at, on]) => ({ at: at * 1000, on: on === 1 })) : [{ at: Date.now() + cmd.inMin * 60_000, on: cmd.on }];
+      this.timers = withTimers(this.timers, more) ?? this.timers;
+      this.state = { ...this.state, timers: this.timers };
     } else if (cmd.type === 'TIMER_CANCEL') {
-      this.acTimer = null;
+      this.timers = cmd.at ? this.timers.filter((x) => !cmd.at?.includes(Math.round(x.at / 1000))) : [];
+      this.state = { ...this.state, timers: this.timers };
     } else if (cmd.type === 'EVENT_REPLY') {
       // like a real DISCOM request: on until 12:45 AM, the comfort rules decide when it counts (6:30 PM to midnight)
       const m = minuteOfDay(Date.now());
@@ -381,7 +387,10 @@ export class MqttPuckTransport implements PuckTransport {
             const row = (data as { save?: unknown } | null)?.save;
             if (row) void this.saveForPuck(row);
             if (isPuckTelemetry(data)) this.takeReading(data, false);
-            else this.emitConnection(); // there, only its sensor has nothing to say
+            else {
+              this.takeNote(data);
+              this.emitConnection(); // there, only its sensor has nothing to say
+            }
           },
           onUp: (up) => {
             if (!up) return this.emitConnection();
@@ -404,6 +413,17 @@ export class MqttPuckTransport implements PuckTransport {
     if (!hi) return;
     this.line?.command(hi);
     if (this.client?.connected) this.client.publish(topics.cmd(topicId(this.drDevice)), hi, { qos: 0 });
+  }
+
+  /** No reading, but (firmware 1.7.3+) the commands it carried out and its timers: a tap still counts without a sensor. */
+  private takeNote(data: unknown) {
+    const note = (data ?? {}) as { ack?: unknown; timers?: unknown; room?: unknown };
+    if (Array.isArray(note.ack)) {
+      this.confirms = true;
+      this.retry.confirmed(note.ack);
+    }
+    const timers = readTimers(note.timers);
+    if (timers) this.handlers?.onTimers?.(timers, typeof note.room === 'number' ? note.room : undefined);
   }
 
   /** One reading from the puck, from the cloud or the direct link: the same handling for both. */
@@ -459,6 +479,7 @@ export class MqttPuckTransport implements PuckTransport {
       if (answer === 'reading') this.takeReading(data, false);
       else {
         // the puck is there, only its sensor has nothing to say
+        this.takeNote(data);
         this.emitConnection();
       }
     } catch {
@@ -646,7 +667,8 @@ export class MqttPuckTransport implements PuckTransport {
             if (!packet?.retain) this.heardAt = Date.now();
             const data = JSON.parse(text) as { save?: unknown } | null;
             if (data?.save) void this.saveForPuck(data.save);
-            this.takeReading(data, !!packet?.retain);
+            if (isPuckTelemetry(data)) this.takeReading(data, !!packet?.retain);
+            else if (!packet?.retain) this.takeNote(data);
           } else if (topic === topics.dr(FEEDER_ID)) {
             const dr = text ? (JSON.parse(text) as DrMessage) : null;
             this.takeGridRequest(dr);

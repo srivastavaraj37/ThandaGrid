@@ -3,7 +3,7 @@ import type { Telemetry } from './types';
 export type FanSpeed = 0 | 1 | 2 | 3;
 
 /** What the family teaches once, with the remote's fan button. The puck uses each speed with every temperature. */
-export const FAN_SPEEDS: readonly FanSpeed[] = [0, 2, 3];
+export const FAN_SPEEDS: readonly FanSpeed[] = [0, 1, 2, 3];
 
 const has = (mask: number | undefined, f: number) => (((mask ?? 0) >> f) & 1) === 1;
 
@@ -14,10 +14,6 @@ export const canSendFan = (t: Telemetry, f: number) =>
   f === 0 ||
   t.fanCtl === 2 ||
   (t.fanCtl === 1 && (has(t.fanReady, f) || ((f === 1 ? t.fanLow : f === 3 ? t.fanHigh : undefined) ?? []).includes(t.setTemp)));
-
-/** The speeds shown on Home. Low is there only when the puck can send it: it is not one of the three taught. */
-export const fanChoices = (t: Telemetry): FanSpeed[] =>
-  t.fanCtl === 1 ? (canSendFan(t, 1) || t.fanSaved === undefined ? [0, 1, 2, 3] : [0, 2, 3]) : [0, 1, 2, 3];
 
 /** The puck's automatic fan (firmware tg_fan.h), for the demo puck. */
 export function autoFan(mode: string | undefined, above: number, humidity: number): 0 | 1 | 2 | 3 {

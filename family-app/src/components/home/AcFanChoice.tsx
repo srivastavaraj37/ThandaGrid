@@ -1,10 +1,11 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import { Button } from '@/components/ui/Button';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { T } from '@/components/ui/T';
 import { useTranslation, type TranslationKey } from '@/i18n';
-import { canSendFan, fanChoices } from '@/lib/acFan';
+import { canSendFan, FAN_SPEEDS } from '@/lib/acFan';
 import { haptic } from '@/lib/haptics';
 import { FAN_HREF } from '@/lib/routes';
 import type { Telemetry } from '@/lib/types';
@@ -13,13 +14,16 @@ import { useApp } from '@/state/AppProvider';
 import { spacing } from '@/theme';
 
 type Speed = '0' | '1' | '2' | '3';
+const NAMES: Record<Speed, TranslationKey> = { '0': 'home.fanAuto', '1': 'home.fanLow', '2': 'home.fanMedium', '3': 'home.fanHigh' };
+/** what the fan key on Home shows */
+export const fanName = (telemetry: Telemetry): TranslationKey => NAMES[String(telemetry.fanSet ?? 0) as Speed];
 const SHOW_ASKED_MS = 6000;
 
 /**
- * The AC's own fan, beside the temperature. Auto lets the puck choose; a speed stays until the family picks Auto or uses
+ * The AC's own fan, one tap from the remote. Auto lets the puck choose; a speed stays until the family picks Auto or uses
  * their remote. With a taught remote the fan speeds are taught once; a speed not taught yet opens that page.
  */
-export function AcFanRow({ telemetry }: { telemetry: Telemetry }) {
+export function AcFanChoice({ telemetry, onLeave }: { telemetry: Telemetry; onLeave: () => void }) {
   const { t } = useTranslation();
   const { fanCommand } = useApp();
   const now = useNow(1000);
@@ -32,10 +36,12 @@ export function AcFanRow({ telemetry }: { telemetry: Telemetry }) {
   const sent = telemetry.acFan ?? 0;
   const taughtHere = canSendFan(telemetry, Number(shown));
 
-  const names: Record<Speed, TranslationKey> = { '0': 'home.fanAuto', '1': 'home.fanLow', '2': 'home.fanMedium', '3': 'home.fanHigh' };
-  const options = fanChoices(telemetry).map((f) => ({ value: String(f) as Speed, label: t(names[String(f) as Speed]) }));
+  const options = FAN_SPEEDS.map((f) => ({ value: String(f) as Speed, label: t(NAMES[String(f) as Speed]) }));
 
-  const teach = (f: Speed) => router.push(`${FAN_HREF as string}?f=${f}` as typeof FAN_HREF);
+  const teach = (f?: Speed) => {
+    onLeave(); // the sheet would stay on top of the page it opens
+    router.push((f === undefined ? FAN_HREF : `${FAN_HREF as string}?f=${f}`) as typeof FAN_HREF);
+  };
   const choose = (f: Speed) => {
     if (!canSendFan(telemetry, Number(f))) return teach(f);
     setAsked({ f, at: Date.now() });
@@ -55,17 +61,17 @@ export function AcFanRow({ telemetry }: { telemetry: Telemetry }) {
 
   return (
     <View style={styles.root}>
-      <View style={styles.text}>
-        <T variant="section">{t('home.acFan')}</T>
-        {caption ? (
-          <T variant="caption" tone="muted" accessibilityLiveRegion="polite">
-            {t(caption)}
-          </T>
-        ) : null}
-      </View>
+      {caption ? (
+        <T variant="body" tone="muted" accessibilityLiveRegion="polite">
+          {t(caption)}
+        </T>
+      ) : null}
       <View pointerEvents={usable ? 'auto' : 'none'} style={usable ? undefined : styles.off} accessibilityElementsHidden={!usable}>
         <SegmentedControl options={options} value={shown} onChange={choose} accessibilityLabel={t('home.acFan')} />
       </View>
+      {known === 1 && taughtHere ? (
+        <Button label={t('fan.open')} variant="text" onPress={() => teach()} />
+      ) : null}
       {usable && !taughtHere ? (
         <Pressable
           onPress={() => {
@@ -88,8 +94,7 @@ export function AcFanRow({ telemetry }: { telemetry: Telemetry }) {
 }
 
 const styles = StyleSheet.create({
-  root: { paddingVertical: spacing.xs, gap: spacing.sm },
-  text: { gap: 2 },
+  root: { gap: spacing.md, paddingBottom: spacing.xs },
   off: { opacity: 0.4 },
   link: { minHeight: 32, justifyContent: 'center' },
 });

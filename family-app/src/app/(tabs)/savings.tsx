@@ -1,69 +1,92 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { Clock, Info, Leaf, Zap } from 'lucide-react-native';
 import { StyleSheet, View } from 'react-native';
-import { radii, spacing, typeScale, type Palette, useThemedStyles } from '@/theme';
+import { radii, spacing, type Palette, useThemedStyles } from '@/theme';
 import { useTranslation } from '@/i18n';
 import { LOCALES } from '@/i18n/translate';
-import { CO2_KG_PER_KWH, savingsEstimate } from '@/lib/savingsModel';
+import { type AcHour, OWN_NIGHTS, ownSavings, PRICE } from '@/lib/ownSavings';
+import { puckOf, roomOf } from '@/lib/rooms';
+import { useNow } from '@/lib/useNow';
+import { CO2_KG_PER_KWH, demoSavings } from '@/lib/savingsModel';
+import { fetchHours, keptHours } from '@/services/savings';
+import { useApp } from '@/state/AppProvider';
 import { Screen } from '@/components/layout/Screen';
 import { SavingsChart } from '@/components/savings/SavingsChart';
+import { BottomSheet } from '@/components/ui/BottomSheet';
+import { ListGroup, ListRow } from '@/components/ui/List';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { T } from '@/components/ui/T';
 
-type Range = 'season' | 'week';
+type Range = 'day' | 'week' | 'summer';
 
 export default function SavingsScreen() {
   const styles = useThemedStyles(makeStyles);
   const { t, language } = useTranslation();
-  const est = useMemo(() => savingsEstimate(), []);
-  const [range, setRange] = useState<Range>('season');
+  const { device, settings } = useApp();
+  const demo = settings.mockMode;
+  const puck = puckOf(device);
+  const room = roomOf(device);
+  const key = `${puck}|${room}`;
+  const [loaded, setLoaded] = useState<{ key: string; hours: AcHour[] | null; } | null>(null);
+  const [range, setRange] = useState<Range>('day');
   const [selected, setSelected] = useState<number | null>(null);
+  const [howOpen, setHowOpen] = useState(false);
   const locale = LOCALES[language];
 
-  const monthName = (i: number) =>
-    new Date(2026, 3 + i, 15).toLocaleDateString(locale, { month: 'short' });
+  // read again each time the page is opened
+  useFocusEffect(
+    useCallback(() => {
+      if (demo) return;
+      let here = true;
+      void fetchHours(puck, room).then((hours) => here && setLoaded({ key, hours }));
+      return () => {
+        here = false;
+      };
+    }, [demo, puck, room, key]),
+  );
+  const answer = loaded?.key === key ? loaded : null;
+  const hours = answer?.hours ?? keptHours(puck, room);
+  const now = useNow(5 * 60_000);
+  const own = useMemo(() => (demo ? demoSavings() : ownSavings(hours ?? [], now, device.ac)), [demo, hours, now, device.ac]);
 
-  // Season: one point per month. One week: real Delhi weather, each day's saving from the model.
-  const week = est.week.map((d) => new Date(`${d.date}T12:00:00`));
-  const values = range === 'season' ? est.monthlyRs : est.week.map((d) => d.rs);
-  const labels =
-    range === 'season'
-      ? est.months.map((_, i) => monthName(i))
-      : week.map((d) => d.toLocaleDateString(locale, { weekday: 'short' }));
-  const total = range === 'season' ? est.seasonRs : est.weekRs;
-  const energy = range === 'season' ? est.seasonKwhSaved : est.weekKwhSaved;
-  const hours = range === 'season' ? est.hotHours : est.weekHotHours;
+  const shown = own[range];
+  const values = shown.points.map((p) => Math.round(p.rs * 10) / 10);
+  const labels = shown.points.map((p) => {
+    const d = new Date(p.at);
+    if (range === 'day') return d.toLocaleTimeString(locale, { hour: 'numeric', hour12: true }).toUpperCase();
+    return d.toLocaleDateString(locale, range === 'week' ? { weekday: 'short' } : { month: 'short' });
+  });
+  // nothing was read, and nothing is known from before: then no number is shown as if it were one
+  const missing = !demo && hours === null && range !== 'summer';
+  const total = Math.round(shown.rs);
+  const line = missing
+    ? answer ? t('savings.notReached') : ' '
+    : range === 'summer'
+      ? t(own.nights >= OWN_NIGHTS ? 'savings.ownSummer' : 'savings.typicalSummer')
+      : shown.hours === 0
+        ? t('savings.notYet')
+        : t(range === 'day' ? 'savings.ownDay' : 'savings.ownWeek');
+  const periodName = t(range === 'day' ? 'savings.today' : range === 'week' ? 'savings.week' : 'savings.summer');
+  const units = (n: number) => `${Math.abs(n) < 10 ? n.toFixed(1) : Math.round(n)} kWh`;
 
   return (
     <Screen scroll>
-      <View>
-        <View style={styles.totalRow}>
-          <T
-            variant="display"
-            style={styles.total}
-            accessibilityLabel={t('savings.totalA11y', {
-              value: total,
-              period: range === 'season' ? t('savings.season') : t('savings.oneWeek'),
-            })}>
-            ₹{total}
-          </T>
+      <View style={styles.page}>
+        <View style={styles.head}>
+          <T variant="title">{t('tabs.savings')}</T>
           <View style={styles.badge}>
             <T variant="caption" tone="muted" style={styles.badgeText}>
-              {t('savings.simulated').toUpperCase()}
+              {t(demo ? 'savings.simulated' : 'savings.dayBadge').toUpperCase()}
             </T>
           </View>
         </View>
-        <T variant="body" tone="muted">
-          {range === 'season'
-            ? t('savings.savedThisSeason')
-            : t('savings.savedOneWeek')}
-        </T>
-      </View>
 
-      <View style={styles.range}>
         <SegmentedControl
           options={[
-            { value: 'season', label: t('savings.season') },
-            { value: 'week', label: t('savings.oneWeek') },
+            { value: 'day', label: t('savings.today') },
+            { value: 'week', label: t('savings.week') },
+            { value: 'summer', label: t('savings.summer') },
           ]}
           value={range}
           onChange={(next) => {
@@ -72,81 +95,71 @@ export default function SavingsScreen() {
           }}
           accessibilityLabel={t('savings.periodLabel')}
         />
+
+        <View style={styles.card}>
+          <T
+            variant="display"
+            style={styles.total}
+            accessibilityLabel={t('savings.totalA11y', {
+              value: total,
+              period: periodName,
+            })}>
+            ₹{missing ? '–' : total}
+          </T>
+          {/* a tapped day takes the place of this line, so nothing moves */}
+          <T variant="caption" tone={selected === null ? 'muted' : 'blue'} style={styles.line} accessibilityLiveRegion="polite">
+            {selected === null ? line : t('savings.dayValue', { value: values[selected], day: labels[selected] })}
+          </T>
+          <SavingsChart
+            values={values.map((v) => Math.max(0, v))}
+            labels={range === 'day' ? labels.map((l, i) => (i % 2 ? '' : l)) : labels}
+            selected={selected}
+            onSelect={setSelected}
+            accessibilityLabelFor={(index) => t('savings.pointA11y', { day: labels[index], value: values[index] })}
+          />
+        </View>
+
+        <ListGroup>
+          <ListRow Icon={Zap} title={t('savings.energySaved')} value={missing ? '–' : units(shown.units)} />
+          <ListRow Icon={Leaf} title={t('savings.co2Avoided')} value={missing ? '–' : `${(shown.units * CO2_KG_PER_KWH).toFixed(shown.units < 10 ? 1 : 0)} kg`} />
+          <ListRow Icon={Clock} title={t('savings.acHours')} value={missing ? '–' : t('savings.hoursValue', { value: Math.round(shown.hours) })} />
+        </ListGroup>
+
+        <ListGroup>
+          <ListRow Icon={Info} title={t('savings.how')} note={t(demo ? 'savings.short' : 'savings.ownShort')} onPress={() => setHowOpen(true)} />
+        </ListGroup>
       </View>
 
-      <View style={styles.selection}>
-        {selected !== null ? (
-          <T variant="caption" tone="blue">
-            {t('savings.dayValue', { value: values[selected], day: labels[selected] })}
-            {range === 'week'
-              ? ` · ${t('savings.dayTemps', { max: Math.round(est.week[selected].max), min: Math.round(est.week[selected].min) })}`
-              : ''}
+      <BottomSheet visible={howOpen} onClose={() => setHowOpen(false)} title={t('savings.how')} closeLabel={t('common.close')}>
+        <T variant="body" tone="muted">
+          {t(demo ? 'savings.modelNote' : 'savings.ownNote')}
+        </T>
+        {demo ? null : (
+          <T variant="body" tone="muted">
+            {t('savings.ownUnits', { price: PRICE })}
           </T>
-        ) : null}
-      </View>
-
-      <SavingsChart
-        values={values}
-        labels={labels}
-        notes={range === 'week' ? est.week.map((d) => `${Math.round(d.max)}°`) : undefined}
-        selected={selected}
-        onSelect={setSelected}
-        accessibilityLabelFor={(index) => t('savings.pointA11y', { day: labels[index], value: values[index] })}
-      />
-
-      <View style={styles.stats}>
-        <View style={styles.stat}>
-          <T variant="section">{energy < 10 ? energy.toFixed(1) : Math.round(energy)} kWh</T>
-          <T variant="caption" tone="muted">
-            {t('savings.energySaved')}
-          </T>
-        </View>
-        <View style={styles.stat}>
-          <T variant="section">{t('savings.hoursValue', { value: Math.round(hours) })}</T>
-          <T variant="caption" tone="muted">
-            {t('savings.hoursAbove')}
-          </T>
-        </View>
-        <View style={styles.stat}>
-          <T variant="section">{Math.round(energy * CO2_KG_PER_KWH)} kg</T>
-          <T variant="caption" tone="muted">
-            {t('savings.co2Avoided')}
-          </T>
-        </View>
-      </View>
-
-      <T variant="caption" tone="faint" style={styles.note}>
-        {range === 'week' ? `${t('savings.weekNote')} ` : ''}
-        {t('savings.modelNote')} {t('savings.co2Source')}
-      </T>
+        )}
+        <T variant="body" tone="muted">
+          {t('savings.co2Source')}
+        </T>
+      </BottomSheet>
     </Screen>
   );
 }
 
 const makeStyles = (colors: Palette) => StyleSheet.create({
-  totalRow: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.sm },
-  total: {
-    fontSize: typeScale.display,
-    lineHeight: 54,
-    letterSpacing: -1.5,
-  },
+  page: { gap: spacing.md },
+  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+  card: { backgroundColor: colors.creamLight, borderRadius: radii.section - 4, paddingVertical: spacing.lg, paddingHorizontal: spacing.sm },
+  total: { fontSize: 56, lineHeight: 64, letterSpacing: -2, paddingHorizontal: spacing.sm },
+  line: { minHeight: 40, paddingHorizontal: spacing.sm },
   badge: {
-    marginBottom: 10,
     borderWidth: 1,
     borderStyle: 'dashed',
     borderColor: colors.ink40,
-    borderRadius: radii.chip,
-    paddingHorizontal: spacing.xs,
-    paddingVertical: 2,
+    borderRadius: radii.pill,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 3,
   },
-  badgeText: { letterSpacing: 0.8 },
-  range: { marginTop: spacing.md },
-  selection: { height: 20, justifyContent: 'flex-end', marginTop: spacing.lg },
-  stats: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    marginTop: spacing.xl,
-  },
-  stat: { flex: 1, gap: spacing.xxs },
-  note: { marginTop: spacing.xl },
+  badgeText: { fontSize: 11, lineHeight: 15, letterSpacing: 0.8 },
 });

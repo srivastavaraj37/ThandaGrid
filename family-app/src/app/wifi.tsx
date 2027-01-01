@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { router, type Href } from 'expo-router';
-import { ChevronLeft, ChevronRight, House, Plus, Smartphone } from 'lucide-react-native';
+import { ChevronRight, House, Plus, Smartphone } from 'lucide-react-native';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { radii, spacing, type Palette, useThemedStyles, useColors } from '@/theme';
 import { haptic } from '@/lib/haptics';
@@ -11,6 +11,7 @@ import { Screen } from '@/components/layout/Screen';
 import { BottomSheet } from '@/components/ui/BottomSheet';
 import { Button } from '@/components/ui/Button';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
+import { BackButton } from '@/components/ui/BackButton';
 import { T } from '@/components/ui/T';
 import { TextField } from '@/components/ui/TextField';
 
@@ -90,12 +91,7 @@ export default function WifiNetworksScreen() {
 
   return (
     <Screen tabBar={false}>
-      <Pressable onPress={() => router.back()} accessibilityRole="button" accessibilityLabel={t('common.back')} hitSlop={12} style={styles.back}>
-        <ChevronLeft size={22} strokeWidth={1.75} color={colors.blueDeep} />
-        <T variant="caption" tone="blue">
-          {t('common.back')}
-        </T>
-      </Pressable>
+      <BackButton />
 
       <View style={styles.titleBlock}>
         <T variant="title">{t('wifi.title')}</T>
@@ -297,7 +293,6 @@ function AddNetwork({ nets, kindOptions, onAdd, onDone }: AddNetworkProps) {
 
 const makeStyles = (colors: Palette) =>
   StyleSheet.create({
-    back: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, alignSelf: 'flex-start', minHeight: 44 },
     titleBlock: { marginTop: spacing.md, gap: spacing.xxs },
     listScroll: { flex: 1, marginTop: spacing.lg },
     listContent: { gap: spacing.xs, paddingBottom: spacing.md },
@@ -305,10 +300,10 @@ const makeStyles = (colors: Palette) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: spacing.md,
-      minHeight: 72,
+      minHeight: 76,
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.sm,
-      borderRadius: radii.control,
+      borderRadius: radii.section - 4,
       backgroundColor: colors.creamLight,
     },
     rowActive: { backgroundColor: colors.blueSoft },

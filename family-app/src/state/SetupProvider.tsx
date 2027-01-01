@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
+import type { AcInfo } from '@/lib/ownSavings';
 
 interface SetupValues {
   deviceId: string | null;
@@ -16,6 +17,8 @@ interface SetupValues {
   addingRoom: boolean;
   /** the room number on the puck this setup teaches (null = not chosen yet) */
   room: number | null;
+  /** what they told about the AC; null = skipped */
+  ac: AcInfo | null;
 }
 
 interface SetupContextValue extends SetupValues {
@@ -27,6 +30,7 @@ interface SetupContextValue extends SetupValues {
   markDemo: () => void;
   markAddingRoom: () => void;
   setRoom: (room: number) => void;
+  setAc: (ac: AcInfo | null) => void;
 }
 
 const INITIAL: SetupValues = {
@@ -40,6 +44,7 @@ const INITIAL: SetupValues = {
   usedDemo: false,
   addingRoom: false,
   room: null,
+  ac: null,
 };
 
 const SetupContext = createContext<SetupContextValue | null>(null);
@@ -73,6 +78,7 @@ export function SetupProvider({ children }: { children: ReactNode }) {
   const markDemo = useCallback(() => setValues((v) => ({ ...v, usedDemo: true })), []);
   const markAddingRoom = useCallback(() => setValues((v) => ({ ...v, addingRoom: true })), []);
   const setRoom = useCallback((room: number) => setValues((v) => ({ ...v, room })), []);
+  const setAc = useCallback((ac: AcInfo | null) => setValues((v) => ({ ...v, ac })), []);
 
   const value = useMemo<SetupContextValue>(
     () => ({
@@ -85,8 +91,9 @@ export function SetupProvider({ children }: { children: ReactNode }) {
       markDemo,
       markAddingRoom,
       setRoom,
+      setAc,
     }),
-    [values, setDevice, setConnection, setWifi, setRemote, setTestPassed, markDemo, markAddingRoom, setRoom],
+    [values, setDevice, setConnection, setWifi, setRemote, setTestPassed, markDemo, markAddingRoom, setRoom, setAc],
   );
 
   return <SetupContext.Provider value={value}>{children}</SetupContext.Provider>;

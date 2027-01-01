@@ -1,3 +1,4 @@
+import { Check } from 'lucide-react-native';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { BackHandler, Pressable, StyleSheet, View } from 'react-native';
 import { remoteErrorKey } from '@/components/setup/errorKeys';
@@ -15,7 +16,7 @@ import {
   watchRemoteSignals,
 } from '@/services/puckSetup';
 import type { LinkState } from '@/lib/bleLink';
-import { radii, spacing, type Palette, useThemedStyles } from '@/theme';
+import { radii, spacing, type Palette, useColors, useThemedStyles } from '@/theme';
 
 // For an AC brand the puck cannot read: the family presses their own remote for power on, each temperature
 // and power off, and the puck stores each signal. After that the puck can set any taught temperature.
@@ -41,6 +42,7 @@ const RULE_TEMPS = [23, 24, 25, 26, 27];
 
 export function TeachRemote({ puckId, onDone, onBack, skip, keep = false }: Props) {
   const { t } = useTranslation();
+  const colors = useColors();
   const styles = useThemedStyles(makeStyles);
   const [step, setStep] = useState<Step>('on');
   const [temp, setTemp] = useState(MIN_C);
@@ -49,6 +51,8 @@ export function TeachRemote({ puckId, onDone, onBack, skip, keep = false }: Prop
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  // good news (saved, connected again) is green with a tick; red is only for a problem
+  const [good, setGood] = useState<string | null>(null);
   const [odd, setOdd] = useState<number[]>([]); // saved, but their signal differs from the other temperatures
   const [warnedFew, setWarnedFew] = useState(false);
   const [link, setLink] = useState<LinkState>('back'); // the connection to the puck: 'lost' while it is opened again
@@ -68,7 +72,8 @@ export function TeachRemote({ puckId, onDone, onBack, skip, keep = false }: Prop
         if (again) {
           setLearned(start.have);
           setFresh(false);
-          setNote(t('setup.teachLinkBack'));
+          setNote(null);
+          setGood(t('setup.teachLinkBack'));
         } else if (start.have.length > 0) {
           setLearned(start.have);
           setTemp(RULE_TEMPS.find((c) => !start.have.includes(c)) ?? MIN_C);
@@ -80,6 +85,7 @@ export function TeachRemote({ puckId, onDone, onBack, skip, keep = false }: Prop
           () => {
             setFresh(true);
             setNote(null);
+            setGood(null);
             haptic.tap();
           },
           controller.signal,
@@ -114,6 +120,7 @@ export function TeachRemote({ puckId, onDone, onBack, skip, keep = false }: Prop
       actionRef.current = controller;
       setBusy(true);
       setNote(null);
+      setGood(null);
       try {
         const result = await teachSlot(puckId, slot, controller.signal);
         if (controller.signal.aborted) return;
@@ -146,6 +153,7 @@ export function TeachRemote({ puckId, onDone, onBack, skip, keep = false }: Prop
     actionRef.current = controller;
     setBusy(true);
     setNote(null);
+    setGood(null);
     try {
       // Every temperature was already checked when it was saved, so finishing never sends the family back.
       const result = await teachDone(puckId, true, controller.signal);
@@ -169,6 +177,7 @@ export function TeachRemote({ puckId, onDone, onBack, skip, keep = false }: Prop
     actionRef.current?.abort();
     setBusy(false);
     setNote(null);
+    setGood(null);
     setWarnedFew(false);
     if (step === 'on') onBack();
     else setStep(step === 'off' ? 'temp' : 'on');
@@ -200,6 +209,13 @@ export function TeachRemote({ puckId, onDone, onBack, skip, keep = false }: Prop
             <T variant="caption" tone="peach" accessibilityLiveRegion="polite">
               {note}
             </T>
+          ) : good ? (
+            <View style={styles.good}>
+              <Check size={18} strokeWidth={2.25} color={colors.blueDeep} />
+              <T variant="caption" tone="blue" style={styles.goodText} accessibilityLiveRegion="polite">
+                {good}
+              </T>
+            </View>
           ) : null}
           {link === 'gone' ? (
             <Button
@@ -208,6 +224,7 @@ export function TeachRemote({ puckId, onDone, onBack, skip, keep = false }: Prop
               onPress={() => {
                 setLink('lost');
                 setNote(null);
+                setGood(null);
                 setAttempt((value) => value + 1);
               }}
             />
@@ -240,10 +257,11 @@ export function TeachRemote({ puckId, onDone, onBack, skip, keep = false }: Prop
                       setNote(t('setup.teachCheck', { temps: oddNow.join(', ') }));
                       if (next !== undefined) setTemp(next);
                     } else if (next !== undefined) {
-                      setNote(t('setup.teachSaved', { temp }));
+                      setGood(t('setup.teachSaved', { temp }));
                       setTemp(next);
                     } else {
                       setNote(null);
+                      setGood(null);
                       setStep('off');
                     }
                   })
@@ -255,7 +273,7 @@ export function TeachRemote({ puckId, onDone, onBack, skip, keep = false }: Prop
                     ? t('setup.teachFinishAnyway')
                     : t('setup.teachFinishCount', { count: learned.length })
                 }
-                variant="peach"
+                variant="quiet"
                 fullWidth
                 disabled={busy || !linked || learned.length === 0}
                 onPress={() => {
@@ -266,6 +284,7 @@ export function TeachRemote({ puckId, onDone, onBack, skip, keep = false }: Prop
                     return;
                   }
                   setNote(null);
+                  setGood(null);
                   setStep('off');
                 }}
               />
@@ -303,7 +322,8 @@ export function TeachRemote({ puckId, onDone, onBack, skip, keep = false }: Prop
         </View>
       }>
       <View style={styles.waiting}>
-        <WaitingPulse tone="peach" label={title} />
+        {/* smaller beside the temperatures, so Save and its answer stay close */}
+        <WaitingPulse size={step === 'temp' ? 72 : undefined} label={title} />
         <T
           variant="body"
           tone={fresh ? 'blue' : 'muted'}
@@ -324,6 +344,7 @@ export function TeachRemote({ puckId, onDone, onBack, skip, keep = false }: Prop
                     haptic.tap();
                     setTemp(value);
                     setNote(null);
+                    setGood(null);
                   }}
                   accessibilityRole="button"
                   accessibilityState={{ selected: value === temp }}
@@ -367,6 +388,8 @@ const makeStyles = (colors: Palette) =>
     waiting: { alignItems: 'center', gap: spacing.lg, paddingTop: spacing.lg },
     status: { textAlign: 'center' },
     footer: { gap: spacing.sm },
+    good: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, padding: spacing.sm, borderRadius: radii.control, backgroundColor: colors.blueSoft },
+    goodText: { flex: 1 },
     grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: spacing.sm },
     chip: {
       minWidth: 58,
@@ -379,9 +402,9 @@ const makeStyles = (colors: Palette) =>
       borderColor: colors.ink20,
       backgroundColor: colors.creamLight,
     },
-    chipNeeded: { backgroundColor: colors.peachSoft, borderColor: colors.peach },
+    chipNeeded: { borderColor: colors.ink60 },
     chipSaved: { backgroundColor: colors.blue, borderColor: colors.blue },
     chipSavedText: { color: colors.onBlue },
     chipOdd: { backgroundColor: colors.peachSoft, borderColor: colors.peachDeep },
-    chipSelected: { borderColor: colors.peachDeep, borderWidth: 3 },
+    chipSelected: { borderColor: colors.ink, borderWidth: 3 },
   });

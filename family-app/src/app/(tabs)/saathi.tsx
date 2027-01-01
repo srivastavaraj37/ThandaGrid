@@ -1,4 +1,5 @@
-import { DEFAULT_CONFIG, helpSetFor, peakSetFor } from '@/lib/tg-logic';
+import { helpSet, planBlocks } from '@/lib/dayPlan';
+import { DEFAULT_CONFIG, peakSetFor } from '@/lib/tg-logic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -13,18 +14,22 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from 'expo-router';
-import { AlertTriangle, AudioLines, MessageCircle, Mic, Send, ShieldCheck, Volume2 } from 'lucide-react-native';
-import { radii, spacing, type Palette, useThemedStyles, useColors } from '@/theme';
+import { AlertTriangle, AudioLines, ChevronRight, Mic, Send, Volume2 } from 'lucide-react-native';
+import { fontFamily, radii, spacing, type Palette, useThemedStyles, useColors } from '@/theme';
 import { useApp } from '@/state/AppProvider';
 import { puckView } from '@/lib/liveState';
-import { useTranslation } from '@/i18n';
+import { haptic } from '@/lib/haptics';
+import { useTranslation, type TranslationKey } from '@/i18n';
 import { LOCALES, translate } from '@/i18n/translate';
 import { KeyboardAvoid, useKeyboardOpen } from '@/components/layout/KeyboardAvoid';
 import { useTabBarSpace } from '@/lib/useTabBarSpace';
 import { apiUrl } from '@/lib/config';
 import { formatClock, toDisplayTemp } from '@/lib/format';
 import { explainPuck } from '@/lib/puckExplain';
-import { savingsEstimate } from '@/lib/savingsModel';
+import { OWN_NIGHTS, ownSavings } from '@/lib/ownSavings';
+import { puckOf, roomOf } from '@/lib/rooms';
+import { demoSavings } from '@/lib/savingsModel';
+import { keptHours } from '@/services/savings';
 import { useNow } from '@/lib/useNow';
 import { useMic } from '@/lib/useMic';
 import { TalkAudio } from '@/lib/talkAudio';
@@ -34,9 +39,12 @@ import { languageOf } from '@/lib/voiceTurn';
 import { transcribeRecording } from '@/services/transcribe';
 import { playVoice, stopVoice } from '@/services/voice';
 import { DictationBar } from '@/components/saathi/DictationBar';
+import { LiveWave } from '@/components/saathi/LiveWave';
 import { TalkPanel } from '@/components/saathi/TalkPanel';
+import { PressableScale } from '@/components/ui/PressableScale';
 import { T } from '@/components/ui/T';
-import { readAction, timerClock, timerMinutes, type SaathiAction } from '@/lib/saathiAction';
+import { readAction, type SaathiAction } from '@/lib/saathiAction';
+import { timerRows, timersAt, timersOf, timerTimes, withTimers, type AcTimer } from '@/lib/timers';
 
 /** The mic stays open while Saathi speaks where the phone can do that; a browser takes turns. */
 const useConversation = TalkAudio ? useLiveTalk : useTalk;
@@ -50,7 +58,7 @@ interface Msg {
   unverified?: boolean;
   /** an action Saathi suggests: nothing happens until the family taps Yes */
   action?: SaathiAction;
-  actionState?: 'ask' | 'done' | 'no' | 'notSent';
+  actionState?: 'ask' | 'done' | 'no' | 'notSent' | 'full';
 }
 
 /** Same comfort rules the puck runs, in words, for the facts list. */
@@ -94,6 +102,17 @@ function chatSoFar(msgs: Msg[], room: number): string {
 
 const clockOf = (ms: number) => formatClock(new Date(ms).getHours() * 60 + new Date(ms).getMinutes());
 
+/** Each timer in words; an on and the off after it are one line. names: both, on, off */
+function timerLines(list: AcTimer[], [both, on, off]: [TranslationKey, TranslationKey, TranslationKey], say: ReturnType<typeof useTranslation>['t']): string[] {
+  return timerRows(list).map((r) =>
+    r.on !== undefined && r.off !== undefined
+      ? say(both, { from: clockOf(r.on), to: clockOf(r.off) })
+      : r.on !== undefined
+        ? say(on, { time: clockOf(r.on) })
+        : say(off, { time: clockOf(r.off as number) }),
+  );
+}
+
 export default function SaathiScreen() {
   const colors = useColors();
   const styles = useThemedStyles(makeStyles);
@@ -115,7 +134,7 @@ export default function SaathiScreen() {
     feelFeedback,
     setPower,
     backToPlan,
-    setTimer,
+    addTimers,
     cancelTimer,
   } = useApp();
   const [msgs, setMsgs] = useState<Msg[]>([]);
@@ -133,7 +152,9 @@ export default function SaathiScreen() {
 
   const facts = useMemo(() => {
     const unit = settings.unit === 'fahrenheit' ? 'F' : 'C';
-    const est = savingsEstimate();
+    const hours = settings.mockMode ? null : keptHours(puckOf(device), roomOf(device));
+    const own = settings.mockMode ? demoSavings() : ownSavings(hours ?? [], now, device.ac);
+    const rs = (s: { rs: number; units: number }) => `about Rs ${Math.round(s.rs)} (${s.units.toFixed(1)} units)`;
     const source = settings.mockMode ? 'SIMULATED demo puck (no real device connected)' : 'LIVE from the real ThandaPuck';
     const lines = [`Time now: ${clockOf(now)}`, `Room: ${device.room}`, `Readings below are ${source}.`];
     const noReading = !settings.mockMode && !telemetry.live;
@@ -153,13 +174,16 @@ export default function SaathiScreen() {
       telemetry.overrideUntil && telemetry.overrideUntil > now
         ? `Family's own choice kept until ${clockOf(telemetry.overrideUntil)}`
         : '',
-      telemetry.timerAt && telemetry.timerAt > now
-        ? `Timer set by the family: AC ${telemetry.timerOn ? 'on' : 'off'} at ${clockOf(telemetry.timerAt)}`
-        : 'No timer is set.',
     ];
     const wish = telemetry.wish ?? DEFAULT_CONFIG.startSet;
     const peakRise = toDisplayTemp(peakSetFor(wish), settings.unit) - toDisplayTemp(wish, settings.unit);
     if (!noReading) lines.push(...readings);
+    // the puck keeps the timers also while its sensor is silent
+    lines.push(
+      timersOf(telemetry, now).length > 0
+        ? `Timers set by the family: ${timersOf(telemetry, now).map((x) => `AC ${x.on ? 'on' : 'off'} at ${clockOf(x.at)}`).join(', ')}`
+        : 'No timer is set.',
+    );
     // said outright, so an answer never mixes up the room with the AC's setting, or the morning with the evening peak
     const minute = new Date(now).getHours() * 60 + new Date(now).getMinutes();
     const peak = minute >= plan.peakStart && minute < plan.peakEnd;
@@ -175,18 +199,31 @@ export default function SaathiScreen() {
         lines.push(`Why the AC is at ${toDisplayTemp(telemetry.setTemp, settings.unit)} now: ${translate('english', said.why.key, said.why.params)} ${translate('english', said.next.key, said.next.params)}`);
       }
     }
+    // firmware 1.7.0+: the puck's own plan, the same as on the plan page
+    const dayText = (day: number[]) =>
+      `The puck's plan if nobody changes the AC: ${planBlocks(day).map((b) => `${formatClock(b.start)} to ${formatClock(b.end)} ${toDisplayTemp(b.setC, settings.unit)} °${unit}`).join(', ')}. It is never above ${toDisplayTemp(Math.max(wish, telemetry.care ? 26 : 27), settings.unit)} °${unit}${telemetry.care ? ', because a baby or an older person sleeps here' : ''}, and it learns from what the family does.`;
     lines.push(
-      `The family's own temperature: ${toDisplayTemp(wish, settings.unit)} °${unit} (${telemetry.learnN ? `learned from ${telemetry.learnN} of their choices` : 'the start for a new home, nothing learned yet'}). Evening peak ${formatClock(plan.peakStart)} to ${formatClock(plan.peakEnd)}: ${toDisplayTemp(peakSetFor(wish), settings.unit)} °${unit} (${peakRise === 0 ? 'the same as their own' : `${peakRise} °${unit} above their own`}); back to their own at ${formatClock(23 * 60 + (telemetry.slot ?? 0))}. While helping the grid: ${toDisplayTemp(helpSetFor(wish), settings.unit)} °${unit}. The puck does not control the ceiling fan; a fan on low is only a tip.`,
+      `The family's own temperature: ${toDisplayTemp(wish, settings.unit)} °${unit} (${telemetry.learnN ? `learned from ${telemetry.learnN} of their choices` : 'the start for a new home, nothing learned yet'}). ${telemetry.day && !telemetry.test ? dayText(telemetry.day) : `Evening peak ${formatClock(plan.peakStart)} to ${formatClock(plan.peakEnd)}: ${toDisplayTemp(peakSetFor(wish), settings.unit)} °${unit} (${peakRise === 0 ? 'the same as their own' : `${peakRise} °${unit} above their own`}); back to their own at ${formatClock(23 * 60 + (telemetry.slot ?? 0))}.`} While helping the grid: ${toDisplayTemp(helpSet(wish, telemetry.day, telemetry.care), settings.unit)} °${unit}. The puck does not control the ceiling fan; a fan on low is only a tip.`,
       `DISCOM grid help now: ${activeGridHelp ? `yes, until ${activeGridHelp.untilLabel}` : 'no'}. Grid credits earned so far: ${totalCredits}`,
-      `SIMULATED savings estimate for a summer season: about Rs ${est.seasonRs} (${Math.round(est.seasonKwhSaved)} kWh), compared with the same AC left at 24 °C all night. With the real Delhi weather of 25 to 31 May 2026: about Rs ${est.weekRs} in that week, Rs ${Math.max(...est.week.map((d) => d.rs))} on the best day and Rs ${Math.min(...est.week.map((d) => d.rs))} on the lowest.`,
+      `Savings, an ESTIMATE${settings.mockMode ? ' from a SIMULATED demo home' : ' from what this AC did, against the family\'s own usual setting'}: ${
+        settings.mockMode || hours ? `${rs(own.day)} in the last 24 hours, ${rs(own.week)} in the last 7 days, ` : 'the last days are on the Savings page, '
+      }${rs(own.summer)} expected for the whole summer, April to September${own.nights >= OWN_NIGHTS ? '' : ' (that of a typical home with such an AC, because few nights are counted yet)'}.`,
       'There is no power meter yet, so exact savings for this home are not known.',
     );
     return lines.filter(Boolean).join('\n');
-  }, [telemetry, device.room, settings, plan, activeGridHelp, totalCredits, connection, onlineSince, puckStartingUntil, now]);
+  }, [telemetry, device, settings, plan, activeGridHelp, totalCredits, connection, onlineSince, puckStartingUntil, now]);
 
   useEffect(() => {
-    scrollRef.current?.scrollToEnd({ animated: true });
+    // the first page starts at its top; only a chat follows its newest line
+    if (msgs.length > 0) scrollRef.current?.scrollToEnd({ animated: true });
   }, [msgs, busy]);
+
+  const quietScroll = useRef<() => void>(() => undefined);
+  useEffect(() => {
+    quietScroll.current = () => {
+      if (msgs.length > 0) scrollRef.current?.scrollToEnd({ animated: false });
+    };
+  });
 
   /** Asks Saathi and writes both sides into the chat. Gives the answer back for the voice; null if there is none. */
   const ask = async (question: string, spoken = false): Promise<Msg | null> => {
@@ -207,6 +244,7 @@ export default function SaathiScreen() {
         lang: LANG_CODE[language],
         facts: facts + chatSoFar(msgs, FACTS_MAX - facts.length),
         actions: true,
+        timers: telemetry.timers !== undefined,
         spoken,
         style: talkStyle,
       });
@@ -227,7 +265,12 @@ export default function SaathiScreen() {
       } else if (!res.ok || !data.answer) {
         setMsgs((m) => [...m, { role: 'saathi', text: t('saathi.error'), error: true }]);
       } else {
-        const action = readAction(data.action) ?? undefined;
+        let action = readAction(data.action) ?? undefined;
+        if (action?.kind === 'cancel_timer' && action.times) {
+          // the card names the timers as they are now; none at that time = nothing to cancel, so no card
+          const was = timersAt(timersOf(telemetry, now), action.times);
+          action = was.length > 0 ? { ...action, was } : undefined;
+        }
         const reply: Msg = {
           role: 'saathi',
           text: String(data.answer),
@@ -252,6 +295,18 @@ export default function SaathiScreen() {
     return reply ? { text: reply.say ?? reply.text, written: reply.text, needsTap: reply.action !== undefined } : null;
   });
   const talking = talk.phase !== 'off';
+  // the talk is closed and the chat is back: its newest line is in view
+  useEffect(() => {
+    if (talking) return;
+    const timer = setTimeout(() => quietScroll.current(), 50);
+    return () => clearTimeout(timer);
+  }, [talking]);
+  // the big circle and the round key beside the message box both start the same talk
+  const startTalk = () => {
+    Keyboard.dismiss();
+    setMicNote(null);
+    talk.begin();
+  };
 
   // The mic: what was said goes into the message box, to read (or fix) before sending
   const startDictation = async () => {
@@ -318,9 +373,13 @@ export default function SaathiScreen() {
         else if (a.kind === 'feel') feelFeedback(a.dir);
         else if (a.kind === 'ac') setPower(a.on);
         else if (a.kind === 'plan') backToPlan();
-        else if (a.kind === 'timer') setTimer(timerMinutes(a), a.on);
-        else cancelTimer();
+        else if (a.kind === 'cancel_timer') cancelTimer(a.times && timersAt(timersOf(telemetry, now), a.times).map((x) => x.at));
         state = 'done';
+        if (a.kind === 'timer' || a.kind === 'timers') {
+          const times = timerTimes(a.kind === 'timer' ? [a] : a.list);
+          if (telemetry.timers && !withTimers(timersOf(telemetry, now), times)) state = 'full';
+          else addTimers(times);
+        }
       }
     }
     setMsgs((all) => all.map((x, i) => (i === index ? { ...x, actionState: state } : x)));
@@ -342,13 +401,68 @@ export default function SaathiScreen() {
       case 'plan':
         return say('saathi.actPlan');
       case 'timer':
-        return a.on ? say('saathi.actTimerOn', { time: timerClock(a) }) : say('saathi.actTimerOff', { time: timerClock(a) });
+      case 'timers':
+        return timerLines(timerTimes(a.kind === 'timer' ? [a] : a.list), ['saathi.actTimerBoth', 'saathi.actTimerOn', 'saathi.actTimerOff'], say).join('\n');
       default:
-        return say('saathi.actCancelTimer');
+        if (!a.times) return say(telemetry.timers && telemetry.timers.length > 1 ? 'saathi.actCancelAll' : 'saathi.actCancelTimer');
+        return timerLines(a.was ?? [], ['home.timerBoth', 'home.timerOn', 'home.timerOff'], say)
+          .map((timer) => say('saathi.actCancelOne', { timer }))
+          .join('\n');
     }
   };
 
   const speak = (text: string) => playVoice(text, locale);
+
+  /** What the family has to see of an answer, in the chat and during a talk: the Yes or No for the AC, and a warning */
+  const needsEyes = (m: Msg, i: number) => (
+    <>
+      {m.action ? (
+        <View style={styles.actionCard}>
+          <T variant="body">{actionText(m.action, cardText(m.text))}</T>
+          {m.actionState === 'ask' ? (
+            <View style={styles.actionRow}>
+              <Pressable
+                onPress={() => answerAction(i, true)}
+                accessibilityRole="button"
+                style={({ pressed }) => [styles.actionYes, pressed && styles.pressed]}>
+                <T variant="body" style={styles.userText}>
+                  {cardText(m.text)('saathi.actYes')}
+                </T>
+              </Pressable>
+              <Pressable
+                onPress={() => answerAction(i, false)}
+                accessibilityRole="button"
+                style={({ pressed }) => [styles.actionNo, pressed && styles.pressed]}>
+                <T variant="body" tone="blue">
+                  {cardText(m.text)('saathi.actNo')}
+                </T>
+              </Pressable>
+            </View>
+          ) : (
+            <T variant="caption" tone={m.actionState === 'done' ? 'blue' : 'muted'}>
+              {m.actionState === 'done'
+                ? cardText(m.text)('saathi.actDone')
+                : m.actionState === 'full'
+                  ? cardText(m.text)('saathi.actTimersFull')
+                : m.actionState === 'notSent'
+                  ? cardText(m.text)('saathi.actNotSent')
+                  : cardText(m.text)('saathi.actSkipped')}
+            </T>
+          )}
+        </View>
+      ) : null}
+      {m.unverified ? (
+        <View style={styles.warnRow}>
+          <AlertTriangle size={14} strokeWidth={1.75} color={colors.peachDeep} />
+          <T variant="caption" tone="peach" style={styles.warnText}>
+            {t('saathi.unverified')}
+          </T>
+        </View>
+      ) : null}
+    </>
+  );
+  const last = msgs.length - 1;
+  const latest = msgs[last];
 
   const suggestions = [t('saathi.q1'), t('saathi.q2'), t('saathi.q3')];
 
@@ -356,21 +470,9 @@ export default function SaathiScreen() {
     <SafeAreaView style={styles.safe} edges={['top']}>
       <KeyboardAvoid style={styles.flex}>
         <View style={styles.header}>
-          <View style={styles.iconWrap}>
-            <MessageCircle size={24} strokeWidth={1.75} color={colors.creamLight} />
-          </View>
-          <View style={styles.headerText}>
-            <T variant="title">{t('saathi.title')}</T>
-            <T variant="caption" tone="muted">
-              {t('saathi.subtitle')}
-            </T>
-          </View>
-        </View>
-
-        <View style={styles.grounded}>
-          <ShieldCheck size={16} strokeWidth={1.75} color={colors.blueDeep} />
-          <T variant="caption" tone="blue" style={styles.groundedText}>
-            {t('saathi.grounded')}
+          <T variant="title">{t('saathi.title')}</T>
+          <T variant="caption" tone="muted">
+            {t('saathi.subtitle')}
           </T>
         </View>
 
@@ -380,7 +482,8 @@ export default function SaathiScreen() {
           contentContainerStyle={styles.messages}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}>
-          {msgs.map((m, i) =>
+          {/* during a talk only the big circle is shown; the chat is kept and is back when the talk is closed */}
+          {(talking ? [] : msgs).map((m, i) =>
             m.role === 'user' ? (
               <View key={i} style={[styles.bubble, styles.userBubble]}>
                 <T variant="body" style={styles.userText}>
@@ -394,48 +497,8 @@ export default function SaathiScreen() {
                     {m.text}
                   </T>
                 </View>
-                {m.action ? (
-                  <View style={styles.actionCard}>
-                    <T variant="body">{actionText(m.action, cardText(m.text))}</T>
-                    {m.actionState === 'ask' ? (
-                      <View style={styles.actionRow}>
-                        <Pressable
-                          onPress={() => answerAction(i, true)}
-                          accessibilityRole="button"
-                          style={({ pressed }) => [styles.actionYes, pressed && styles.pressed]}>
-                          <T variant="body" style={styles.userText}>
-                            {cardText(m.text)('saathi.actYes')}
-                          </T>
-                        </Pressable>
-                        <Pressable
-                          onPress={() => answerAction(i, false)}
-                          accessibilityRole="button"
-                          style={({ pressed }) => [styles.actionNo, pressed && styles.pressed]}>
-                          <T variant="body" tone="blue">
-                            {cardText(m.text)('saathi.actNo')}
-                          </T>
-                        </Pressable>
-                      </View>
-                    ) : (
-                      <T variant="caption" tone={m.actionState === 'done' ? 'blue' : 'muted'}>
-                        {m.actionState === 'done'
-                          ? cardText(m.text)('saathi.actDone')
-                          : m.actionState === 'notSent'
-                            ? cardText(m.text)('saathi.actNotSent')
-                            : cardText(m.text)('saathi.actSkipped')}
-                      </T>
-                    )}
-                  </View>
-                ) : null}
-                {m.unverified ? (
-                  <View style={styles.warnRow}>
-                    <AlertTriangle size={14} strokeWidth={1.75} color={colors.peachDeep} />
-                    <T variant="caption" tone="peach" style={styles.warnText}>
-                      {t('saathi.unverified')}
-                    </T>
-                  </View>
-                ) : null}
-                {!m.error && !talking ? (
+                {needsEyes(m, i)}
+                {!m.error ? (
                   <Pressable
                     onPress={() => speak(m.say ?? m.text)}
                     accessibilityRole="button"
@@ -459,27 +522,68 @@ export default function SaathiScreen() {
             </View>
           ) : null}
 
-          {msgs.length === 0 && !off && !talking ? (
+          {talking || (msgs.length === 0 && !off) ? (
             <View style={styles.suggestions}>
-              <T variant="caption" tone="muted">
-                {t('saathi.tryAsking')}
-              </T>
-              <View style={styles.suggestionList}>
-                {suggestions.map((s) => (
-                  <Pressable
-                    key={s}
-                    onPress={() => void ask(s)}
-                    accessibilityRole="button"
-                    style={({ pressed }) => [styles.suggestion, pressed && styles.pressed]}>
-                    <T variant="body" tone="blue">
-                      {s}
+              <View style={styles.hello}>
+                <PressableScale
+                  onPress={() => {
+                    haptic.tap();
+                    if (talking) talk.tap();
+                    else startTalk();
+                  }}
+                  disabled={(busy && !talking) || dictation !== 'off' || talk.phase === 'writing' || talk.phase === 'thinking'}
+                  hitSlop={12}
+                  accessibilityRole="button"
+                  accessibilityLabel={t(talking ? 'saathi.speak' : 'saathi.startTalk')}>
+                  <View style={[styles.orb, talking && styles.orbTalking]}>
+                    {talk.phase === 'paused' ? (
+                      <Mic size={44} strokeWidth={1.5} color={colors.blueDeep} />
+                    ) : (
+                      <LiveWave phase={talk.phase} levels={mic.levels} color={colors.blueDeep} size={talking ? 52 : 36} />
+                    )}
+                  </View>
+                </PressableScale>
+                {talking && latest?.role === 'saathi' ? (
+                  latest.error ? (
+                    <T variant="caption" tone="muted" style={styles.helloText}>
+                      {latest.text}
                     </T>
-                  </Pressable>
-                ))}
+                  ) : latest.action || latest.unverified ? (
+                    <View style={styles.talkCard}>{needsEyes(latest, last)}</View>
+                  ) : null
+                ) : null}
+                {talking ? null : (
+                  <>
+                    <T variant="button" tone="blue">
+                      {t('saathi.tapToTalk')}
+                    </T>
+                    <T variant="caption" tone="muted" style={styles.helloText}>
+                      {t('saathi.grounded')}
+                    </T>
+                  </>
+                )}
               </View>
-              <T variant="caption" tone="muted">
-                {t('saathi.voicePrivacy')}
-              </T>
+              {talking ? null : (
+                <>
+                  <View style={styles.suggestionList}>
+                    {suggestions.map((s) => (
+                      <Pressable
+                        key={s}
+                        onPress={() => void ask(s)}
+                        accessibilityRole="button"
+                        style={({ pressed }) => [styles.suggestion, pressed && styles.pressed]}>
+                        <T variant="body" style={styles.flex}>
+                          {s}
+                        </T>
+                        <ChevronRight size={18} strokeWidth={1.75} color={colors.ink40} />
+                      </Pressable>
+                    ))}
+                  </View>
+                  <T variant="caption" tone="faint">
+                    {t('saathi.voicePrivacy')}
+                  </T>
+                </>
+              )}
             </View>
           ) : null}
         </ScrollView>
@@ -493,8 +597,6 @@ export default function SaathiScreen() {
           <TalkPanel
             phase={talk.phase}
             note={talk.note}
-            levels={mic.levels}
-            onTap={talk.tap}
             onEnd={talk.end}
             bottomSpace={tabBarSpace}
           />
@@ -539,15 +641,11 @@ export default function SaathiScreen() {
                     accessibilityLabel={t('saathi.send')}
                     disabled={busy}
                     style={({ pressed }) => [styles.sendBtn, busy && styles.sendBtnDisabled, pressed && styles.pressed]}>
-                    <Send size={20} strokeWidth={1.75} color={colors.creamLight} />
+                    <Send size={20} strokeWidth={1.75} color={colors.onBlue} />
                   </Pressable>
                 ) : (
                   <Pressable
-                    onPress={() => {
-                      Keyboard.dismiss();
-                      setMicNote(null);
-                      talk.begin();
-                    }}
+                    onPress={startTalk}
                     accessibilityRole="button"
                     accessibilityLabel={t('saathi.startTalk')}
                     disabled={busy || off}
@@ -556,7 +654,7 @@ export default function SaathiScreen() {
                       (busy || off) && styles.sendBtnDisabled,
                       pressed && styles.pressed,
                     ]}>
-                    <AudioLines size={22} strokeWidth={1.75} color={colors.creamLight} />
+                    <AudioLines size={22} strokeWidth={1.75} color={colors.onBlue} />
                   </Pressable>
                 )}
               </>
@@ -571,34 +669,20 @@ export default function SaathiScreen() {
 const makeStyles = (colors: Palette) => StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.cream },
   flex: { flex: 1 },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    paddingHorizontal: spacing.screen,
-    paddingTop: spacing.sm,
-    paddingBottom: spacing.sm,
-  },
-  iconWrap: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
-    backgroundColor: colors.blue,
+  header: { paddingHorizontal: spacing.screen, paddingTop: spacing.lg, paddingBottom: spacing.xs, gap: 2 },
+  hello: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.md, paddingVertical: spacing.md },
+  helloText: { textAlign: 'center', maxWidth: 260 },
+  talkCard: { alignSelf: 'stretch', gap: spacing.xs },
+  orbTalking: { width: 168, height: 168, borderRadius: 84 },
+  orb: {
+    width: 112,
+    height: 112,
+    borderRadius: 56,
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: colors.creamLight,
+    boxShadow: `0px 14px 36px ${colors.shadow}`,
   },
-  headerText: { flex: 1, gap: 2 },
-  grounded: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    marginHorizontal: spacing.screen,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    backgroundColor: colors.blueSoft,
-    borderRadius: radii.control,
-  },
-  groundedText: { flex: 1 },
   messages: {
     paddingHorizontal: spacing.screen,
     paddingTop: spacing.md,
@@ -617,7 +701,7 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     backgroundColor: colors.blue,
     borderBottomRightRadius: 6,
   },
-  userText: { color: colors.creamLight },
+  userText: { color: colors.onBlue },
   saathiWrap: { alignSelf: 'flex-start', maxWidth: '92%', gap: spacing.xxs },
   saathiBubble: {
     alignSelf: 'flex-start',
@@ -663,15 +747,17 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  suggestions: { marginTop: 'auto', gap: spacing.sm, paddingTop: spacing.lg },
+  suggestions: { flexGrow: 1, gap: spacing.sm },
   suggestionList: { gap: spacing.xs },
   suggestion: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    minHeight: 52,
     backgroundColor: colors.creamLight,
-    borderRadius: radii.control,
+    borderRadius: radii.control + 4,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm + 2,
-    borderWidth: 1,
-    borderColor: colors.ink08,
+    paddingVertical: spacing.sm,
   },
   pressed: { opacity: 0.75 },
   composer: {
@@ -681,8 +767,6 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     paddingHorizontal: spacing.screen,
     paddingTop: spacing.sm,
     paddingBottom: spacing.tabBarClearance,
-    borderTopWidth: 1,
-    borderTopColor: colors.ink08,
     backgroundColor: colors.cream,
   },
   inputWrap: {
@@ -702,6 +786,7 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     paddingRight: spacing.xxs,
     paddingVertical: spacing.sm,
     color: colors.ink,
+    fontFamily,
     fontSize: 16,
   },
   micBtn: { width: 46, height: 46, alignItems: 'center', justifyContent: 'center' },

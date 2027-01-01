@@ -1,58 +1,57 @@
-import { PuckNowCard } from '@/components/home/PuckNowCard';
-import { useEffect } from 'react';
-import { Link, router } from 'expo-router';
-import { Wifi, WifiOff } from 'lucide-react-native';
-import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import Animated, {
-  interpolateColor,
-  useAnimatedStyle,
-  useReducedMotion,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
+import { CalendarDays, ChevronDown, ChevronRight, Clock, Cloud, Fan, Wifi, WifiOff } from 'lucide-react-native';
+import { router } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
+import { Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import Animated, { interpolateColor, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useTabBarSpace } from '@/lib/useTabBarSpace';
-import { radii, spacing, type Palette, useThemedStyles, useColors } from '@/theme';
-import { useApp } from '@/state/AppProvider';
-import { config } from '@/lib/config';
-import { puckView } from '@/lib/liveState';
-import { useTranslation } from '@/i18n';
-import { useNow } from '@/lib/useNow';
-import { gridHelpTiming } from '@/lib/gridWindow';
-import {
-  formatAgo,
-  formatClock,
-  fromDisplayTemp,
-  statusLine,
-  toDisplayTemp,
-  warmth,
-} from '@/lib/format';
-import { T } from '@/components/ui/T';
-import { Button } from '@/components/ui/Button';
-import { TemperatureHero } from '@/components/home/TemperatureHero';
-import { PowerToggle } from '@/components/home/PowerToggle';
-import { TemperatureStepper } from '@/components/home/TemperatureStepper';
-import { helpSetFor } from '@/lib/tg-logic';
-import { AcFanRow } from '@/components/home/AcFanRow';
-import { FanTip } from '@/components/home/FanTip';
-import { FeelRow } from '@/components/home/FeelRow';
-import { TimerRow } from '@/components/home/TimerRow';
-import { ComfortButton } from '@/components/home/ComfortButton';
+import { AcFanChoice, fanName } from '@/components/home/AcFanChoice';
+import { RoomDrawer } from '@/components/home/RoomDrawer';
+import { Dial } from '@/components/home/Dial';
 import { GridRequestSheet } from '@/components/home/GridRequestSheet';
+import { NowSheet } from '@/components/home/NowSheet';
+import { FeelKey, PowerKey, RemoteKey, StepKey } from '@/components/home/RemoteKeys';
+import { BottomSheet } from '@/components/ui/BottomSheet';
+import { Button } from '@/components/ui/Button';
+import { T } from '@/components/ui/T';
+import { useTranslation } from '@/i18n';
+import { config } from '@/lib/config';
+import { helpSet } from '@/lib/dayPlan';
+import { formatAgo, formatClock, fromDisplayTemp, statusLine, toDisplayTemp, warmth } from '@/lib/format';
+import { gridHelpTiming } from '@/lib/gridWindow';
+import { haptic } from '@/lib/haptics';
+import { puckView } from '@/lib/liveState';
+import { DEMO_HREF } from '@/lib/routes';
+import { timersOf } from '@/lib/timers';
+import { useNow } from '@/lib/useNow';
+import { useTabBarSpace } from '@/lib/useTabBarSpace';
+import { useApp } from '@/state/AppProvider';
+import { radii, spacing, type Palette, useColors, useThemedStyles } from '@/theme';
 
+/** Everything except the dial, and the smallest dial a finger can still turn. Below that the page may scroll. */
+const AROUND_DIAL = 284;
+const SMALLEST_DIAL = 176;
+const LARGEST_DIAL = 316;
+/** The ring is open at the bottom: the power key moves up into that gap, and still stays clear of the circle. */
+const INTO_GAP = 18;
+const SHOWS_HUMIDITY = 240;
+
+const clockOf = (at: Date) => formatClock(at.getHours() * 60 + at.getMinutes());
+
+/** The remote: one dial, one power key and a few keys, all on one page. Everything else is one tap away. */
 export default function HomeScreen() {
   const colors = useColors();
   const styles = useThemedStyles(makeStyles);
   const tabBarSpace = useTabBarSpace();
+  const { width } = useWindowDimensions();
   const {
     device,
     telemetry,
     connection,
-    puckLink,
     onlineSince,
     irHeard,
     missedAt,
     puckStartingUntil,
+    puckLink,
     retryConnection,
     settings,
     flags,
@@ -60,16 +59,18 @@ export default function HomeScreen() {
     activeGridHelp,
     setPower,
     setSetTemp,
-    boostComfort,
     feelFeedback,
-    cancelTimer,
+    backToPlan,
     respondToGrid,
     updateSettings,
   } = useApp();
   const { t, language } = useTranslation();
   const now = useNow(5_000);
-  const gridTiming = activeGridHelp ? gridHelpTiming(now, activeGridHelp.endsAt, telemetry.slot) : null;
   const reduced = useReducedMotion();
+  const [sheet, setSheet] = useState<'now' | 'fan' | 'rooms' | null>(null);
+  const [askedAt, setAskedAt] = useState(0);
+  const [height, setHeight] = useState(0);
+
   const view = puckView(settings.mockMode, telemetry, connection, now, onlineSince, puckStartingUntil);
   // The last real reading never disappears: when the puck is away it stays, clearly marked as the last one.
   const hasLast = !settings.mockMode && device.id !== 'none' && !!telemetry.live && !!telemetry.receivedAt;
@@ -81,229 +82,288 @@ export default function HomeScreen() {
   const updating = stale && view === 'connecting' && connection === 'online';
   const locked = saved || (stale && !updating);
   const showReading = view === 'live' || view === 'demo' || hasLast;
+  const demoHome = view === 'demo' && !config.useMock;
+
+  // The signature: the page is a little green in a cool room and a little coral in a warm one.
   const targetBlend = showReading ? warmth(telemetry.temp) : 0;
   const blend = useSharedValue(targetBlend);
-
-  // The signature: one gentle blend between cool blue and warm peach.
   useEffect(() => {
     blend.value = reduced ? targetBlend : withTiming(targetBlend, { duration: 900 });
   }, [targetBlend, reduced, blend]);
-
   const backgroundStyle = useAnimatedStyle(() => ({
-    backgroundColor: interpolateColor(
-      blend.value,
-      [0, 1],
-      [colors.heroCool, colors.heroWarm],
-      'RGB',
-    ),
+    backgroundColor: interpolateColor(blend.value, [0, 1], [colors.heroCool, colors.heroWarm], 'RGB'),
   }));
 
-  const boosting = telemetry.overrideUntil !== null && telemetry.overrideUntil > now;
-  const displaySetTemp = toDisplayTemp(telemetry.pendingSet ?? telemetry.setTemp, settings.unit);
+  const fahrenheit = settings.unit === 'fahrenheit';
+  const unit = fahrenheit ? '°F' : '°C';
+  const setTo = toDisplayTemp(telemetry.pendingSet ?? telemetry.setTemp, settings.unit);
+  const roomNow = toDisplayTemp(telemetry.temp, settings.unit);
+  const lowest = toDisplayTemp(16, settings.unit);
+  const highest = toDisplayTemp(30, settings.unit);
+  const change = (value: number) => setSetTemp(fromDisplayTemp(Math.min(highest, Math.max(lowest, value)), settings.unit));
   const seen = telemetry.live && telemetry.receivedAt ? new Date(telemetry.receivedAt) : null;
   const openSetup = () => router.push(flags.setupDone && device.id !== 'none' ? '/setup/bluetooth?mode=wifi' : '/setup');
-  const leaveDemo = () => updateSettings({ mockMode: false });
-  const minDisplay = toDisplayTemp(16, settings.unit);
-  const maxDisplay = toDisplayTemp(30, settings.unit);
+
+  // the AC is off the plan because of the family (a 2-hour choice, "cool fast", or a "Too cold" / "Too warm" tap not
+  // learned yet): they may go back to the plan now. After 15 s without an answer the key works again.
+  const holding =
+    view === 'live' && telemetry.acOn && (telemetry.puckMode === 'USER_HOLD' || telemetry.puckMode === 'COOL_FAST' || !!telemetry.nudge);
+  const asking = holding && now - askedAt < 15_000;
+  const goBackToPlan = useCallback(() => {
+    haptic.tap();
+    setAskedAt(Date.now());
+    backToPlan();
+  }, [backToPlan]);
+
+  // --- what the family should know now, the most important first: Home shows the first, the sheet shows them all ---
+  const notes: { text: string; warm?: boolean }[] = [];
+  if (missedAt && now - missedAt < 10_000) notes.push({ text: t('home.notReceived'), warm: true });
+  if (view === 'live' && telemetry.held) notes.push({ text: t('puckNow.held'), warm: true });
+  if (stale && seen)
+    notes.push({
+      text: t(view === 'connecting' ? 'home.staleConnecting' : view === 'waiting' ? 'home.staleWaiting' : 'home.staleOffline', { time: clockOf(seen) }),
+      warm: view !== 'connecting',
+    });
+  if (locked) notes.push({ text: t(saved ? 'home.savedControls' : view === 'waiting' ? 'home.waitingControls' : 'home.staleControls') });
+  const testing = view === 'live' && !!telemetry.test;
+  if (testing) notes.push({ text: t('puckNow.testRunning', { time: formatClock(telemetry.minute ?? 0) }), warm: true });
+  if (!settings.mockMode && irHeard && now - irHeard.at < 20_000)
+    notes.push({
+      // the puck calls a taught remote "your remote": the sentence already says that, so only a brand is added
+      text: irHeard.known && irHeard.proto !== 'your remote' ? t('home.remoteHeard', { brand: irHeard.proto }) : t('home.remoteHeardUnknown'), warm: !irHeard.known });
+  // the puck's own status line already says it is helping and until when: never two different times.
+  // Outside the evening window the request waits: say when it starts, or that this one never reaches it.
+  if (activeGridHelp && telemetry.puckMode !== 'EVENT') {
+    const timing = gridHelpTiming(now, activeGridHelp.endsAt, telemetry.slot);
+    notes.push({
+      text:
+        timing?.kind === 'later'
+          ? t('home.gridHelpLater', {
+              time: clockOf(new Date(timing.at)),
+              temp: toDisplayTemp(helpSet(telemetry.wish ?? 24, telemetry.day, telemetry.care), settings.unit),
+              unit,
+            })
+          : timing?.kind === 'never'
+            ? t('home.gridHelpNever', { time: activeGridHelp.untilLabel })
+            : t('home.gridHelpUntil', { until: activeGridHelp.untilLabel }),
+    });
+  }
+  if (telemetry.demo && typeof telemetry.minute === 'number') notes.push({ text: t('home.demoTime', { time: formatClock(telemetry.minute) }), warm: true });
+  const status = showReading && !stale ? statusLine(telemetry, now, language, settings.unit) : '';
+  const first = notes[0] ?? { text: status };
+  const more = notes.map((n) => n.text);
+  // while live, the sheet's own "Now" line already says it
+  if (status && view !== 'live' && view !== 'demo') more.push(status);
+  if (settings.mockMode) more.push(t(config.useMock ? 'home.demoNote' : 'home.demoBannerBody'));
+  const cardAction = stale && view === 'offline' ? { label: t('setup.retry'), run: retryConnection } : holding ? { label: asking ? '…' : t('home.plan'), run: goBackToPlan } : null;
+
+  const lim = telemetry.lim ?? 0; // from the puck: already at the coldest (1) or at the warmest (2)
+  const nextTimer = timersOf(telemetry, now)[0];
+  const extra = demoHome ? 52 : 0;
+  const dial = Math.round(Math.max(SMALLEST_DIAL, Math.min(LARGEST_DIAL, width - spacing.screen * 2, height - AROUND_DIAL - extra)));
+  const tooSmall = height > 0 && height < SMALLEST_DIAL + AROUND_DIAL + extra;
+
+  const stateText = settings.mockMode
+    ? t('home.demoBadge')
+    : view === 'live'
+      ? t('home.liveBadge')
+      : saved
+        ? t('home.puckOnline')
+        : t(view === 'connecting' ? (stale ? 'home.reconnectingBadge' : 'home.connectingBadge') : view === 'waiting' ? 'home.waitingBadge' : 'home.puckOffline');
+  const stateColor = settings.mockMode ? colors.ink40 : view === 'live' || saved ? colors.lightBlueDeep : colors.peachDeep;
+  // live: a small sign for how, straight over the same Wi-Fi (or hotspot) or through the cloud; the words are in Settings
+  const LinkIcon = view !== 'live' || settings.mockMode || !puckLink ? null : puckLink === 'wifi' ? Wifi : Cloud;
 
   return (
     <Animated.View style={[styles.root, backgroundStyle]}>
       <SafeAreaView style={styles.safe} edges={['top']}>
         <View style={styles.header}>
-          <Link href="/rooms" asChild>
-            <Pressable hitSlop={8} accessibilityLabel={`${t('home.room')}: ${device.room}`}>
-              <T variant="caption" tone="muted">
-                {t('home.room')}
-              </T>
-              <T variant="section">{device.room}</T>
-            </Pressable>
-          </Link>
-          <View style={styles.puckState}>
-            <View
-              style={[
-                styles.dot,
-                { backgroundColor: settings.mockMode ? colors.ink40 : view === 'live' || saved ? colors.blue : colors.peachDeep },
-              ]}
-            />
-            <T variant="caption" tone="muted">
-              {settings.mockMode
-                ? t('home.demoBadge')
-                : view === 'live'
-                  ? `${t('home.liveBadge')} · ${t(puckLink ? `home.link_${puckLink}` : 'home.puckOnline')}`
-                  : saved
-                    ? t('home.puckOnline')
-                    : t(view === 'connecting' ? (stale ? 'home.reconnectingBadge' : 'home.connectingBadge') : view === 'waiting' ? 'home.waitingBadge' : 'home.puckOffline')}
+          <Pressable
+            onPress={() => {
+              haptic.tap();
+              setSheet('rooms');
+            }}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={`${t('home.room')}: ${device.room}`}
+            style={styles.room}>
+            <T variant="title" numberOfLines={1} maxFontSizeMultiplier={1.2} style={styles.roomName}>
+              {device.room}
+            </T>
+            <ChevronDown size={20} strokeWidth={2} color={colors.ink40} />
+          </Pressable>
+          <View
+            style={styles.state}
+            accessible
+            accessibilityLabel={LinkIcon && puckLink ? `${stateText}, ${t(`home.link_${puckLink}`)}` : stateText}>
+            {LinkIcon ? <LinkIcon size={15} strokeWidth={2.25} color={stateColor} /> : <View style={[styles.dot, { backgroundColor: stateColor }]} />}
+            <T variant="caption" numberOfLines={1} maxFontSizeMultiplier={1.2}>
+              {stateText}
             </T>
           </View>
         </View>
 
-        {/* one scroll for the reading and the controls, so nothing is ever cut off (small phones, large text) */}
+        {/* made to fit one screen; it scrolls only when a very small screen leaves no room for it */}
         <ScrollView
-          style={styles.heroScroll}
-          contentContainerStyle={styles.page}
-          showsVerticalScrollIndicator={false}>
-          <View style={styles.hero}>
-          {view === 'demo' && !config.useMock ? (
-            <View style={styles.demoBanner} accessibilityRole="alert">
-              <T variant="button" style={styles.demoBannerText}>
+          style={styles.fill}
+          contentContainerStyle={[styles.page, { paddingBottom: tabBarSpace }]}
+          scrollEnabled={tooSmall || !showReading}
+          bounces={false}
+          overScrollMode="never"
+          showsVerticalScrollIndicator={false}
+          onLayout={(e) => setHeight(e.nativeEvent.layout.height - tabBarSpace)}>
+          {demoHome ? (
+            <View style={styles.demo} accessibilityRole="alert">
+              <T variant="button" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={styles.fill}>
                 {t('home.demoBanner')}
               </T>
-              <T variant="caption" style={styles.demoBannerText}>
-                {t('home.demoBannerBody')}
-              </T>
-              <Pressable
-                onPress={leaveDemo}
-                accessibilityRole="button"
-                accessibilityLabel={t('home.backToPuck')}
-                hitSlop={8}
-                style={styles.linkButton}>
+              <Pressable onPress={() => updateSettings({ mockMode: false })} accessibilityRole="button" hitSlop={12}>
                 <T variant="button" tone="blue">
                   {t('home.backToPuck')}
                 </T>
               </Pressable>
             </View>
           ) : null}
-          {showReading ? (
-            <TemperatureHero
-              tempC={telemetry.temp}
-              displayTemp={toDisplayTemp(telemetry.temp, settings.unit)}
-              unit={settings.unit}
-              humidity={telemetry.humidity}
-              status={
-                stale && seen
-                  ? t(view === 'connecting' ? 'home.staleConnecting' : view === 'waiting' ? 'home.staleWaiting' : 'home.staleOffline', {
-                      time: formatClock(seen.getHours() * 60 + seen.getMinutes()),
-                    })
-                  : statusLine(telemetry, now, language, settings.unit)
-              }
-              updatedLabel={(view === 'live' || saved || stale) && telemetry.receivedAt ? formatAgo(telemetry.receivedAt, now, language) : undefined}
-            />
-          ) : (
-            <View style={styles.noReading} accessibilityLiveRegion="polite">
-              <View style={styles.stateIcon}>
-                {view === 'offline' ? (
-                  <WifiOff size={30} strokeWidth={1.5} color={colors.ink} />
-                ) : (
-                  <Wifi size={30} strokeWidth={1.5} color={colors.ink} />
-                )}
-              </View>
-              <T variant="title" style={styles.centerText}>
-                {t(view === 'offline' ? 'home.offlineTitle' : view === 'connecting' ? 'home.connectingTitle' : 'home.noReading')}
-              </T>
-              <T variant="body" tone="muted" style={styles.centerText}>
-                {t(view === 'offline' ? 'home.offlineNote' : view === 'connecting' ? 'home.connectingBody' : 'home.waitingBody')}
-              </T>
-              {seen && view !== 'connecting' ? (
-                <T variant="caption" tone="muted" style={styles.centerText}>
-                  {t('home.lastSeen', { time: formatClock(seen.getHours() * 60 + seen.getMinutes()) })}
-                </T>
-              ) : null}
-            </View>
-          )}
-          {!settings.mockMode && irHeard && now - irHeard.at < 20_000 ? (
-            <T variant="caption" tone={irHeard.known ? 'blue' : 'peach'} style={styles.gridHelpNote} accessibilityLiveRegion="polite">
-              {irHeard.known ? t('home.remoteHeard', { brand: irHeard.proto }) : t('home.remoteHeardUnknown')}
-            </T>
-          ) : null}
-          {missedAt && now - missedAt < 10_000 ? (
-            <T variant="caption" tone="peach" style={styles.gridHelpNote} accessibilityLiveRegion="assertive">
-              {t('home.notReceived')}
-            </T>
-          ) : null}
-          {stale && view === 'offline' ? (
-            <Pressable onPress={retryConnection} accessibilityRole="button" accessibilityLabel={t('setup.retry')} hitSlop={8} style={styles.linkButton}>
-              <T variant="button" tone="blue">
-                {t('setup.retry')}
-              </T>
-            </Pressable>
-          ) : null}
-          {view === 'live' ? <PuckNowCard now={now} /> : null}
-          <Link href="/plan" asChild>
-            <Pressable accessibilityLabel={t('home.seeTodaysPlan')} hitSlop={12}>
-              <T variant="caption" tone="blue" style={styles.planLink}>
-                {t('home.seeTodaysPlan')}
-              </T>
-            </Pressable>
-          </Link>
-          {settings.mockMode && config.useMock ? (
-            <T variant="caption" tone="muted" style={styles.demoNote}>
-              {t('home.demoNote')}
-            </T>
-          ) : null}
-          {telemetry.demo && typeof telemetry.minute === 'number' ? (
-            <T variant="caption" tone="peach" style={styles.gridHelpNote}>
-              {t('home.demoTime', { time: formatClock(telemetry.minute) })}
-            </T>
-          ) : null}
-          {/* the puck's own status line already says it is helping and until when: never two different times.
-              Outside the evening window the request waits: say when it starts, or that this one never reaches it. */}
-          {activeGridHelp && telemetry.puckMode !== 'EVENT' ? (
-            <T variant="caption" tone="muted" style={styles.gridHelpNote}>
-              {gridTiming?.kind === 'later'
-                ? t('home.gridHelpLater', { time: formatClock(new Date(gridTiming.at).getHours() * 60 + new Date(gridTiming.at).getMinutes()), temp: toDisplayTemp(helpSetFor(telemetry.wish ?? 24), settings.unit), unit: settings.unit === 'fahrenheit' ? '°F' : '°C' })
-                : gridTiming?.kind === 'never'
-                  ? t('home.gridHelpNever', { time: activeGridHelp.untilLabel })
-                  : t('home.gridHelpUntil', { until: activeGridHelp.untilLabel })}
-            </T>
-          ) : null}
-          </View>
 
-        <View style={[styles.surface, { paddingBottom: tabBarSpace }]}>
           {showReading ? (
-            <>
-          {locked ? (
-            <T variant="caption" tone="muted" style={styles.staleNote}>
-              {t(saved ? 'home.savedControls' : view === 'waiting' ? 'home.waitingControls' : 'home.staleControls')}
-            </T>
-          ) : null}
-          <View pointerEvents={locked ? 'none' : 'auto'} style={locked ? styles.controlsOff : styles.controls} accessibilityElementsHidden={locked}>
-          <PowerToggle on={telemetry.acOn} onChange={setPower} />
-          <TemperatureStepper
-            value={displaySetTemp}
-            unit={settings.unit}
-            min={minDisplay}
-            max={maxDisplay}
-            onChange={(value) => setSetTemp(fromDisplayTemp(value, settings.unit))}
-          />
-          <AcFanRow telemetry={telemetry} />
-          <FeelRow telemetry={telemetry} unit={settings.unit} onFeedback={feelFeedback} />
-          <FanTip />
-          <TimerRow telemetry={telemetry} onCancel={cancelTimer} />
-          <ComfortButton
-            active={boosting}
-            remainingLabel={
-              telemetry.overrideUntil
-                ? t('home.heldUntil', {
-                    time: formatClock(new Date(telemetry.overrideUntil).getHours() * 60 + new Date(telemetry.overrideUntil).getMinutes()),
-                  })
-                : ''
-            }
-            onPress={boostComfort}
-          />
-          </View>
-            </>
+            height > 0 ? (
+              <>
+                <View pointerEvents={locked ? 'none' : 'auto'} style={[styles.remote, locked && styles.locked]} accessibilityElementsHidden={locked}>
+                  <Dial
+                    size={dial}
+                    value={setTo}
+                    min={lowest}
+                    max={highest}
+                    on={telemetry.acOn}
+                    disabled={locked}
+                    onChange={change}
+                    accessibilityLabel={`${t('home.temperature')}. ${t('home.tempA11y', {
+                      temp: roomNow,
+                      unit: t(fahrenheit ? 'home.fahrenheitWord' : 'home.celsiusWord'),
+                      humidity: telemetry.humidity,
+                      status: first.text,
+                    })}`}>
+                    <T variant="caption" tone="muted" maxFontSizeMultiplier={1.15} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[styles.center, { maxWidth: dial * 0.68 }]}>
+                      {/* a small circle has room for the temperature only; the screen reader always says both */}
+                      {`${t('home.roomShort')} ${roomNow}°${dial < SHOWS_HUMIDITY ? '' : `  ·  ${t('home.humidity', { value: telemetry.humidity })}`}`}
+                    </T>
+                  </Dial>
+                  <View style={styles.keysRow} pointerEvents="box-none">
+                    <StepKey up={false} disabled={setTo <= lowest} next={setTo - 1} onPress={() => change(setTo - 1)} />
+                    <PowerKey on={telemetry.acOn} onChange={setPower} />
+                    <StepKey up disabled={setTo >= highest} next={setTo + 1} onPress={() => change(setTo + 1)} />
+                  </View>
+                </View>
+
+                <View style={styles.note}>
+                  <Pressable
+                    onPress={() => {
+                      haptic.tap();
+                      if (testing) router.push(DEMO_HREF);
+                      else setSheet('now');
+                    }}
+                    accessibilityRole="button"
+                    accessibilityHint={t('home.details')}
+                    accessibilityLiveRegion="polite"
+                    style={styles.noteText}>
+                    <T variant="caption" tone={first.warm ? 'peach' : 'muted'} numberOfLines={2} maxFontSizeMultiplier={1.15} style={styles.fill}>
+                      {first.text}
+                    </T>
+                    {cardAction ? null : <ChevronRight size={18} strokeWidth={1.75} color={colors.ink40} />}
+                  </Pressable>
+                  {cardAction ? (
+                    <Pressable
+                      onPress={cardAction.run}
+                      disabled={asking}
+                      accessibilityRole="button"
+                      accessibilityLabel={holding ? t(asking ? 'puckNow.backToPlanAsked' : 'puckNow.backToPlan') : cardAction.label}
+                      hitSlop={8}
+                      style={styles.noteKey}>
+                      <T variant="button" tone="blue" maxFontSizeMultiplier={1.15}>
+                        {holding && !asking ? `↺ ${cardAction.label}` : cardAction.label}
+                      </T>
+                    </Pressable>
+                  ) : null}
+                </View>
+
+                <View pointerEvents={locked ? 'none' : 'auto'} style={locked && styles.locked} accessibilityElementsHidden={locked}>
+                  <FeelKey cold={telemetry.acOn && (lim & 2) === 0} warm={telemetry.acOn && (lim & 1) === 0} onPress={feelFeedback} />
+                </View>
+
+                <View style={styles.keys}>
+                  {telemetry.fanCtl === undefined ? null : (
+                    <RemoteKey
+                      Icon={Fan}
+                      label={t('home.acFan')}
+                      value={telemetry.fanCtl === 0 ? '-' : t(fanName(telemetry))}
+                      dimmed={locked || !telemetry.acOn || telemetry.fanCtl === 0}
+                      onPress={() => setSheet('fan')}
+                    />
+                  )}
+                  {nextTimer ? (
+                    <RemoteKey Icon={Clock} label={t('home.timer')} value={clockOf(new Date(nextTimer.at))} active onPress={() => setSheet('now')} />
+                  ) : (
+                    <RemoteKey Icon={CalendarDays} label={t('home.plan')} value={t('home.today')} onPress={() => router.push('/plan')} />
+                  )}
+                </View>
+              </>
+            ) : null
           ) : (
-            <View style={styles.actions}>
-              {device.id === 'none' ? (
-                <Button label={t('home.setUpPuck')} fullWidth onPress={openSetup} />
-              ) : view === 'connecting' ? null : (
-                <>
-                  {/* Try again reconnects; it never sends the family back into setup */}
-                  <Button label={t('setup.retry')} fullWidth onPress={retryConnection} />
-                  <Button label={t('settings.changeWifi')} variant="quiet" fullWidth onPress={openSetup} />
-                </>
-              )}
-              <Button
-                label={t('home.tryDemo')}
-                variant="quiet"
-                fullWidth
-                onPress={() => updateSettings({ mockMode: true })}
-              />
-            </View>
+            <>
+              <View style={styles.away} accessibilityLiveRegion="polite">
+                <View style={styles.awayDisc}>
+                  {view === 'offline' ? (
+                    <WifiOff size={40} strokeWidth={1.5} color={colors.ink60} />
+                  ) : (
+                    <Wifi size={40} strokeWidth={1.5} color={colors.blueDeep} />
+                  )}
+                </View>
+                <T variant="title" style={styles.center}>
+                  {t(view === 'offline' ? 'home.offlineTitle' : view === 'connecting' ? 'home.connectingTitle' : 'home.noReading')}
+                </T>
+                <T variant="body" tone="muted" style={styles.center}>
+                  {t(view === 'offline' ? 'home.offlineNote' : view === 'connecting' ? 'home.connectingBody' : 'home.waitingBody')}
+                </T>
+                {seen && view !== 'connecting' ? (
+                  <T variant="caption" tone="muted" style={styles.center}>
+                    {t('home.lastSeen', { time: clockOf(seen) })}
+                  </T>
+                ) : null}
+              </View>
+              <View style={styles.actions}>
+                {device.id === 'none' ? (
+                  <Button label={t('home.setUpPuck')} fullWidth onPress={openSetup} />
+                ) : view === 'connecting' ? null : (
+                  <>
+                    {/* Try again reconnects; it never sends the family back into setup */}
+                    <Button label={t('setup.retry')} fullWidth onPress={retryConnection} />
+                    <Button label={t('settings.changeWifi')} variant="quiet" fullWidth onPress={openSetup} />
+                  </>
+                )}
+                <Button label={t('home.tryDemo')} variant="quiet" fullWidth onPress={() => updateSettings({ mockMode: true })} />
+              </View>
+            </>
           )}
-        </View>
         </ScrollView>
       </SafeAreaView>
+
+      <RoomDrawer visible={sheet === 'rooms'} onClose={() => setSheet(null)} />
+      <NowSheet
+        visible={sheet === 'now'}
+        onClose={() => setSheet(null)}
+        now={now}
+        live={view === 'live' || view === 'demo'}
+        notes={more}
+        updated={(view === 'live' || saved || stale) && telemetry.receivedAt ? formatAgo(telemetry.receivedAt, now, language) : undefined}
+        holding={holding}
+        asking={asking}
+        onBackToPlan={goBackToPlan}
+      />
+      <BottomSheet visible={sheet === 'fan'} onClose={() => setSheet(null)} title={t('home.acFan')} closeLabel={t('common.close')}>
+        <View pointerEvents={locked ? 'none' : 'auto'} style={locked && styles.locked}>
+          <AcFanChoice telemetry={telemetry} onLeave={() => setSheet(null)} />
+        </View>
+      </BottomSheet>
       <GridRequestSheet
         event={pendingGridEvent}
         note={webCopy ? t('gridAsk.webCopy') : undefined}
@@ -314,85 +374,75 @@ export default function HomeScreen() {
   );
 }
 
-const makeStyles = (colors: Palette) => StyleSheet.create({
-  root: { flex: 1, flexShrink: 1, minHeight: 0,
-    // backgroundColor is animated above; this is just the pre-paint fallback.
-    backgroundColor: colors.heroCool,
-  },
-  safe: { flex: 1, flexShrink: 1, minHeight: 0 },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    paddingHorizontal: spacing.screen,
-    paddingTop: spacing.sm,
-  },
-  puckState: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingTop: spacing.xs },
-  dot: { width: 7, height: 7, borderRadius: 4 },
-  stateIcon: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.ink08,
-  },
-  demoBanner: {
-    alignSelf: 'stretch',
-    marginHorizontal: spacing.screen,
-    marginBottom: spacing.md,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.md,
-    borderRadius: radii.control,
-    borderWidth: 1.5,
-    borderStyle: 'dashed',
-    borderColor: colors.ink,
-    backgroundColor: colors.creamLight,
-  },
-  demoBannerText: { textAlign: 'center' },
-  actions: { gap: spacing.sm, paddingTop: spacing.xs },
-  controls: { gap: spacing.xs },
-  controlsOff: { gap: spacing.xs, opacity: 0.4 },
-  staleNote: { textAlign: 'center', paddingBottom: spacing.xs },
-  heroScroll: { flex: 1, minHeight: 0 },
-  page: { flexGrow: 1 },
-  hero: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', paddingVertical: spacing.xs },
-  planLink: { marginTop: spacing.sm },
-  gridHelpNote: { marginTop: spacing.xs, textAlign: 'center', paddingHorizontal: spacing.screen },
-  demoNote: { marginTop: spacing.xs, textAlign: 'center', paddingHorizontal: spacing.screen },
-  surface: {
-    backgroundColor: colors.cream,
-    borderTopLeftRadius: radii.section,
-    borderTopRightRadius: radii.section,
-    paddingHorizontal: spacing.screen,
-    paddingTop: spacing.md,
-    // Keeps the comfort button above the floating tab bar.
-    paddingBottom: spacing.tabBarClearance,
-    gap: spacing.xs,
-  },
-  offlineNote: { marginBottom: spacing.xs },
-  noReading: { alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.screen },
-  centerText: { textAlign: 'center' },
-  linkButton: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  demoButton: {
-    minHeight: 52,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.ink20,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.sm,
-    marginBottom: spacing.xs,
-  },
-  demoTag: {
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: colors.ink40,
-    borderRadius: radii.chip,
-    paddingHorizontal: spacing.xs,
-    paddingVertical: 1,
-  },
-  demoTagText: { letterSpacing: 0.8 },
-  pressed: { opacity: 0.75 },
-});
+const makeStyles = (colors: Palette) =>
+  StyleSheet.create({
+    // the background is animated above; this is only the first paint
+    root: { flex: 1, flexShrink: 1, minHeight: 0, backgroundColor: colors.heroCool },
+    safe: { flex: 1, flexShrink: 1, minHeight: 0 },
+    fill: { flex: 1 },
+    center: { textAlign: 'center' },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.md,
+      height: 56,
+      paddingHorizontal: spacing.screen,
+    },
+    room: { flexDirection: 'row', alignItems: 'center', gap: spacing.xxs, flexShrink: 1, minHeight: 44 },
+    roomName: { flexShrink: 1, fontSize: 22, lineHeight: 30, fontWeight: '500' },
+    state: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      height: 32,
+      maxWidth: '55%',
+      paddingHorizontal: spacing.sm,
+      borderRadius: radii.pill,
+      backgroundColor: colors.creamLight,
+    },
+    dot: { width: 8, height: 8, borderRadius: 4 },
+    page: { flexGrow: 1, justifyContent: 'space-between', paddingHorizontal: spacing.screen, paddingTop: spacing.xs },
+    demo: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      height: 44,
+      paddingHorizontal: spacing.md,
+      borderRadius: radii.control,
+      borderWidth: 1.5,
+      borderStyle: 'dashed',
+      borderColor: colors.ink40,
+    },
+    remote: { alignItems: 'center' },
+    locked: { opacity: 0.45 },
+    keysRow: {
+      alignSelf: 'stretch',
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginTop: -INTO_GAP,
+    },
+    note: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, height: 44 },
+    noteText: { flex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+    noteKey: {
+      height: 40,
+      justifyContent: 'center',
+      paddingHorizontal: spacing.md,
+      borderRadius: radii.pill,
+      backgroundColor: colors.blueSoft,
+    },
+    keys: { flexDirection: 'row', gap: spacing.sm },
+    away: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.sm, paddingVertical: spacing.lg },
+    awayDisc: {
+      width: 148,
+      height: 148,
+      borderRadius: 74,
+      marginBottom: spacing.lg,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.creamLight,
+      boxShadow: `0px 14px 36px ${colors.shadow}`,
+    },
+    actions: { gap: spacing.sm },
+  });

@@ -18,11 +18,11 @@ export default function TabsLayout() {
           <TabTrigger name="home" href="/" asChild>
             <TabButton label={t('tabs.home')} Icon={House} />
           </TabTrigger>
-          <TabTrigger name="savings" href="/savings" asChild>
-            <TabButton label={t('tabs.savings')} Icon={TrendingDown} />
-          </TabTrigger>
           <TabTrigger name="saathi" href="/saathi" asChild>
             <TabButton label={t('tabs.saathi')} Icon={MessageCircle} />
+          </TabTrigger>
+          <TabTrigger name="savings" href="/savings" asChild>
+            <TabButton label={t('tabs.savings')} Icon={TrendingDown} />
           </TabTrigger>
           <TabTrigger name="settings" href="/settings" asChild>
             <TabButton label={t('tabs.settings')} Icon={SlidersHorizontal} />

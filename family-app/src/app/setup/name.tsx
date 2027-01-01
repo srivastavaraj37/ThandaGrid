@@ -16,8 +16,8 @@ import { spacing } from '@/theme';
 
 export default function SetupNameScreen() {
   const { t } = useTranslation();
-  const { deviceId, bleDeviceId, room: puckRoom } = useSetup();
-  const { renameDevice, selectDevice, completeSetup, updateSettings } = useApp();
+  const { deviceId, bleDeviceId, room: puckRoom, ac } = useSetup();
+  const { renameDevice, setRoomAc, selectDevice, completeSetup, updateSettings } = useApp();
   const [room, setRoom] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -33,6 +33,7 @@ export default function SetupNameScreen() {
     // Add room: room n of this puck becomes its own entry (the rooms it already had stay as they are)
     const onPuck = deviceId && puckRoom !== null ? { puck: deviceId, room: puckRoom } : undefined;
     renameDevice(id, room, onPuck);
+    if (ac) setRoomAc(onPuck ? roomId(onPuck.puck, onPuck.room) : id, ac);
     selectDevice(onPuck ? roomId(onPuck.puck, onPuck.room) : id);
     if (!config.useMock && Platform.OS !== 'web') updateSettings({ mockMode: false }); // a real puck was set up: leave the demo
     completeSetup();
@@ -44,7 +45,7 @@ export default function SetupNameScreen() {
 
   return (
     <SetupScreen
-      step={6}
+      step={7}
       title={t('setup.nameTitle')}
       body={t('setup.nameBody')}
       footer={

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { X } from 'lucide-react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -14,7 +14,7 @@ interface Props {
   children: ReactNode;
 }
 
-/** Shared bottom sheet on the quiet creamLight surface. */
+/** Shared bottom sheet. Long content scrolls inside it, so it never grows past the screen. */
 export function BottomSheet({ visible, title, onClose, closeLabel = 'Close', children }: Props) {
   const colors = useColors();
   const styles = useThemedStyles(makeStyles);
@@ -30,8 +30,11 @@ export function BottomSheet({ visible, title, onClose, closeLabel = 'Close', chi
       <View style={styles.overlay}>
         <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel={closeLabel} />
         <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, spacing.lg) }]}>
+          <View style={styles.handle} />
           <View style={styles.header}>
-            <T variant="section">{title}</T>
+            <T variant="title" style={styles.title}>
+              {title}
+            </T>
             <Pressable
               onPress={onClose}
               hitSlop={12}
@@ -40,7 +43,13 @@ export function BottomSheet({ visible, title, onClose, closeLabel = 'Close', chi
               <X size={20} strokeWidth={1.75} color={colors.ink60} />
             </Pressable>
           </View>
-          {children}
+          <ScrollView
+            style={styles.scroll}
+            contentContainerStyle={styles.content}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}>
+            {children}
+          </ScrollView>
         </View>
       </View>
     </Modal>
@@ -49,19 +58,24 @@ export function BottomSheet({ visible, title, onClose, closeLabel = 'Close', chi
 
 const makeStyles = (colors: Palette) => StyleSheet.create({
   overlay: { flex: 1, justifyContent: 'flex-end' },
-  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: colors.ink20 },
+  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: colors.scrim },
   sheet: {
     backgroundColor: colors.creamLight,
     borderTopLeftRadius: radii.surface,
     borderTopRightRadius: radii.surface,
     paddingHorizontal: spacing.screen,
-    paddingTop: spacing.lg,
+    paddingTop: spacing.sm,
     gap: spacing.md,
+    maxHeight: '88%',
   },
+  handle: { alignSelf: 'center', width: 36, height: 4, borderRadius: 2, backgroundColor: colors.ink20 },
+  scroll: { flexGrow: 0, flexShrink: 1 },
+  content: { gap: spacing.md, paddingBottom: spacing.xs },
+  title: { flex: 1, fontSize: 22, lineHeight: 28 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  close: { padding: spacing.xs },
+  close: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.ink08 },
 });

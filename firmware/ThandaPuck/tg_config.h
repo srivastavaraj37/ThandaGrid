@@ -47,6 +47,8 @@
 // The family app (family-app) sets the puck up over Bluetooth: scan the QR, send Wi-Fi details,
 // learn the AC remote, beep test. Wi-Fi details from setup are kept on the puck and win over secrets.h.
 #define USE_BLE_SETUP
+// The small Bluetooth library (NimBLE-Arduino 2.6.1, Library Manager) instead of the one in the core: needed for updates without a cable.
+#define USE_NIMBLE
 
 // ---------------- Display ----------------
 // #define USE_OLED                               // SSD1306 128x64 on I2C: room temperature, setting, mode
@@ -60,10 +62,12 @@
 #define DEMO_START_MINUTE    (17 * 60 + 20)
 
 // ---------------- Identity and timing ----------------
+#ifndef DEVICE_ID                               // the spare test board is built with its own
 #define DEVICE_ID        "tgpuck-01"
+#endif
 #define DEVICE_NUM       1                       // used for the 11 PM spread slot
 #define FEEDER_ID        "f1"
-#define FW_VERSION "1.6.1"
+#define FW_VERSION "1.8.0"
 #define TELEMETRY_MS     2000UL                  // MQTT telemetry every 2 s, so the apps follow the room live
 #define SAMPLE_MS        2000UL                  // DHT11 read every 2 s (it needs at least 1 s between reads)
 #define DEMO_TELEMETRY_MS 2000UL

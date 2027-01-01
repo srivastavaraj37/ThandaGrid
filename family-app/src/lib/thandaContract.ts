@@ -8,6 +8,8 @@
  *   thandagrid/v1/{id}/cmd         app -> puck
  *   thandagrid/v1/feeder/{f}/dr    DISCOM -> every puck on the feeder (retained)
  */
+import { DAY_PARTS } from './dayPlan';
+import { readTimers } from './timers';
 import type { FanSpeed, Telemetry } from './types';
 
 export const topics = {
@@ -63,6 +65,15 @@ export interface PuckTelemetry {
   learnC?: number;
   /** firmware 1.1.0+: the family's own temperature now, C; the plan moves around it */
   wish?: number;
+  /** firmware 1.7.0+: the puck's own plan, one setting for each part of the day (lib/dayPlan.ts) */
+  day?: number[];
+  /** 1 = a baby or an older person sleeps in this room: the plan never goes above 26 C */
+  care?: number;
+  /** 1 = the last easy minutes before the family usually switches off */
+  ease?: number;
+  ota?: number;
+  upd?: number;
+  updWhy?: string;
   /** a "Too cold" / "Too warm" tap in force right now, C, until the plan changes mode */
   nudge?: number;
   /** firmware 0.8.1+: a tap can change nothing now, 1 = no cooler, 2 = no warmer */
@@ -70,6 +81,8 @@ export interface PuckTelemetry {
   /** firmware 0.9.0+: the family's timer, unix seconds (puck clock), and whether the AC goes on or off then */
   timerAt?: number;
   timerOn?: boolean;
+  /** firmware 1.7.3+: all of them, [unix seconds, 1 = on, 0 = off], in the order of time */
+  timers?: [number, 0 | 1][];
   /** firmware 0.9.1+: the cloud comfort profile in use: when it was made (unix seconds) and from how many choices */
   profAt?: number;
   profN?: number;
@@ -114,10 +127,17 @@ export type PuckCmd =
   | { type: 'LEARN_RESET' }
   /** firmware 0.9.0+: the family's timer (from the app or Saathi): AC off or on in inMin minutes */
   | { type: 'TIMER'; inMin: number; on: boolean }
-  | { type: 'TIMER_CANCEL' }
+  /** firmware 1.7.3+: added to the others, all of them or none */
+  | { type: 'TIMER'; list: [number, 0 | 1][] }
+  /** firmware 1.7.3+: only these (unix seconds); without "at" all of them */
+  | { type: 'TIMER_CANCEL'; at?: number[] }
   /** firmware 0.9.1+: the comfort profile the cloud learned from the family's history (or switch it off) */
   | { type: 'PROFILE'; v: 2; at: number; n: number; w: [number, number, number]; band: number[] }
   | { type: 'PROFILE_CLEAR' }
+  /** firmware 1.8.0+: share this home's summary with the model of all homes, and take its start numbers when there are any */
+  | { type: 'START'; v?: number; n?: number; w?: number[] }
+  /** firmware 1.8.0+: download this version, check its signature and change over */
+  | { type: 'UPDATE'; v: string }
   /** firmware 0.9.4+: use this room's remote signals and comfort learning */
   | { type: 'ROOM'; room: number }
   /** firmware 0.9.7+: nothing but the signed time, for a puck that has no clock */
@@ -130,6 +150,8 @@ export type PuckCmd =
   | { type: 'FAN_TEACH'; on: boolean }
   /** the family's own AC fan speed: 0 auto, 1 low, 2 medium, 3 high */
   | { type: 'FAN'; f: 0 | 1 | 2 | 3 }
+  /** firmware 1.7.0+: a baby or an older person sleeps in this room */
+  | { type: 'CARE'; on: boolean }
   /** firmware 1.5.4+: keep the last press heard as this fan speed; the puck uses it with every temperature */
   | { type: 'FAN_SAVE'; f: 0 | 1 | 2 | 3 }
   /** firmware 1.5.0+: the Wi-Fi networks the puck knows. p is the password, locked with the pairing key (lib/lockText) */
@@ -195,10 +217,17 @@ export function fromPuckTelemetry(raw: PuckTelemetry, previousOverrideUntil: num
     learnN: typeof raw.learnN === 'number' ? raw.learnN : undefined,
     learnC: typeof raw.learnC === 'number' ? raw.learnC : undefined,
     wish: typeof raw.wish === 'number' ? raw.wish : undefined,
+    day: nums(raw.day)?.length === DAY_PARTS.length ? nums(raw.day) : undefined,
+    care: raw.care === 1,
+    ease: raw.ease === 1,
+    ota: raw.ota === 1,
+    upd: typeof raw.upd === 'number' ? raw.upd : undefined,
+    updWhy: typeof raw.updWhy === 'string' ? raw.updWhy : undefined,
     nudge: typeof raw.nudge === 'number' ? raw.nudge : undefined,
     lim: typeof raw.lim === 'number' ? raw.lim : undefined,
     timerAt: typeof raw.timerAt === 'number' && raw.timerAt > 0 ? raw.timerAt * 1000 : undefined,
     timerOn: typeof raw.timerOn === 'boolean' ? raw.timerOn : undefined,
+    timers: readTimers(raw.timers),
     profAt: typeof raw.profAt === 'number' && raw.profAt > 0 ? raw.profAt : undefined,
     profN: typeof raw.profN === 'number' ? raw.profN : undefined,
     room: typeof raw.room === 'number' ? raw.room : undefined,

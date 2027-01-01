@@ -75,7 +75,7 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     minHeight: 60,
     borderRadius: radii.control,
     borderWidth: 1,
-    borderColor: colors.blueSoft,
+    borderColor: colors.ink20,
     backgroundColor: colors.creamLight,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,

@@ -19,7 +19,7 @@ interface Props {
   onDecline: (id: string) => void;
 }
 
-/** Peach-toned bottom sheet inviting the user to help ease grid peak load. */
+/** A bottom sheet inviting the user to help ease grid peak load. */
 export function GridRequestSheet({ event, note, onAccept, onDecline }: Props) {
   const colors = useColors();
   const styles = useThemedStyles(makeStyles);
@@ -55,7 +55,7 @@ export function GridRequestSheet({ event, note, onAccept, onDecline }: Props) {
           ]}>
           <View style={styles.header}>
             <View style={styles.badge}>
-              <Wind size={18} strokeWidth={1.75} color={colors.ink} />
+              <Wind size={20} strokeWidth={1.75} color={colors.peachDeep} />
             </View>
             <T variant="section">{t('placeholders.gridRequestsTitle')}</T>
           </View>
@@ -107,9 +107,9 @@ export function GridRequestSheet({ event, note, onAccept, onDecline }: Props) {
 
 const makeStyles = (colors: Palette) => StyleSheet.create({
   overlay: { flex: 1, justifyContent: 'flex-end' },
-  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: colors.ink20 },
+  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: colors.scrim },
   sheet: {
-    backgroundColor: colors.peachSoft,
+    backgroundColor: colors.creamLight,
     borderTopLeftRadius: radii.surface,
     borderTopRightRadius: radii.surface,
     paddingHorizontal: spacing.screen,
@@ -122,10 +122,10 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     gap: spacing.sm,
   },
   badge: {
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 44,
     borderRadius: radii.pill,
-    backgroundColor: colors.peach,
+    backgroundColor: colors.peachSoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -143,15 +143,13 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
   primaryButton: {
     minHeight: 56,
     borderRadius: radii.pill,
-    backgroundColor: colors.peach,
-    borderWidth: 1,
-    borderColor: colors.peachDeep,
+    backgroundColor: colors.blue,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing.lg,
   },
   primaryLabel: {
-    color: colors.onPeach,
+    color: colors.onBlue,
   },
   textButton: {
     minHeight: 44,

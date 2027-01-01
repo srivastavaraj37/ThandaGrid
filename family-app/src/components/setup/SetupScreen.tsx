@@ -1,12 +1,11 @@
 import type { ReactNode } from 'react';
 import { router, useCanGoBack } from 'expo-router';
-import { ChevronLeft } from 'lucide-react-native';
 import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { spacing, type Palette, useThemedStyles, useColors } from '@/theme';
+import { spacing, type Palette, useThemedStyles } from '@/theme';
 import { useTranslation } from '@/i18n';
 import { KeyboardAwareScrollView } from '@/components/layout/KeyboardAwareScrollView';
-import { PressableScale } from '@/components/ui/PressableScale';
+import { BackButton } from '@/components/ui/BackButton';
 import { T } from '@/components/ui/T';
 
 interface Props {
@@ -22,14 +21,13 @@ interface Props {
 /** Shared setup canvas: one thin progress line, one back arrow, one task per screen. */
 export function SetupScreen({
   step,
-  totalSteps = 6,
+  totalSteps = 7,
   title,
   body,
   children,
   footer,
   onBack,
 }: Props) {
-  const colors = useColors();
   const styles = useThemedStyles(makeStyles);
   const { t } = useTranslation();
   const canGoBack = useCanGoBack();
@@ -52,18 +50,7 @@ export function SetupScreen({
         style={styles.scroll}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}>
-        <PressableScale
-          onPress={goBack}
-          disabled={!goBack}
-          accessibilityLabel={t('setup.back')}
-          accessibilityState={{ disabled: !goBack }}
-          hitSlop={12}
-          style={[styles.back, !goBack && styles.backDisabled]}>
-          <ChevronLeft size={22} strokeWidth={1.75} color={colors.blueDeep} />
-          <T variant="caption" tone="blue">
-            {t('setup.back')}
-          </T>
-        </PressableScale>
+        <BackButton onPress={goBack} disabled={!goBack} label={t('setup.back')} />
 
         <View style={styles.heading}>
           <T variant="title">{title}</T>
@@ -84,8 +71,8 @@ export function SetupScreen({
 
 const makeStyles = (colors: Palette) => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.cream },
-  track: { height: 3, backgroundColor: colors.creamDeep },
-  fill: { height: 3, backgroundColor: colors.blue },
+  track: { height: 4, marginHorizontal: spacing.screen, marginTop: spacing.sm, borderRadius: 2, overflow: 'hidden', backgroundColor: colors.creamDeep },
+  fill: { height: 4, borderRadius: 2, backgroundColor: colors.blue },
   scroll: { flex: 1 },
   content: {
     flexGrow: 1,
@@ -93,16 +80,6 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     paddingTop: spacing.lg,
     paddingBottom: spacing.xl,
   },
-  back: {
-    alignSelf: 'flex-start',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xxs,
-    minHeight: 44,
-    marginLeft: -spacing.xs,
-    paddingHorizontal: spacing.xs,
-  },
-  backDisabled: { opacity: 0.4 },
   heading: { gap: spacing.sm, marginTop: spacing.lg },
   body: { gap: spacing.md, marginTop: spacing.xl, flexGrow: 1 },
   footer: { gap: spacing.sm, marginTop: spacing.xl },

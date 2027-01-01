@@ -2,31 +2,32 @@ import { useRef, useState } from 'react';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
+  Image,
   ScrollView,
   StyleSheet,
   View,
   useWindowDimensions,
   type ScrollViewInstance,
 } from 'react-native';
-import { OnboardingShape, type OnboardingShapeKind } from '@/components/onboarding/OnboardingShape';
 import { Button } from '@/components/ui/Button';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { T } from '@/components/ui/T';
 import { haptic } from '@/lib/haptics';
 import { useTranslation, type TranslationKey } from '@/i18n';
 import { useApp } from '@/state/AppProvider';
-import { spacing, type Palette, useThemedStyles } from '@/theme';
+import { radii, spacing, type Palette, useThemedStyles } from '@/theme';
 
 interface Slide {
-  kind: OnboardingShapeKind;
+  kind: string;
+  picture: number;
   title: TranslationKey;
   body: TranslationKey;
 }
 
 const SLIDES: Slide[] = [
-  { kind: 'peak', title: 'onboarding.problemTitle', body: 'onboarding.problemBody' },
-  { kind: 'how', title: 'onboarding.howTitle', body: 'onboarding.howBody' },
-  { kind: 'privacy', title: 'onboarding.privacyTitle', body: 'onboarding.privacyBody' },
+  { kind: 'peak', picture: require('../../assets/welcome/evening.webp'), title: 'onboarding.problemTitle', body: 'onboarding.problemBody' },
+  { kind: 'how', picture: require('../../assets/welcome/comfort.webp'), title: 'onboarding.howTitle', body: 'onboarding.howBody' },
+  { kind: 'privacy', picture: require('../../assets/welcome/puck.webp'), title: 'onboarding.privacyTitle', body: 'onboarding.privacyBody' },
 ];
 
 export default function WelcomeScreen() {
@@ -53,9 +54,6 @@ export default function WelcomeScreen() {
     <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
       {/* Language first, so every slide after this is in the family's own language. */}
       <View style={styles.langBar}>
-        <T variant="caption" tone="muted">
-          {t('onboarding.chooseLanguage')}
-        </T>
         <SegmentedControl
           options={[
             { value: 'hindi', label: 'हिन्दी' },
@@ -85,7 +83,7 @@ export default function WelcomeScreen() {
                 current: slideIndex + 1,
                 total: SLIDES.length,
               })}>
-              <OnboardingShape kind={slide.kind} />
+              <Image source={slide.picture} resizeMode="cover" style={styles.picture} accessible={false} />
             </View>
             <View style={styles.copy}>
               <T variant="title">{t(slide.title)}</T>
@@ -120,14 +118,10 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.cream },
   pager: { flex: 1 },
   langBar: { paddingHorizontal: spacing.screen, paddingTop: spacing.md, gap: spacing.xs },
-  slide: {
-    flex: 1,
-    justifyContent: 'center',
-    paddingHorizontal: spacing.screen,
-    gap: spacing.xxl,
-  },
-  shape: { alignItems: 'center' },
-  copy: { gap: spacing.md },
+  slide: { flex: 1, paddingHorizontal: spacing.screen, paddingVertical: spacing.lg, gap: spacing.lg },
+  shape: { flex: 1, borderRadius: radii.surface, overflow: 'hidden', backgroundColor: colors.creamDeep },
+  picture: { width: '100%', height: '100%' },
+  copy: { gap: spacing.xs, minHeight: 104 },
   footer: {
     paddingHorizontal: spacing.screen,
     paddingBottom: spacing.lg,
@@ -140,5 +134,5 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     borderRadius: 4,
     backgroundColor: colors.creamDeep,
   },
-  dotActive: { backgroundColor: colors.blue },
+  dotActive: { width: 24, backgroundColor: colors.blue },
 });

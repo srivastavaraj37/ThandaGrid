@@ -5,7 +5,9 @@ export const RESEND_MS = 1200;
 export const GIVE_UP_MS = 20_000;
 
 /** An older waiting command that the newer one makes pointless. Sent again later, it would undo the newer choice. */
-export function supersedes(newer: { type: string; on?: boolean }, older: string): boolean {
+export function supersedes(newer: { type: string; on?: boolean; at?: unknown }, older: string): boolean {
+  if (newer.type === 'TIMER') return false; // a second timer is added to the first
+  if (newer.type === 'TIMER_CANCEL') return newer.at === undefined && older.startsWith('TIMER'); // all of them
   if (newer.type === older) return newer.type !== 'FEEDBACK'; // every "Too cold" tap counts
   const settings = ['SET', 'FEEL_HOT', 'AC', 'PLAN', 'FEEDBACK'];
   if (newer.type === 'SET' || newer.type === 'FEEL_HOT' || newer.type === 'PLAN') return settings.includes(older);
@@ -24,7 +26,7 @@ export class CommandRetry {
   private timer: ReturnType<typeof setInterval> | null = null;
 
   /** Resolves true when the puck confirmed it (or a newer command replaced it), false when it never did. */
-  wait(id: string, cmd: { type: string; on?: boolean }, resend: () => void): Promise<boolean> {
+  wait(id: string, cmd: { type: string; on?: boolean; at?: unknown }, resend: () => void): Promise<boolean> {
     for (const [oldId, w] of this.waiting) if (supersedes(cmd, w.type)) this.finish(oldId, true);
     return new Promise((done) => {
       this.waiting.set(id, { type: cmd.type, since: Date.now(), resend, done });

@@ -5,7 +5,7 @@ import { useColors } from '@/theme';
 import { haptic } from '@/lib/haptics';
 import { T } from '@/components/ui/T';
 
-const HEIGHT = 180;
+const HEIGHT = 150;
 const PADDING_Y = 16;
 /** room at both ends, so the first and last month and their names are fully visible */
 const PADDING_X = 20;
@@ -83,7 +83,7 @@ export function SavingsChart({ values, labels, notes, selected, onSelect, access
           d={line}
           fill="none"
           stroke={colors.blue}
-          strokeWidth={3}
+          strokeWidth={2.5}
           strokeLinecap="round"
           strokeLinejoin="round"
         />

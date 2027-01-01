@@ -91,8 +91,8 @@ export function SegmentedControl<T extends string>({
 
 const makeStyles = (colors: Palette) => StyleSheet.create({
   control: {
-    height: 44,
-    borderRadius: radii.control,
+    height: 48,
+    borderRadius: radii.pill,
     backgroundColor: colors.creamDeep,
     flexDirection: 'row',
     alignItems: 'center',
@@ -104,15 +104,16 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     left: 0,
     top: 4,
     bottom: 4,
-    borderRadius: radii.chip,
+    borderRadius: radii.pill,
     backgroundColor: colors.chosen,
+    boxShadow: `0px 2px 6px ${colors.shadow}`,
   },
   segment: {
     flex: 1,
-    height: 36,
+    height: 40,
     alignItems: 'center',
     justifyContent: 'center',
   },
   label: { color: colors.ink60 },
-  selectedLabel: { color: colors.ink },
+  selectedLabel: { color: colors.ink, fontWeight: '500' },
 });

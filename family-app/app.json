@@ -15,8 +15,9 @@
       "package": "in.thandagrid.family",
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
-        "foregroundImage": "./assets/icon.png",
-        "backgroundColor": "#F4F0E2"
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png",
+        "backgroundColor": "#0E5E45"
       },
       "predictiveBackGestureEnabled": false
     },
@@ -30,16 +31,17 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#F4F0E2",
+          "backgroundColor": "#F4F5F2",
           "image": "./assets/icon.png",
-          "imageWidth": 160,
+          "imageWidth": 150,
           "resizeMode": "contain"
         }
       ],
       [
         "expo-notifications",
         {
-          "color": "#619DC6"
+          "icon": "./assets/notification-icon.png",
+          "color": "#0E5E45"
         }
       ],
       [

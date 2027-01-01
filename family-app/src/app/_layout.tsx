@@ -93,6 +93,7 @@ function AppGate({ fontsLoaded }: { fontsLoaded: boolean }) {
           <Stack.Screen name="link" />
           <Stack.Screen name="demo" />
           <Stack.Screen name="fan" />
+          <Stack.Screen name="puck" />
         </Stack.Protected>
       </Stack>
     </>

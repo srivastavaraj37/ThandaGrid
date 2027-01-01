@@ -4,7 +4,7 @@ import { radii, spacing, useColors, type Palette, useThemedStyles } from '@/them
 import { T } from './T';
 import { PressableScale } from './PressableScale';
 
-type Variant = 'blue' | 'peach' | 'quiet';
+type Variant = 'blue' | 'peach' | 'quiet' | 'text';
 
 interface Props {
   label: string;
@@ -17,8 +17,8 @@ interface Props {
 }
 
 const variantColors = (colors: Palette) => ({
-  backgrounds: { blue: colors.blue, peach: colors.peach, quiet: colors.creamLight } as Record<Variant, string>,
-  foregrounds: { blue: colors.onBlue, peach: colors.onPeach, quiet: colors.blueDeep } as Record<Variant, string>,
+  backgrounds: { blue: colors.blue, peach: colors.peach, quiet: colors.blueSoft, text: 'transparent' } as Record<Variant, string>,
+  foregrounds: { blue: colors.onBlue, peach: colors.onPeach, quiet: colors.blueDeep, text: colors.blueDeep } as Record<Variant, string>,
 });
 
 export function Button({
@@ -44,7 +44,7 @@ export function Button({
         style={[
           styles.body,
           { backgroundColor: backgrounds[variant] },
-          variant === 'quiet' && { borderColor: colors.blueSoft, borderWidth: 1 },
+          variant === 'text' && styles.text,
           disabled && styles.disabled,
         ]}>
         {icon}
@@ -57,6 +57,7 @@ export function Button({
 }
 
 const styles = StyleSheet.create({
+  text: { minHeight: 44 },
   touch: { minHeight: 56, justifyContent: 'center' },
   fullWidth: { width: '100%' },
   body: {

@@ -1,9 +1,10 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { Check, ChevronLeft } from 'lucide-react-native';
+import { Check } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Screen } from '@/components/layout/Screen';
 import { Button } from '@/components/ui/Button';
+import { BackButton } from '@/components/ui/BackButton';
 import { T } from '@/components/ui/T';
 import { useTranslation, type TranslationKey } from '@/i18n';
 import { FAN_SPEEDS, type FanSpeed, fanTaught } from '@/lib/acFan';
@@ -38,14 +39,19 @@ export default function FanScreen() {
   const [picked, setPicked] = useState<number | null>(null);
   const [saving, setSaving] = useState<{ seq: number; speed: FanSpeed } | null>(null);
   const [message, setMessage] = useState<TranslationKey | null>(null);
+  const [good, setGood] = useState<FanSpeed | null>(null); // the speed saved just now
 
   const online = !settings.mockMode && connection === 'online' && !!telemetry.live;
   // an older puck does not know this way of teaching yet
   const ready = telemetry.fanSaved !== undefined;
   const firstOpen = FAN_SPEEDS.findIndex((f) => !fanTaught(telemetry, f));
-  const index = picked ?? firstOpen;
+  // the speed they tapped on Home comes first, until it is saved
+  const wanted = asked !== undefined && !fanTaught(telemetry, asked) ? FAN_SPEEDS.indexOf(asked) : firstOpen;
+  const index = picked ?? wanted;
   const current = index >= 0 ? FAN_SPEEDS[index] : null;
   const allDone = firstOpen < 0;
+  // two speeds are enough to change the fan, and not every remote has all four
+  const enough = FAN_SPEEDS.filter((f) => fanTaught(telemetry, f)).length >= 2;
   const heard = telemetry.fanHeard ?? 0;
   const listening = telemetry.fanHeard !== undefined;
 
@@ -75,6 +81,7 @@ export default function FanScreen() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setSaving(null);
     setMessage(ok ? null : (ANSWERS[result ?? ''] ?? 'fan.resUnclear'));
+    setGood(ok ? saving.speed : null);
     if (ok) setPicked(null);
     if (ok && asked && saving.speed === asked) send.current({ type: 'FAN', f: asked });
   }, [seq, result, saving, asked]);
@@ -92,12 +99,7 @@ export default function FanScreen() {
 
   return (
     <Screen scroll tabBar={false}>
-      <Pressable onPress={() => router.back()} accessibilityRole="button" accessibilityLabel={t('common.back')} hitSlop={12} style={styles.back}>
-        <ChevronLeft size={22} strokeWidth={1.75} color={colors.blueDeep} />
-        <T variant="caption" tone="blue">
-          {t('common.back')}
-        </T>
-      </Pressable>
+      <BackButton />
 
       <View style={styles.titleBlock}>
         <T variant="title">{t('fan.title')}</T>
@@ -117,20 +119,40 @@ export default function FanScreen() {
                 haptic.tap();
                 setPicked(i);
                 setMessage(null);
+                setGood(null);
               }}
               accessibilityRole="button"
               accessibilityState={{ selected: on, checked: done }}
-              accessibilityLabel={speed(f)}
+              accessibilityLabel={`${speed(f)}, ${t(done ? 'fan.saved' : 'fan.notSaved')}`}
               style={[styles.item, on && styles.itemOn]}>
               <T variant="section" style={styles.itemText}>
                 {speed(f)}
               </T>
-              {done ? <Check size={20} strokeWidth={2} color={colors.blue} accessibilityLabel={t('fan.saved')} /> : null}
+              {done ? (
+                <>
+                  <T variant="caption" tone="blue">
+                    {t('fan.saved')}
+                  </T>
+                  <Check size={20} strokeWidth={2} color={colors.blue} />
+                </>
+              ) : (
+                <T variant="caption" tone="muted">
+                  {t('fan.notSaved')}
+                </T>
+              )}
             </Pressable>
           );
         })}
       </View>
 
+      {good !== null ? (
+        <View style={styles.good} accessibilityLiveRegion="polite">
+          <Check size={18} strokeWidth={2} color={colors.blue} />
+          <T variant="caption" tone="blue">
+            {t('fan.savedNow', { speed: speed(good) })}
+          </T>
+        </View>
+      ) : null}
       {!online ? (
         <T variant="body" tone="peach" style={styles.note} accessibilityLiveRegion="polite">
           {t('fan.offline')}
@@ -152,6 +174,7 @@ export default function FanScreen() {
             onPress={() => {
               haptic.tap();
               setMessage(null);
+              setGood(null);
               setSaving({ seq, speed: current });
               fanCommand({ type: 'FAN_SAVE', f: current });
             }}
@@ -163,14 +186,13 @@ export default function FanScreen() {
         </T>
       )}
 
-      <Button label={t(allDone ? 'fan.finish' : 'fan.later')} variant="quiet" fullWidth onPress={() => router.back()} />
+      <Button label={t(allDone || enough ? 'fan.finish' : 'fan.later')} variant="quiet" fullWidth onPress={() => router.back()} />
     </Screen>
   );
 }
 
 const makeStyles = (colors: Palette) =>
   StyleSheet.create({
-    back: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, alignSelf: 'flex-start', minHeight: 44 },
     titleBlock: { marginTop: spacing.lg, gap: spacing.xs },
     list: { marginTop: spacing.xl, gap: spacing.xs },
     item: {
@@ -180,11 +202,12 @@ const makeStyles = (colors: Palette) =>
       gap: spacing.md,
       paddingVertical: spacing.sm,
       paddingHorizontal: spacing.md,
-      borderRadius: radii.control,
+      borderRadius: radii.control + 4,
       borderWidth: 1.5,
       borderColor: 'transparent',
       backgroundColor: colors.creamLight,
     },
+    good: { marginTop: spacing.md, flexDirection: 'row', alignItems: 'center', gap: spacing.xs, padding: spacing.md, borderRadius: radii.control, backgroundColor: colors.blueSoft },
     itemOn: { borderColor: colors.blue },
     itemText: { flex: 1 },
     now: { marginTop: spacing.xl, marginBottom: spacing.sm, gap: spacing.md },

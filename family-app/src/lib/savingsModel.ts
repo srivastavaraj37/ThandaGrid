@@ -1,9 +1,10 @@
 /**
- * Savings the app shows. They are SIMULATED: our room model (lib/sim/room.ts, tested against the Python model)
+ * Savings shown with the demo puck (a real puck's are in lib/ownSavings.ts). They are SIMULATED: our room model (lib/sim/room.ts, tested against the Python model)
  * for a 1.5 ton inverter AC in Delhi, ThandaGrid against the same AC left at 24 °C all night.
  * Exact savings for this home need a power meter, which the puck does not have yet.
  */
 import { DELHI_DAYS_BEFORE, DELHI_WEEK, type WeatherDay } from '../data/delhiWeek';
+import type { OwnSavings, Saved, SavedPoint } from './ownSavings';
 import { CITIES, type Habit, MONTHS, runCity, runDay, TARIFF } from './sim/room';
 
 /** Indian grid average emission factor, kg CO2 per kWh: CEA CO2 Baseline Database (Central Electricity Authority). */
@@ -72,4 +73,22 @@ export function savingsEstimate(): SavingsEstimate {
     weekHotHours: weekTg.hotHours,
   };
   return cache;
+}
+
+/** The same simulated home in the shape of a real one: a night, a week and a summer. */
+export function demoSavings(): OwnSavings {
+  const e = savingsEstimate();
+  const all = (points: SavedPoint[]): Saved => ({
+    points,
+    units: points.reduce((s, p) => s + p.units, 0),
+    rs: points.reduce((s, p) => s + p.rs, 0),
+    hours: points.reduce((s, p) => s + p.hours, 0),
+  });
+  const week = e.week.map((d) => ({ at: new Date(`${d.date}T07:00:00`).getTime(), units: d.kwhSaved, rs: d.rs, hours: 13 }));
+  const night = week[week.length - 1];
+  // the AC runs from 6 PM to 7 AM; most is saved in the evening peak
+  const share = [0, 0, 0, 0.1, 0.35, 0.2, 0.2, 0.15];
+  const day = share.map((s, i) => ({ at: night.at + (2 + 3 * i) * 3600_000, units: night.units * s, rs: night.rs * s, hours: s ? 2.6 : 0 }));
+  const summer = e.monthlyKwhSaved.map((units, i) => ({ at: new Date(2026, 3 + i, 1).getTime(), units, rs: e.monthlyRs[i], hours: 13 * 30 }));
+  return { day: all(day), week: all(week), summer: all(summer), nights: 7 };
 }

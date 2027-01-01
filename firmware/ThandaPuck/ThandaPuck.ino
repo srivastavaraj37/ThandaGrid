@@ -46,9 +46,16 @@
 #include "tg_capture.h"
 #include "tg_fanmix.h"
 #include "tg_learn.h"
+#include "tg_brain.h"
+#include "tg_update.h"
+#include <esp_ota_ops.h>
+#include <mbedtls/pk.h>
+#include <mbedtls/sha256.h>
+#include <mbedtls/base64.h>
 #include "tg_wifi.h"
 #include "tg_line.h"
 #include "tg_help.h"
+#include "tg_timer.h"
 #include <functional>
 struct WebLink;                     // one secure connection to the website (below); named here for the Arduino builder
 
@@ -103,9 +110,23 @@ struct WebLink;                     // one secure connection to the website (bel
 
 #ifdef USE_BLE_SETUP
   #include <Preferences.h>
+#ifdef USE_NIMBLE
+  #include <NimBLEDevice.h>           // the small Bluetooth library: the same setup in far less room, so two copies of the program fit
+  #define BLE_CONN , NimBLEConnInfo& info
+  #define BLE_LEFT , NimBLEConnInfo& info, int reason
+  #define BLE_READ NIMBLE_PROPERTY::READ
+  #define BLE_WRITE (NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR)
+  #define BLE_NOTIFY NIMBLE_PROPERTY::NOTIFY
+#else
   #include <BLEDevice.h>
   #include <BLEServer.h>
   #include <BLE2902.h>
+  #define BLE_CONN
+  #define BLE_LEFT
+  #define BLE_READ BLECharacteristic::PROPERTY_READ
+  #define BLE_WRITE (BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_NR)
+  #define BLE_NOTIFY BLECharacteristic::PROPERTY_NOTIFY
+#endif
   #include <esp_bt.h>
   // Nordic UART style setup link, the same UUIDs as the family app (mobile/src/services/puckSetup.ts)
   static const char* BLE_SERVICE_UUID = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
@@ -180,6 +201,9 @@ extern bool bleOn;
 #endif
 
 // ---------- topics (same contract as web/lib/contract.ts) ----------
+// A new version is not accepted at start-up but when it has reached the family again (watchTrial).
+extern "C" bool verifyRollbackLater() { return true; }
+
 static const String T_BASE = String("thandagrid/v1/") + DEVICE_ID;
 static const String T_TELEMETRY = T_BASE + "/telemetry";
 static const String T_EVENT = T_BASE + "/event";
@@ -214,6 +238,13 @@ tg::Outputs out{false, 24, 0, false, tg::OFF};
 tg::Mode prevMode = tg::OFF;
 // Personal comfort (tg_learn.h): learned from this family's own choices, kept in flash across restarts.
 tg::ComfortLearner learner;
+TG_SLOW_MEM tg::Brain brain;         // the whole-day plan (tg_brain.h): one room's belief, kept in flash per room
+// software update over Wi-Fi: the cloud task downloads, the main loop meanwhile only answers the app
+volatile int8_t updating = -1;     // -1 = no, 0 to 100 = percent written
+volatile bool updateAsked = false, updateDone = false;
+char updateTo[20] = "", updateWhy[48] = "";     // why the last one did not work, for the app
+bool onTrial = false;              // this version was just installed and has not proved itself yet
+bool sharing = false;              // the family lets the puck share its 13-number summary with the model of all homes (START)
 tg::CloudProfile cloudProf;         // the family's longer habits, worked out by the cloud from their history (PROFILE)
 // Pairing key for commands over Wi-Fi: made by the puck on its first start and kept in flash. The family app gets
 // it only over Bluetooth during setup (someone at the puck), and signs every Wi-Fi command with it (HMAC-SHA256).
@@ -246,12 +277,13 @@ String fanTeachRes;                         // the last answer: ok, same, unclea
 uint8_t fanTeachHeard = 0;                  // presses heard since the last save
 bool fanListening() { return fanTeachUntil && (int32_t)(fanTeachUntil - millis()) > 0; }
 int8_t nudge = 0;                   // "Too cold" / "Too warm" right now, on top of the learned preference; ends when the plan changes mode
-// A timer the family set (in the app or by asking Saathi): switch the AC off or on at a time. Kept in flash, so a
-// restart does not lose it. Run once, then cleared. More than 30 minutes late (the puck was off) and it is dropped.
-struct AcTimer { uint32_t at; uint8_t on; } acTimer = {0, 0};
+// The timers the family set (in the app or by asking Saathi): switch the AC on or off at a time. Kept in flash.
+tg::Timers timers;
+void saveTimers() { prefs.putBytes("timers", &timers.t, sizeof(timers.t)); }
 // A choice not yet learned: their own temperature it speaks for (want, -1 = it says nothing), against the start (base).
-struct PendingChoice { bool on; int8_t want; uint8_t base, target; float roomC; uint8_t rh; uint16_t minute; uint32_t atMs; bool tap; }
-  pendingChoice = {false, -1, 24, 24, 0, 0, 0, 0, false};
+// was = what the AC was set to before they touched it.
+struct PendingChoice { bool on; int8_t want; uint8_t base, target; float roomC; uint8_t rh; uint16_t minute; uint32_t atMs; bool tap; uint8_t was; }
+  pendingChoice = {false, -1, 24, 24, 0, 0, 0, 0, false, 24};
 // TEST mode: a whole day run fast on the real AC so the rules can be watched. Started from the app's Settings or
 // the serial line. Everything it reports is marked "test", the simulated room temperature is never sent as a
 // reading, and nothing from a test is stored in the history database.
@@ -309,6 +341,7 @@ uint8_t roomNo = 0;
 String rk(const char* k) { return roomNo ? String(k) + "_r" + roomNo : String(k); }
 #define RK(k) rk(k).c_str()
 void loadRoom();
+void keepBrain();
 String checkSigned(const String& body, const char*& why);
 void switchRoom(uint8_t r);
 volatile int cloudState = -1;
@@ -431,6 +464,18 @@ void keepWebMem() {
   for (void*& m : webMem) if (!m) m = malloc(17000);
   if (!webMem[0] || !webMem[1]) lendWebMem();   // both or none
 }
+// The live connection needs two such blocks itself. If they are not there beside the ones set aside, it gets all the memory:
+// a try that cannot work costs 5 to 10 seconds.
+void webMemBeforeLive(bool failed) {
+  if (!failed) keepWebMem();
+  void* a = malloc(17000); void* b = malloc(17000);
+  const bool room = a && b;
+  free(a); free(b);
+  if (failed || !room) {
+    if (!failed) Serial.printf("[mem] no room to set memory aside, free heap %u, largest block %u\n", ESP.getFreeHeap(), ESP.getMaxAllocHeap());
+    lendWebMem();
+  }
+}
 uint32_t webSaved = 0, webFailed = 0;            // shown on the puck's /ir page
 int webLastCode = 0;
 
@@ -543,13 +588,13 @@ void bleSend(const String& json) {
 }
 
 class TgServerCallbacks : public BLEServerCallbacks {
-  void onConnect(BLEServer* server) override {
+  void onConnect(BLEServer* server BLE_CONN) override {
     bleConnected = true;
     bleFullWindow = true;
     byeMs = 0;
     bleShowAtMs = millis() + 3000;   // a phone paired in Settings must not hide the puck from the app (see manageBle)
   }
-  void onDisconnect(BLEServer* server) override {
+  void onDisconnect(BLEServer* server BLE_LEFT) override {
     bleConnected = server->getConnectedCount() > 1;
     bleIdleSince = millis();
     bleShowAtMs = millis() + 100;
@@ -598,7 +643,7 @@ void takeSetupRequest(JsonDocument& d, bool overBle) {
 
 // Runs in the Bluetooth task: only copy the request here, the work happens in loop().
 class TgWriteCallbacks : public BLECharacteristicCallbacks {
-  void onWrite(BLECharacteristic* c) override {
+  void onWrite(BLECharacteristic* c BLE_CONN) override {
     bleLastWriteMs = millis();
     String raw = String(c->getValue().c_str());
     JsonDocument d;
@@ -608,6 +653,7 @@ class TgWriteCallbacks : public BLECharacteristicCallbacks {
 };
 
 void setupBle() {
+#ifndef USE_NIMBLE
   // The library also starts classic Bluetooth (headphones, speakers), which the puck never uses. Its memory is given
   // back first and only Bluetooth LE is started: with Wi-Fi on as well only about 20 KB was free, so messages to the
   // app were lost without an error in the middle of setup and teaching.
@@ -616,18 +662,27 @@ void setupBle() {
   cfg.mode = ESP_BT_MODE_BLE;
   if (esp_bt_controller_init(&cfg) != ESP_OK || esp_bt_controller_enable(ESP_BT_MODE_BLE) != ESP_OK)
     Serial.println("[ble] could not start Bluetooth LE");
-  BLEDevice::init((String("ThandaPuck-") + DEVICE_ID).c_str());
+#endif
+  const String bleName = String("ThandaPuck-") + DEVICE_ID;
+  BLEDevice::init(bleName.c_str());
   BLEServer* server = BLEDevice::createServer();
   server->setCallbacks(new TgServerCallbacks());
   BLEService* service = server->createService(BLE_SERVICE_UUID);
-  BLECharacteristic* w = service->createCharacteristic(BLE_WRITE_UUID, BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_NR);
+  BLECharacteristic* w = service->createCharacteristic(BLE_WRITE_UUID, BLE_WRITE);
   w->setCallbacks(new TgWriteCallbacks());
-  bleNotify = service->createCharacteristic(BLE_NOTIFY_UUID, BLECharacteristic::PROPERTY_NOTIFY | BLECharacteristic::PROPERTY_READ);
+  bleNotify = service->createCharacteristic(BLE_NOTIFY_UUID, BLE_NOTIFY | BLE_READ);
+#ifndef USE_NIMBLE
   bleNotify->addDescriptor(new BLE2902());
+#endif
   service->start();
   BLEAdvertising* adv = BLEDevice::getAdvertising();
   adv->addServiceUUID(BLE_SERVICE_UUID);
+#ifdef USE_NIMBLE
+  adv->enableScanResponse(true);
+  adv->setName(bleName.c_str());
+#else
   adv->setScanResponse(true);
+#endif
   BLEDevice::startAdvertising();
   bleOn = true;
   bleIdleSince = millis();
@@ -661,6 +716,9 @@ void manageBle() {
   if (bleOn && wifiUp && (idleWindowOver || setupFinished || appSilent)) {
     bleNotify = nullptr;
     BLEDevice::deinit(true);
+#ifdef USE_NIMBLE
+    esp_bt_controller_mem_release(ESP_BT_MODE_BLE);   // its memory goes to the secure connections; Bluetooth comes back with a restart
+#endif
     bleOn = false;
     Serial.printf("[ble] setup window over, Bluetooth off (free heap %u). Hold BOOT 3 s to set up again\n",
                   ESP.getFreeHeap());
@@ -1886,7 +1944,7 @@ void handleCommand(JsonDocument& d, const char* via) {
     appCloudMs = millis(); if (!appCloudMs) appCloudMs = 1;
     if (isnan(lastC) || millis() - lastReadMs > 15000UL) {
       if (cloudUp) cloudPublish(T_STATUS, "online", true);
-      else cloudPublish(T_TELEMETRY, "{\"error\":\"no fresh reading\"}");
+      cloudPublish(T_TELEMETRY, noReadingNote());
     } else if (first || (d["now"] | false)) sendNow = true;     // "now": this app has not heard the puck yet
     return;
   }
@@ -1915,18 +1973,45 @@ void handleCommand(JsonDocument& d, const char* via) {
     acWanted = d["on"] | acWanted;
     stepNow = true;
   } else if (!strcmp(type, "TIMER")) {
-    // {inMin, on}: the family's own choice, so switching the AC on or off here is theirs, not a rule's
-    const int inMin = d["inMin"] | -1;
+    // {list: [[unix seconds, 1 or 0], ...]}, or {inMin, on} from an older app. The family's own choice, so switching the
+    // AC on or off here is theirs, not a rule's.
     const uint32_t now = nowEpoch();
-    if (inMin < 1 || inMin > 24 * 60 || !now) { sendEvent("TIMER", "ignored: no clock yet or a time out of range"); return; }
-    acTimer = {now + (uint32_t)inMin * 60UL, (uint8_t)((d["on"] | false) ? 1 : 0)};
-    prefs.putBytes("timer", &acTimer, sizeof(acTimer));
-    sendEvent("TIMER", String("family set a timer: AC ") + (acTimer.on ? "on" : "off") + " in " + inMin + " min");
+    tg::Timers::One more[tg::Timers::MAX];
+    int n = 0;
+    JsonArray list = d["list"];
+    const int inMin = d["inMin"] | -1;
+    if (!list.isNull()) {
+      if (list.size() <= (size_t)tg::Timers::MAX)
+        for (JsonArray one : list) more[n++] = {one[0] | (uint32_t)0, (uint32_t)((one[1] | 0) == 1)};
+    } else if (inMin >= 1 && inMin <= 24 * 60) more[n++] = {now + (uint32_t)inMin * 60UL, (uint32_t)((d["on"] | false) ? 1 : 0)};
+    if (!timers.add(more, n, now)) { sendEvent("TIMER", "ignored: no clock yet, a time out of range, or the list is full"); return; }
+    saveTimers();
+    String said = "family set a timer:";
+    for (int i = 0; i < n; i++) said += String(i ? ", AC " : " AC ") + (more[i].on ? "on" : "off") + " in " + (more[i].at - now + 30) / 60 + " min";
+    sendEvent("TIMER", said);
     sendNow = true;
+  } else if (!strcmp(type, "UPDATE")) {
+    // The family tapped "Update" in the app. What is offered is read and checked by the cloud task (runUpdate).
+    if (updating >= 0 || updateAsked) return;
+    const char* v = d["v"] | "";
+    const uint32_t next = timers.t[0].at, now = nowEpoch();
+    bool setup = false;
+#ifdef USE_BLE_SETUP
+    setup = bleOn || setupActive();
+#endif
+    const char* why = !tg::newer(v, FW_VERSION) ? "it is not newer" : !esp_ota_get_next_update_partition(nullptr) ? "no room for a second copy"
+                    : tg::notNow(setup, teaching, testOn, next > now ? next - now : next ? 0 : 0xFFFFFFFFUL);
+    strlcpy(updateWhy, why ? why : "", sizeof updateWhy);
+    if (why) { sendEvent("UPDATE", String("not now: ") + why); sendNow = true; return; }
+    strlcpy(updateTo, v, sizeof updateTo);
+    updateAsked = true; sendNow = true;
   } else if (!strcmp(type, "TIMER_CANCEL")) {
-    if (acTimer.at) sendEvent("TIMER", "family cancelled the timer");
-    acTimer = {0, 0};
-    prefs.putBytes("timer", &acTimer, sizeof(acTimer));
+    // {at: [unix seconds, ...]} = only those, without it = all of them
+    const int had = timers.count();
+    JsonArray which = d["at"];
+    if (which.isNull()) timers.clear();
+    else for (JsonVariant at : which) timers.cancel(at | (uint32_t)0);
+    if (timers.count() != had) { saveTimers(); sendEvent("TIMER", "family cancelled a timer"); }
     sendNow = true;
   } else if (!strcmp(type, "SET")) {
     // The family chose a temperature in the app: same as their own remote, kept for 2 hours by the rules.
@@ -1948,7 +2033,7 @@ void handleCommand(JsonDocument& d, const char* via) {
     const int8_t pref = isnan(lastC) ? 0 : tg::blendOffset(learner, cloudProf, lastC, rh, m);
     nudge = ctrl.tap(dir, pref, nudge, want);
     const int target = constrain((int)ctrl.planFor(pref) + nudge, 16, 30);
-    pendingChoice = {want >= 0 && !isnan(lastC) && currentMinute() >= 0, want, ctrl.baseSet(), (uint8_t)target, lastC, rh, m, millis(), true};
+    pendingChoice = {want >= 0 && !isnan(lastC) && currentMinute() >= 0, want, ctrl.baseSet(), (uint8_t)target, lastC, rh, m, millis(), true, pendingChoice.on ? pendingChoice.was : out.setC};
     sendEvent("FEEDBACK", String(dir > 0 ? "too cold" : "too warm") + ": " + target + " C now" + (pendingChoice.on ? ", learned in 10 seconds" : ""));
     stepNow = true;
   } else if (!strcmp(type, "PROFILE")) {
@@ -1977,7 +2062,32 @@ void handleCommand(JsonDocument& d, const char* via) {
       sendEvent("ROOM", String("room ") + r + " in use: its own remote, AC setting and comfort learning");
     }
     stepNow = true; sendNow = true;
+  } else if (!strcmp(type, "CARE")) {
+    // Room setup in the app: a baby or an older person sleeps here. The plan then never goes above 26 C.
+    brain.setCare(d["on"] | false);
+    keepBrain();
+    sendEvent("PROFILE", brain.s.care ? "a baby or an older person sleeps here: never above 26 C" : "the 26 C limit for a baby or an older person is off");
+    if (!testOn) ctrl.sendNow();
+    stepNow = true; sendNow = true;
+  } else if (!strcmp(type, "START")) {
+    // The start numbers of the model shared by all homes, brought by the family app. Without numbers: the family only lets the
+    // puck share its own summary. Checked before use; the comfort limits are not part of it.
+    if (!sharing) { sharing = true; prefs.putBool("sharing", true); }
+    JsonArrayConst w = d["w"].as<JsonArrayConst>();
+    if (w.isNull() || (d["v"] | 0) == brain.shared.version) return;
+    tg::SharedStart n; n.clear();
+    bool ok = w.size() == tg::SharedStart::N;
+    n.version = d["v"] | 0; n.homes = d["n"] | 0;
+    for (int i = 0; ok && i < tg::SharedStart::N; i++) n.w[i] = w[i] | 0;
+    if (!ok || !n.valid()) { sendEvent("PROFILE", "ignored: the shared start was not valid"); return; }
+    brain.setShared(n);
+    prefs.putBytes("start1", &brain.shared, sizeof(brain.shared));
+    keepBrain();
+    sendEvent("PROFILE", String("shared start from ") + n.homes + " homes in use");
+    stepNow = true; sendNow = true;
   } else if (!strcmp(type, "PROFILE_CLEAR")) {
+    sharing = false; prefs.putBool("sharing", false);
+    if (brain.shared.version) { tg::SharedStart n; n.clear(); brain.setShared(n); prefs.remove("start1"); keepBrain(); }
     cloudProf.clear(); prefs.remove(RK("prof2"));
     sendEvent("PROFILE", "family switched off the cloud comfort profile");
     stepNow = true; sendNow = true;
@@ -2042,6 +2152,7 @@ void handleCommand(JsonDocument& d, const char* via) {
   } else if (!strcmp(type, "LEARN_RESET")) {
     learner.reset(); nudge = 0; pendingChoice.on = false;
     prefs.putBytes(RK("learn2"), &learner, sizeof(learner));
+    brain.reset(); prefs.putBytes(RK("brain1"), &brain.s, sizeof(brain.s));
     cloudProf.clear(); prefs.remove(RK("prof2"));          // the cloud starts again from this reset too
     sendEvent("LEARN_RESET", String("family cleared what the puck learned: starts at 24 C again [r=") + roomNo + "]");
     ctrl.sendNow();                                    // the plan reaches the AC at once, not after the 5-minute gap
@@ -2052,6 +2163,7 @@ void handleCommand(JsonDocument& d, const char* via) {
     // The comfort rules themselves (tg_logic.h) are unchanged: only the hold (or the fast cooling) is ended early.
     tg::Controller& c = testOn ? testCtrl : ctrl;
     const bool hadNudge = nudge != 0;
+    if (!testOn) brain.again();
     nudge = 0;
     if (pendingChoice.on && pendingChoice.tap) pendingChoice.on = false;   // a tap undone at once is not learned
     if (c.endHold() || hadNudge) {
@@ -2308,7 +2420,7 @@ void keepLine() {
   } else {
     if (lastLineTry && millis() - lastLineTry < 3000UL * (lineFails + 1)) return;
     if (lineFails < 3) {
-      if (lineFails) lendWebMem(); else keepWebMem();
+      webMemBeforeLive(lineFails);
       if (!line.open()) lineFails++;
       lastLineTry = millis(); if (!lastLineTry) lastLineTry = 1;
       return;
@@ -2557,8 +2669,101 @@ void pickDns() {
 
 // The cloud task: keeps the secure MQTT connection, publishes, and sends the web posts. It may block for seconds
 // when the internet is slow or missing; nothing else waits for it.
+// Reads what the website offers this puck. The signature covers the puck's own name, the version, the size and the file's fingerprint.
+bool readOffer(const String& base, uint32_t& size, String& sha) {
+  std::unique_ptr<WebLink> web(new WebLink());
+  if (!web->begin(base + "?device=" + DEVICE_ID)) return false;
+  web->http.addHeader("x-tg-secret", API_SECRET);
+  if (web->http.GET() != 200) return false;
+  JsonDocument d;
+  if (deserializeJson(d, web->http.getString())) return false;
+  web->http.end();
+  const char *v = d["v"] | "", *s = d["sha"] | "", *sig = d["sig"] | "";
+  size = d["size"] | 0;
+  if (strcmp(v, updateTo) || !tg::newer(v, FW_VERSION) || !tg::shaOk(s)) return false;
+  char text[180]; tg::updateText(text, sizeof text, DEVICE_ID, v, size, s);
+  uint8_t hash[32], raw[80]; size_t n = 0;
+  mbedtls_sha256_ret((const uint8_t*)text, strlen(text), hash, 0);
+  if (mbedtls_base64_decode(raw, sizeof raw, &n, (const uint8_t*)sig, strlen(sig))) return false;
+  mbedtls_pk_context pk; mbedtls_pk_init(&pk);
+  const bool ok = !mbedtls_pk_parse_public_key(&pk, (const uint8_t*)tg::UPDATE_PUBLIC_KEY, sizeof tg::UPDATE_PUBLIC_KEY) &&
+                  !mbedtls_pk_verify(&pk, MBEDTLS_MD_SHA256, hash, sizeof hash, raw, n);
+  mbedtls_pk_free(&pk);
+  if (!ok) { strlcpy(updateWhy, "the signature is not ours", sizeof updateWhy); return false; }
+  sha = s;
+  return true;
+}
+
+// Every piece of the download goes straight into the free half of the program memory, and into the fingerprint.
+class UpdateSink : public Stream {
+ public:
+  UpdateSink(esp_ota_handle_t o, mbedtls_sha256_context& s, uint32_t n) : ota(o), sum(s), size(n) {}
+  uint32_t have = 0; bool broken = false;
+  size_t write(const uint8_t* b, size_t n) override {
+    if (broken || have + n > size || esp_ota_write(ota, b, n) != ESP_OK) { broken = true; return 0; }
+    mbedtls_sha256_update_ret(&sum, b, n);
+    have += n; updating = (int8_t)(have * 100ULL / size);
+    return n;
+  }
+  size_t write(uint8_t b) override { return write(&b, 1); }
+  int available() override { return 0; }
+  int read() override { return -1; }
+  int peek() override { return -1; }
+ private:
+  esp_ota_handle_t ota; mbedtls_sha256_context& sum; uint32_t size;
+};
+
+// Downloads beside the running program and switches over only when every byte is right. A dropped connection goes on where it was.
+bool runUpdate() {
+  String base = API_TELEMETRY_URL;
+  const int at = base.indexOf("/api/");
+  if (at < 0) return false;
+  base = base.substring(0, at) + "/api/firmware";
+  const esp_partition_t* part = esp_ota_get_next_update_partition(nullptr);
+  uint32_t size = 0; String sha;
+  strlcpy(updateWhy, "the update could not be read", sizeof updateWhy);
+  for (int go = 0; go < 3 && !sha.length(); go++) { if (readOffer(base, size, sha)) break; vTaskDelay(pdMS_TO_TICKS(1500)); }
+  if (!sha.length() || !part) return false;
+  if (size < 100000 || size > part->size) { strlcpy(updateWhy, "the file does not fit", sizeof updateWhy); return false; }
+  esp_ota_handle_t ota = 0;
+  if (esp_ota_begin(part, OTA_WITH_SEQUENTIAL_WRITES, &ota) != ESP_OK) { strlcpy(updateWhy, "the memory could not be opened", sizeof updateWhy); return false; }
+  mbedtls_sha256_context sum; mbedtls_sha256_init(&sum); mbedtls_sha256_starts_ret(&sum, 0);
+  UpdateSink sink(ota, sum, size);
+  uint32_t& have = sink.have; bool& broken = sink.broken;
+  for (int go = 0; go < 8 && have < size && !broken; go++) {
+    if (go) vTaskDelay(pdMS_TO_TICKS(2000));
+    std::unique_ptr<WebLink> web(new WebLink());
+    if (WiFi.status() != WL_CONNECTED || !web->begin(base + "?device=" + DEVICE_ID + "&file=" + updateTo + "&from=" + have)) continue;
+    web->http.addHeader("x-tg-secret", API_SECRET);
+    if (web->http.GET() == 200) web->http.writeToStream(&sink);      // whole or in pieces, as the website sends it
+    web->http.end();
+  }
+  uint8_t got[32]; mbedtls_sha256_finish_ret(&sum, got); mbedtls_sha256_free(&sum);
+  char hex[65]; for (int i = 0; i < 32; i++) snprintf(hex + 2 * i, 3, "%02x", got[i]);
+  if (have != size || sha != hex) { esp_ota_abort(ota); strlcpy(updateWhy, broken ? "the memory could not be written" : have != size ? "the internet connection broke off" : "the file was damaged on the way", sizeof updateWhy); return false; }
+  if (esp_ota_end(ota) != ESP_OK || esp_ota_set_boot_partition(part) != ESP_OK) { strlcpy(updateWhy, "the new version was refused", sizeof updateWhy); return false; }
+  updateWhy[0] = 0;
+  return true;
+}
+
 void cloudTask(void*) {
   for (;;) {
+    if (updateAsked) {
+      // the live connection closes: one secure connection at a time has the memory it needs
+      dropWebLink(); lendWebMem();
+      if (cloudUp) { mqtt.disconnect(); cloudUp = false; }
+#ifdef LINE_HOST
+      line.close();
+#endif
+      updating = 0; updateAsked = false;
+      vTaskDelay(pdMS_TO_TICKS(300));          // the main loop finishes what it is sending to the AC
+      Serial.printf("[update] to %s, free heap %u\n", updateTo, ESP.getFreeHeap());
+      if (runUpdate()) { Serial.println("[update] written and checked: restarting"); updateDone = true; for (;;) vTaskDelay(1000); }
+      Serial.printf("[update] did not work: %s\n", updateWhy);
+      updating = -1;
+      sendEvent("UPDATE", String("did not work, ") + FW_VERSION + " goes on: " + updateWhy);
+      sendNow = true;
+    }
     bool ready = WiFi.status() == WL_CONNECTED && netSeen;
 #ifdef USE_BLE_SETUP
     if (bleOn) ready = false;         // not enough memory for TLS until Bluetooth setup is off
@@ -2584,7 +2789,7 @@ void cloudTask(void*) {
     }
     if (!useLine) {
       if (!mqtt.connected()) {        // set aside first; after a failed try MQTT gets all the memory
-        if (mqttFails) lendWebMem(); else keepWebMem();
+        webMemBeforeLive(mqttFails);
       }
       ensureMqtt();
       cloudUp = mqtt.loop();
@@ -2608,8 +2813,32 @@ void cloudTask(void*) {
 }
 
 // ---------- telemetry ----------
-void sendTelemetry() {
+// The family's timers in the order of time; an older app knows only the next one
+void addTimers(JsonDocument& d) {
+  JsonArray tl = d["timers"].to<JsonArray>();
+  for (int i = 0; i < timers.count(); i++) { JsonArray one = tl.add<JsonArray>(); one.add(timers.t[i].at); one.add(timers.t[i].on); }
+  if (timers.t[0].at) { d["timerAt"] = timers.t[0].at; d["timerOn"] = timers.t[0].on == 1; }
+}
+// the last commands carried out: the app sends a command again until it sees it here
+void addAck(JsonDocument& d) {
+  JsonArray ack = d["ack"].to<JsonArray>();
+  if (lastIdMs && millis() - lastIdMs < 30000UL)
+    for (int i = 5; i < 8; i++) { const String& id = lastIds[(lastIdNext + i) % 8]; if (id.length()) ack.add(id); }
+}
+// What the app gets when the sensor does not answer: no temperature, but a command still counts and the timers still show
+String noReadingNote() {
+  JsonDocument d;
+  d["error"] = "no fresh reading";
+  d["room"] = roomNo;
+  addTimers(d);
+  addAck(d);
+  String s; serializeJson(d, s);
+  return s;
+}
+
+void sendTelemetry(bool asked) {
   if (isnan(lastC) || millis() - lastReadMs > 15000UL) {   // an old value is never sent again as a new reading
+    if (asked) cloudPublish(T_TELEMETRY, noReadingNote());
     static uint32_t lastNote = 0;
     if (lastNote == 0 || millis() - lastNote > 60000UL) { lastNote = millis(); Serial.println("[telemetry] skipped: no fresh sensor reading"); }
     return;
@@ -2640,12 +2869,19 @@ void sendTelemetry() {
   if (ruleHeld) d["held"] = true;                   // a rule change is waiting: the puck is not sure the AC is on
   // personal comfort: what was learned (C against the 24 C start, minus = cooler) and from how many choices
   d["learnN"] = learner.examples();
-  if ((learner.examples() || cloudProf.valid()) && !isnan(lastC) && currentMinute() >= 0)
-    d["learnC"] = tg::blendOffset(learner, cloudProf, lastC, (uint8_t)constrain(lastRH, 0, 100), (uint16_t)currentMinute());
+  if ((learner.examples() || cloudProf.valid() || brain.known()) && !isnan(lastC) && currentMinute() >= 0)
+    d["learnC"] = brain.known() ? brain.own() - 24 : (int)tg::blendOffset(learner, cloudProf, lastC, (uint8_t)constrain(lastRH, 0, 100), (uint16_t)currentMinute());
   if (cloudProf.valid()) { d["profAt"] = cloudProf.at; d["profN"] = cloudProf.n; }   // the cloud profile in use
+  // the whole-day plan: what it wants now, its highest setting, the 26 C room, and the last easy minutes before they switch off
+  d["plan"] = brain.s.usual ? 2 : 1;                    // 2 = it knows this family's usual setting
+  if (brain.s.usual) d["usual"] = brain.s.usual;
+  d["planC"] = ctrl.planSet();
+  if (!testOn && currentMinute() >= 0) { const int8_t* day = brain.day(); JsonArray a = d["day"].to<JsonArray>(); for (int i = 0; i < tg::Brain::PARTS; i++) a.add(day[i]); }
+  if (brain.s.care) d["care"] = 1;
+  if (brain.coasting()) d["ease"] = 1;
   if (nudge) d["nudge"] = nudge;
   d["wish"] = (testOn ? testCtrl : ctrl).wishSet();     // the family's own temperature now; the plan moves around it
-  if (acTimer.at) { d["timerAt"] = acTimer.at; d["timerOn"] = acTimer.on == 1; }   // the family's timer, puck time
+  addTimers(d);
   // where a tap can change nothing: 1 = no cooler (already the coldest, or cooling fast), 2 = no warmer
   if (out.acOn && !testOn) {
     const int lim = out.setC <= 16 || out.mode == tg::COOL_FAST ? 1 : out.setC >= 30 ? 2 : 0;
@@ -2660,7 +2896,7 @@ void sendTelemetry() {
     // the settings the rules can choose for this family: any of those not taught is listed so the app can ask for it
     const int wish = ctrl.wishSet();
     JsonArray miss = d["teach"].to<JsonArray>();
-    for (int c = max(16, wish - 1); c <= max(wish + 1, min(wish + 3, 27)); c++) if (!(taughtMask & (1UL << c))) miss.add(c);
+    for (int c = max(16, wish - 1); c <= max(wish + 1, min(wish + 5, brain.top())); c++) if (!(taughtMask & (1UL << c))) miss.add(c);
   }
 #endif
 #ifdef USE_IR
@@ -2683,10 +2919,10 @@ void sendTelemetry() {
   d["ssid"] = WiFi.SSID();                          // so adding a room can offer to keep this Wi-Fi
   d["room"] = roomNo;
   d["cloud"] = cloudUp || lineUp;
-  // the last commands carried out: the app sends a command again until it sees it here
-  JsonArray ack = d["ack"].to<JsonArray>();
-  if (lastIdMs && millis() - lastIdMs < 30000UL)
-    for (int i = 5; i < 8; i++) { const String& id = lastIds[(lastIdNext + i) % 8]; if (id.length()) ack.add(id); }
+  if (esp_ota_get_next_update_partition(nullptr)) d["ota"] = 1;     // this puck can be updated without a cable
+  if (updating >= 0 || updateAsked) d["upd"] = updating < 0 ? 0 : (int)updating;
+  if (updateWhy[0]) d["updWhy"] = updateWhy;
+  addAck(d);
   if (irHeardProto.length()) { d["irHeard"] = irHeardProto; d["irKnown"] = irHeardKnown; irHeardProto = ""; }
   irSentSinceTelemetry = false;
   bool listed = false;
@@ -2716,6 +2952,13 @@ void sendTelemetry() {
   if (mayPost && (millis() - lastPostMs >= HTTP_POST_MS || lastPostMs == 0)) {
     lastPostMs = millis();
     d["deviceId"] = DEVICE_ID;
+    static uint32_t votedAt = 0;      // once an hour: the home's summary for the model of all homes
+    if (sharing && brain.known() && (!votedAt || millis() - votedAt > 3600000UL)) {
+      votedAt = millis() | 1;
+      uint8_t v[tg::Brain::VOTE]; brain.vote(v);
+      JsonArray a = d["vote"].to<JsonArray>(); a.add(brain.s.usual); a.add(brain.s.nights);
+      for (uint8_t x : v) a.add(x);
+    }
     String p; serializeJson(d, p);
     queuePost(p);
   }
@@ -2759,10 +3002,10 @@ String ruleWhy(tg::Mode m, tg::Mode before) {
   String w;
   if (before == tg::USER_HOLD && m != tg::USER_HOLD) w = "your 2-hour setting ended, ";
   switch (m) {
-    case tg::PEAK: return w + "evening peak (7 to 11 PM): 2 C above your temperature, never above 26 C";
-    case tg::EVENT: return w + "you are helping the grid: 3 C above your temperature, never above 27 C";
+    case tg::PEAK: return w + (testOn ? "evening peak (7 to 11 PM): 2 C above your temperature, never above 26 C" : String("evening plan (7 to 11 PM): the warmest setting you are fine with, never above ") + brain.top() + " C");
+    case tg::EVENT: return w + "you are helping the grid: 3 C above your temperature, never above " + brain.top() + " C";
     case tg::COMFORT_GUARD: return w + "comfort first: the room stayed too warm for 10 minutes";
-    case tg::NORMAL: return w + (before == tg::COOL_FAST ? "the room is cool now, holding your temperature" : "holding your temperature");
+    case tg::NORMAL: return w + (before == tg::COOL_FAST ? "the room is cool now, back to your plan" : brain.coasting() && !testOn ? "you usually switch off soon: the room stays cool by itself" : "your plan for this part of the day");
     default: return w + tg::modeName(m);
   }
 }
@@ -2821,8 +3064,23 @@ void stepMinute(bool quick = false, bool extra = false) {
   const int8_t userChoice = pendingUserSet;
   const bool fromRemote = userChoice >= 16 && remoteSetC >= 16;
   tg::Controller& rules = testOn ? testCtrl : ctrl;
-  out = rules.step(tg::Inputs{roomC, rhNow, acWanted, userChoice, eventSignal, (uint16_t)minute, pref,
-                              (int8_t)(testOn ? 0 : nudge), fromRemote}, extra);
+  tg::Inputs in{roomC, rhNow, acWanted, userChoice, eventSignal, (uint16_t)minute, pref, (int8_t)(testOn ? 0 : nudge), fromRemote};
+  uint8_t setBefore = out.acOn ? out.setC : (uint8_t)max((int)userChoice, 16);
+  // The whole-day plan. Not in a TEST (it shows a new home), and not without a clock or a fresh room reading.
+  const bool smart = !testOn && currentMinute() >= 0 && !isnan(lastC) && millis() - lastReadMs <= 300000UL;
+  if (smart) {
+    if (fromRemote) in.oldNumber = brain.shownBefore(userChoice);   // their remote sends its old number with every "on"
+    in.brain = (int8_t)brain.plan((uint16_t)minute, rhNow, acWanted, extra);
+    if (!out.acOn && brain.known()) setBefore = (uint8_t)in.brain;    // switched on with a new number: a choice against the plan
+    in.own = (int8_t)brain.own(); in.top = (uint8_t)brain.top();
+    if (brain.moved() && nudge) { nudge = 0; in.nudge = 0; ctrl.sendNow(); }   // a tap lasts until the plan moves on
+  }
+  out = rules.step(in, extra);
+  if (smart) {
+    brain.ran(out.setC, out.mode == tg::NORMAL || out.mode == tg::PEAK || out.mode == tg::EVENT, out.mode == tg::COOL_FAST, extra);
+    if (fromRemote && out.mode == tg::COOL_FAST) brain.lowHint(userChoice);
+    keepBrain();
+  }
   acFanWant = (testOn ? testFanRule : fanRule).step(out.acOn, out.mode, roomC, out.setC, rhNow);
   if (!testOn && acFanUser && (remoteSetC >= 16 || remoteOff)) {   // their own remote is the newer choice
     acFanUser = 0;
@@ -2838,7 +3096,7 @@ void stepMinute(bool quick = false, bool extra = false) {
   if (!testOn && userChoice >= 16) {
     nudge = 0;
     if (rules.lessonC() < 0 && out.mode == tg::USER_HOLD) pendingChoice.atMs = millis();   // 16, then 17: still the same wish
-    else pendingChoice = {rules.lessonC() >= 0 && !isnan(lastC) && out.acOn, rules.lessonC(), rules.baseSet(), out.setC, lastC, rhNow, (uint16_t)minute, millis(), false};
+    else pendingChoice = {rules.lessonC() >= 0 && !isnan(lastC) && out.acOn, rules.lessonC(), rules.baseSet(), out.setC, lastC, rhNow, (uint16_t)minute, millis(), false, pendingChoice.on ? pendingChoice.was : setBefore};
   }
   // TEST mode with a simulated room: it cools while the AC cools fast, so the whole "cool me fast" can be watched
   if (testOn && !extra && !isnan(testRoomC) && out.mode == tg::COOL_FAST) testRoomC -= 0.4f;
@@ -2926,6 +3184,11 @@ struct RoomState {
   uint32_t at = 0;   // when it was left (unix seconds, 0 if the clock was not set): the 2-hour choice keeps counting
 };
 
+// The plan's belief goes to flash only when something was learned: a few times a night at most.
+void keepBrain() {
+  if (brain.dirty() && prefs.putBytes(RK("brain1"), &brain.s, sizeof(brain.s)) != sizeof(brain.s)) Serial.println("[brain] could not be saved: storage full");
+}
+
 void switchRoom(uint8_t r) {
   RoomState leaving;
   leaving.c = ctrl.save(); leaving.acWanted = acWanted; leaving.at = nowEpoch();
@@ -2962,6 +3225,11 @@ void loadRoom() {
   if (prefs.getBytesLength(RK("learn2")) == sizeof(learner)) prefs.getBytes(RK("learn2"), &learner, sizeof(learner));
   if (prefs.getBytesLength(RK("prof2")) == sizeof(cloudProf)) prefs.getBytes(RK("prof2"), &cloudProf, sizeof(cloudProf));
   if (!cloudProf.valid()) cloudProf.clear();
+  brain.s.version = 0;
+  if (prefs.getBytesLength(RK("brain1")) == sizeof(brain.s)) prefs.getBytes(RK("brain1"), &brain.s, sizeof(brain.s));
+  const bool kept = brain.load();
+  // a room from before this version: start from what the puck and the cloud already learned about it
+  if (!kept && (learner.examples() || cloudProf.valid())) { brain.seed(24 + tg::blendOffset(learner, cloudProf, 26, 60, 23 * 60)); keepBrain(); }
 #ifdef USE_IR
   taught = false; taughtToggle = false; rawMode = false; teaching = false; capLen = 0; capPrevLen = 0;
   taughtMask = 0; memset(slotLen, 0, sizeof slotLen);
@@ -3026,10 +3294,26 @@ void setup() {
                ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   pinMode(0, INPUT_PULLUP);
   prefs.begin("thandagrid", false);
+  {
+    esp_ota_img_states_t st;
+    onTrial = esp_ota_get_state_partition(esp_ota_get_running_partition(), &st) == ESP_OK && st == ESP_OTA_IMG_PENDING_VERIFY;
+    const String to = prefs.getString("updto", "");
+    if (to.length() && to != FW_VERSION) { strlcpy(updateWhy, "the new version did not start well", sizeof updateWhy); prefs.remove("updto"); Serial.println("[update] back on the old version"); }
+    else if (onTrial) Serial.println("[update] new version on trial");
+  }
   loadLocalKey();
   helpAnswer.yesTo = prefs.getUInt("helpyes", 0);
   roomNo = prefs.getUChar("room", 0); if (roomNo > 7) roomNo = 0;
-  if (prefs.getBytesLength("timer") == sizeof(acTimer)) prefs.getBytes("timer", &acTimer, sizeof(acTimer));
+  if (prefs.getBytesLength("timers") == sizeof(timers.t)) { prefs.getBytes("timers", &timers.t, sizeof(timers.t)); timers.check(); }
+  else {
+    struct { uint32_t at; uint8_t on; } old = {0, 0};    // the one timer of firmware before 1.7.3
+    if (prefs.getBytesLength("timer") == sizeof(old)) prefs.getBytes("timer", &old, sizeof(old));
+    timers.t[0] = {old.at, (uint32_t)(old.at && old.on ? 1 : 0)};
+    saveTimers();
+  }
+  sharing = prefs.getBool("sharing", false);
+  if (prefs.getBytesLength("start1") == sizeof(brain.shared)) prefs.getBytes("start1", &brain.shared, sizeof(brain.shared));
+  if (!brain.shared.valid()) brain.shared.clear();
   countSaved();
   { const uint8_t last = prefs.getUChar("wifiuse", 0); joinSaved(last < wifiCount ? last : 0); }   // the one used last comes first
   loadRoom();
@@ -3157,7 +3441,7 @@ void serveLocal() {
       localServer.sendHeader("Access-Control-Allow-Origin", "*");
       localServer.sendHeader("Cache-Control", "no-store");
       if (!lastTelemetryJson.length() || millis() - lastTelemetryJsonMs > 10000UL) {
-        localServer.send(503, "application/json", "{\"error\":\"no fresh reading\"}");
+        localServer.send(503, "application/json", noReadingNote());
         return;
       }
       localServer.send(200, "application/json", lastTelemetryJson);
@@ -3376,15 +3660,11 @@ void relayRemote() {
   sendNow = true;
 }
 
-// The family's timer: due now, the AC goes off (or on) like their own command
+// One of the family's timers is due: the AC goes off (or on) like their own command
 void runTimer() {
-  if (!acTimer.at) return;
-  const uint32_t now = nowEpoch();
-  if (!now || now < acTimer.at) return;
-  const bool on = acTimer.on;
-  const bool late = now - acTimer.at > 30UL * 60UL;
-  acTimer = {0, 0};
-  prefs.putBytes("timer", &acTimer, sizeof(acTimer));
+  bool on, late;
+  if (!timers.t[0].at || !timers.due(nowEpoch(), on, late)) return;
+  saveTimers();
   if (late) { sendEvent("TIMER", "timer missed: the puck was off at that time, nothing done"); sendNow = true; return; }
   acWanted = on;
   stepReason = String("family timer: AC ") + (on ? "on" : "off");
@@ -3392,7 +3672,31 @@ void runTimer() {
   stepNow = true;
 }
 
+// A new version keeps its place only when it has reached the family again. Otherwise the old one comes back by itself, also when
+// the new one crashes at start: the chip then starts the old one.
+void watchTrial() {
+  if (!onTrial) return;
+  const bool reached = cloudUp || lineUp || (appAskedMs && WiFi.status() == WL_CONNECTED);
+  const tg::Trial::What w = tg::Trial::decide(onTrial, reached, millis());
+  if (w == tg::Trial::KEEP) {
+    onTrial = false; esp_ota_mark_app_valid_cancel_rollback(); prefs.remove("updto");
+    sendEvent("UPDATE", String("version ") + FW_VERSION + " works and stays"); sendNow = true;
+  } else if (w == tg::Trial::BACK) {
+    Serial.println("[update] not reached anybody for 10 minutes: back to the old version");
+    esp_ota_mark_app_invalid_rollback_and_reboot();
+    onTrial = false;
+  }
+}
+
 void loop() {
+  watchTrial();
+  if (updating >= 0) {               // writing the program memory would spoil an infrared signal: nothing goes to the AC now
+    sampleSensor(); serveLocal();
+    if (millis() - lastTelemetryMs > 1000UL) { lastTelemetryMs = millis(); sendTelemetry(false); }
+    if (updateDone) { prefs.putString("updto", updateTo); keepBrain(); for (uint32_t t = millis(); millis() - t < 1500UL;) { localServer.handleClient(); delay(5); } ESP.restart(); }
+    delay(2);
+    return;
+  }
 #if defined(USE_IR) && defined(USE_BLE_SETUP)
   if (fanTeachUntil && !fanListening()) fanTeachEnd();     // the app was closed in the middle
 #endif
@@ -3443,6 +3747,10 @@ void loop() {
     const float y = (float)pendingChoice.want - (float)pendingChoice.base;
     learner.learn(pendingChoice.roomC, pendingChoice.rh, pendingChoice.minute, y);
     prefs.putBytes(RK("learn2"), &learner, sizeof(learner));
+    if (pendingChoice.tap) brain.tapped(pendingChoice.target < pendingChoice.was ? -1 : 1, pendingChoice.was, pendingChoice.target, pendingChoice.minute, pendingChoice.rh);
+    else brain.chose(pendingChoice.want, pendingChoice.was, pendingChoice.minute, pendingChoice.rh);
+    if (currentMinute() >= 0) ctrl.newPlan((int8_t)brain.plan((uint16_t)currentMinute(), (uint8_t)constrain(lastRH, 0, 100), acWanted, true), (int8_t)brain.own());
+    keepBrain();
     // the tap's own nudge shrinks by what was just learned, so the setting stays where the family put it
     if (pendingChoice.tap && out.acOn && !isnan(lastC) && currentMinute() >= 0)
       nudge = (int8_t)((int)pendingChoice.target - (int)ctrl.planFor(tg::blendOffset(learner, cloudProf, lastC, (uint8_t)constrain(lastRH, 0, 100), (uint16_t)currentMinute())));
@@ -3474,8 +3782,9 @@ void loop() {
     if (pressed || testOn) sendNow = true;   // in a fast test every step is reported, so the app follows it live
   }
   if (sendNow || millis() - lastTelemetryMs >= telemetryMs) {
+    const bool asked = sendNow;
     sendNow = false;
     lastTelemetryMs = millis();
-    sendTelemetry();
+    sendTelemetry(asked);
   }
 }

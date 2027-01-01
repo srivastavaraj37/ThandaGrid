@@ -4,6 +4,7 @@ import { Platform, StyleSheet, View } from 'react-native';
 import { Screen } from '@/components/layout/Screen';
 import { Button } from '@/components/ui/Button';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
+import { Logo } from '@/components/ui/Logo';
 import { T } from '@/components/ui/T';
 import { TextField } from '@/components/ui/TextField';
 import { useTranslation, type TranslationKey } from '@/i18n';
@@ -230,6 +231,9 @@ export default function SignInScreen() {
     return (
       <Screen scroll tabBar={false}>
         <View style={styles.header}>
+          <View style={styles.logo}>
+            <Logo />
+          </View>
           <T variant="caption" tone="blue">
             {t('signIn.title')}
           </T>
@@ -246,6 +250,9 @@ export default function SignInScreen() {
   return (
     <Screen scroll tabBar={false}>
       <View style={styles.header}>
+        <View style={styles.logo}>
+          <Logo />
+        </View>
         <T variant="caption" tone="blue">
           {t('signIn.title')}
         </T>
@@ -331,7 +338,7 @@ export default function SignInScreen() {
           {creating ? null : (
             <Button
               label={t('signIn.forgotPassword')}
-              variant="quiet"
+              variant="text"
               fullWidth
               disabled={emailBusy}
               onPress={handleForgot}
@@ -403,7 +410,7 @@ export default function SignInScreen() {
           />
           <Button
             label={t('signIn.changeNumber')}
-            variant="quiet"
+            variant="text"
             fullWidth
             disabled={verifying}
             onPress={() => {
@@ -426,6 +433,7 @@ export default function SignInScreen() {
 
 const styles = StyleSheet.create({
   header: { gap: spacing.sm, marginBottom: spacing.xl },
+  logo: { marginBottom: spacing.lg },
   form: { gap: spacing.md },
   method: { marginBottom: spacing.lg },
   demo: { gap: spacing.xs, marginTop: spacing.xl },

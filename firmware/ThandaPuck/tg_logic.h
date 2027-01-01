@@ -61,6 +61,16 @@ struct Inputs {
   int8_t   prefOffset;    // learned: this family's temperature against the start, in C (minus = cooler)
   int8_t   nudge;         // "Too cold" / "Too warm" taps not yet learned, in C on the setting itself
   bool     fromRemote;    // the choice came from their own remote (which already told the AC)
+  // from the comfort brain (tg_brain.h); without it (-1) the fixed rules above count
+  int8_t   brain;         // the setting its whole-day plan wants now
+  int8_t   own;           // the family's own temperature as it knows it
+  uint8_t  top;           // never set above this, unless the family likes it warmer
+  bool     oldNumber;     // their remote shows the same number as before: a switch-on, not a new choice
+
+  Inputs(float room = 0, uint8_t rh = 0, bool on = false, int8_t set = -1, bool event = false, uint16_t minute = 0, int8_t pref = 0,
+         int8_t tap = 0, bool remote = false, int8_t brain_ = -1, int8_t own_ = -1, uint8_t top_ = 27, bool old = false)
+    : roomC(room), roomRH(rh), acWanted(on), userSet(set), eventSignal(event), minuteOfDay(minute), prefOffset(pref), nudge(tap),
+      fromRemote(remote), brain(brain_), own(own_), top(top_), oldNumber(old) {}
 };
 
 struct Outputs {
@@ -100,13 +110,15 @@ class Controller {
     if (in.roomRH >= cfg.humidRH) humidNow = true;
     else if (in.roomRH < cfg.humidOffRH) humidNow = false;
     baseNow = (uint8_t)(cfg.startSet - (humidNow ? cfg.humidDrop : 0));
-    wishNow = wishFor(in.prefOffset);
+    wishNow = in.brain >= 0 && in.own >= 0 ? (uint8_t)clampi(in.own, cfg.wishMin, cfg.wishMax) : wishFor(in.prefOffset);
 
     if (in.userSet >= 16 && in.userSet <= 30) takeChoice(in);
     o.acOn = true;
 
     if (tick < fastUntil) {                               // "cool me fast"
-      if (in.roomC > wishNow + 0.3f) {
+      // a switch-on with the same low number as always: cool fast, but only down to where the plan goes on
+      const float until = fastOld && in.brain > wishNow ? in.brain + 0.3f : wishNow + 0.3f;
+      if (in.roomC > until) {
         planNow = wishNow;
         planMode = COOL_FAST;
         o.setC = heldSet; o.mode = COOL_FAST; o.fanSpeed = 1;
@@ -154,6 +166,8 @@ class Controller {
   uint8_t baseSet() const { return baseNow; }
   /** The plan's setting right now if the learned preference were `pref`. */
   uint8_t planFor(int8_t pref) const { return plan(pref).setC; }
+  /** The brain changed its plan between two steps (it just learned something). */
+  void newPlan(int8_t brain, int8_t own) { if (now.brain >= 0) { now.brain = brain; now.own = own; } }
   /** What the last choice says about their own temperature in C, or -1 if it says nothing ("cool me fast"). */
   int8_t lessonC() const { return lesson; }
   /** The last step dropped the tap (nudge): the plan has moved on, so the caller forgets it too. */
@@ -223,7 +237,7 @@ class Controller {
   int8_t lesson = -1;
   Mode planMode = OFF;
   bool nudgeDone = false;
-  bool lastOn = false, userActed = false, forceSend = false, humidNow = false, settled = false, cameDown = false;
+  bool lastOn = false, userActed = false, forceSend = false, humidNow = false, settled = false, cameDown = false, fastOld = false;
   uint32_t tick = 0, lastSend = 0, holdUntil = 0, fastUntil = 0;
   uint16_t hotMinutes = 0, onMinutes = 0;
 
@@ -244,8 +258,12 @@ class Controller {
     // that means warmer than now, not 17 C.
     const bool plusPressed = in.fromRemote && low && lastLow && c > lastLow && tick >= fastUntil && lastSet > c;
     hotMinutes = coldCount = trim = 0;
-    if (low && in.fromRemote && !lastOn && in.roomC <= wishNow + 0.3f) {
-      // switched on with a remote that still shows 16, in a room that is cool already: that is "on", not "colder"
+    // With the brain the setting is often above their own temperature on purpose: the room is "still warm" only if it
+    // has not even reached that setting yet. A low number in a room that has is a clear choice.
+    const float cool = in.brain >= 0 && lastOn && lastSet > wishNow ? lastSet + 0.5f : wishNow + 0.3f;
+    if (in.fromRemote && !lastOn && ((low && in.roomC <= wishNow + 0.3f) || (in.brain >= 0 && !low && in.oldNumber))) {
+      // switched on with a remote that still shows 16, in a room that is cool already: that is "on", not "colder".
+      // The same for any number it already showed last time: a remote sends its old number with every "on".
       lastLow = c; lastSet = c; lastOn = true; forceSend = true;
       return;
     }
@@ -253,9 +271,10 @@ class Controller {
       heldSet = (uint8_t)clampi(lastSet + 1, 16, cfg.wishMax);
       holdUntil = tick + cfg.userHoldMin;
       lesson = (int8_t)heldSet;
-    } else if (low && in.roomC > wishNow + 0.3f) {         // the room is still warm: cool it fast, nothing to learn yet
+    } else if (low && in.roomC > cool) {         // the room is still warm: cool it fast, nothing to learn yet
       heldSet = c;
       fastUntil = tick + cfg.fastMinutes;
+      fastOld = in.brain >= 0 && in.fromRemote && !lastOn && in.oldNumber;
       holdUntil = 0;
     } else {                                               // a clear choice: kept for 2 hours and learned
       const bool fineTuning = low && tick < holdUntil && heldSet <= cfg.fastMax;   // 16, then 17: the same wish
@@ -272,7 +291,9 @@ class Controller {
   // The plan for this minute with a learned preference, before taps not yet learned. Changes nothing.
   Outputs plan(int8_t pref, bool corrected = true) const {
     Outputs o{true, 24, 1, false, NORMAL};
-    const uint8_t wish = wishFor(pref);
+    const bool smart = now.brain >= 0;
+    const uint8_t wish = smart && now.own >= 0 ? (uint8_t)clampi(now.own, cfg.wishMin, cfg.wishMax) : wishFor(pref);
+    const uint8_t helpTop = smart && now.top < cfg.helpMax ? now.top : cfg.helpMax;
     const uint16_t t = now.minuteOfDay;
     const bool inPeak = t >= cfg.peakStart && t < cfg.peakEnd + slot;
     const bool inEvent = now.eventSignal && helpWindow(t);
@@ -280,7 +301,10 @@ class Controller {
     if (corrected && hotMinutes >= cfg.guardMinutes) {   // comfort first, always
       set = wish - (inEvent || inPeak ? 0 : 1); o.mode = COMFORT_GUARD; o.fanSpeed = 2;
     } else if (inEvent) {
-      set = raised(wish, cfg.helpRaise, cfg.helpMax); o.mode = EVENT;
+      set = raised(wish, cfg.helpRaise, helpTop); o.mode = EVENT;
+      if (smart && now.brain > set) set = now.brain;
+    } else if (smart) {
+      set = now.brain; o.mode = inPeak ? PEAK : NORMAL;
     } else if (inPeak) {
       set = raised(wish, cfg.peakRaise, cfg.peakMax); o.mode = PEAK;
     } else if (cfg.preCoolDrop && t >= cfg.preCoolStart && t < cfg.peakStart && now.roomC > wish) {
@@ -291,8 +315,9 @@ class Controller {
     if (corrected && o.mode != COMFORT_GUARD) {
       set += trim;
       // the promise of the peak and of grid help holds for this correction too; a family already warmer than that stays
-      const uint8_t most = o.mode == PEAK ? cfg.peakMax : o.mode == EVENT ? cfg.helpMax : 30;
-      if (set > most) set = wish > most ? wish : most;
+      const uint8_t most = smart ? now.top : o.mode == PEAK ? cfg.peakMax : o.mode == EVENT ? cfg.helpMax : 30;
+      const int floor_ = smart && now.brain > wish ? now.brain : wish;
+      if (set > most) set = floor_ > most ? floor_ : most;
     }
     o.setC = (uint8_t)clampi(set, 16, 30);
     return o;

@@ -1,6 +1,7 @@
 import type { TranslationKey } from '@/i18n';
 import { formatClock } from '@/lib/format';
 import { DEFAULT_CONFIG, peakSetFor, raised } from '@/lib/tg-logic';
+import { nextChange } from '@/lib/dayPlan';
 import type { Telemetry } from '@/lib/types';
 
 // The comfort rules' own numbers. Only for explaining; the puck decides.
@@ -29,12 +30,20 @@ export function explainPuck(t: Telemetry, nowMs: number, deg: (celsius: number) 
   const own = { temp: deg(wish) };
   const late = minute >= LATE_START + slot && minute < LATE_END + slot;
   // what the plan does next when nothing else is going on
+  const day = t.test ? undefined : t.day;
   const planNext = (): Line => {
+    if (day) {
+      const next = nextChange(day, minute);
+      return next ? { key: 'puckNow.nextPlan', params: { time: formatClock(next.at), temp: deg(next.setC) } } : { key: 'puckNow.nextSame' };
+    }
     if (late) return { key: 'puckNow.nextMorning', params: { time: formatClock(LATE_END + slot), ...own } };
     if (minute >= LATE_END + slot && minute < PEAK_START) return { key: 'puckNow.nextPeak', params: { time: formatClock(PEAK_START), temp: deg(peakSetFor(wish)) } };
     if (minute >= PEAK_START && minute < PEAK_END + slot) return { key: 'puckNow.nextPeakEnd', params: { time: formatClock(PEAK_END + slot), ...own } };
     return { key: 'puckNow.nextLate', params: { time: formatClock(LATE_START + slot), temp: deg(raised(wish, DEFAULT_CONFIG.lateRaise, DEFAULT_CONFIG.wishMax)) } };
   };
+
+  const smartWhy = (): Line =>
+    t.nudge ? { key: 'puckNow.whyNudge' } : t.ease ? { key: 'puckNow.whyEase' } : t.setTemp > wish ? { key: 'puckNow.whyPlan', params: own } : { key: 'puckNow.whyNormal', params: own };
 
   switch (mode) {
     case 'USER_HOLD': {
@@ -51,15 +60,17 @@ export function explainPuck(t: Telemetry, nowMs: number, deg: (celsius: number) 
     case 'PRE_COOL':
       return { why: { key: 'puckNow.whyPreCool' }, next: planNext() };
     case 'PEAK':
+      if (day) return { why: smartWhy(), next: planNext() };
       return { why: { key: t.setTemp > wish ? 'puckNow.whyPeak' : 'puckNow.whyPeakSame', params: own }, next: planNext() };
     case 'EVENT':
       return {
         why: { key: 'puckNow.whyEvent' },
-        next: { key: 'puckNow.nextEventEnd', params: { time: formatClock(24 * 60 + slot), ...own } },
+        next: { key: 'puckNow.nextEventEnd', params: { time: formatClock(24 * 60 + slot), temp: deg(day ? day[3] : wish) } },
       };
     case 'COMFORT_GUARD':
       return { why: { key: 'puckNow.whyGuard' }, next: { key: 'puckNow.nextGuard' } };
     default:
+      if (day) return { why: smartWhy(), next: planNext() };
       return {
         why: t.nudge ? { key: 'puckNow.whyNudge' } : late ? { key: 'puckNow.whyLate' } : { key: 'puckNow.whyNormal', params: own },
         next: planNext(),

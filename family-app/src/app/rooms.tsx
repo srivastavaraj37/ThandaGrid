@@ -1,21 +1,23 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { router, type Href } from 'expo-router';
-import { ChevronLeft, Pencil, Plus, Trash2 } from 'lucide-react-native';
+import { AirVent, Baby, EllipsisVertical, Pencil, Plus, Trash2 } from 'lucide-react-native';
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
-import ReanimatedSwipeable, {
-  type SwipeableMethods,
-} from 'react-native-gesture-handler/ReanimatedSwipeable';
 import { fontFamily, radii, spacing, typeScale, type Palette, useThemedStyles, useColors } from '@/theme';
 import { haptic } from '@/lib/haptics';
 import { toDisplayTemp } from '@/lib/format';
+import { LOCAL_BRAND, type AcInfo } from '@/lib/ownSavings';
 import type { Device } from '@/lib/types';
 import { INITIAL_TELEMETRY } from '@/data/mock';
 import { useApp } from '@/state/AppProvider';
 import { useTranslation } from '@/i18n';
 import { Screen } from '@/components/layout/Screen';
+import { AcForm } from '@/components/setup/AcForm';
 import { BottomSheet } from '@/components/ui/BottomSheet';
 import { Button } from '@/components/ui/Button';
+import { BackButton } from '@/components/ui/BackButton';
+import { ListGroup, ListRow } from '@/components/ui/List';
 import { T } from '@/components/ui/T';
+import { Toggle } from '@/components/ui/Toggle';
 
 export default function RoomsScreen() {
   const colors = useColors();
@@ -28,9 +30,14 @@ export default function RoomsScreen() {
     selectDevice,
     renameDevice,
     removeDevice,
+    telemetry,
+    setCare,
+    setRoomAc,
   } = useApp();
   const { t } = useTranslation();
 
+  const [optionsFor, setOptionsFor] = useState<Device | null>(null);
+  const [acFor, setAcFor] = useState<{ room: Device; ac: AcInfo } | null>(null);
   const [renameTarget, setRenameTarget] = useState<Device | null>(null);
   const [removeTarget, setRemoveTarget] = useState<Device | null>(null);
 
@@ -38,16 +45,7 @@ export default function RoomsScreen() {
 
   return (
     <Screen tabBar={false}>
-      <Pressable
-        onPress={() => router.back()}
-        accessibilityLabel={t('common.back')}
-        hitSlop={12}
-        style={styles.back}>
-        <ChevronLeft size={22} strokeWidth={1.75} color={colors.blueDeep} />
-        <T variant="caption" tone="blue">
-          {t('common.back')}
-        </T>
-      </Pressable>
+      <BackButton />
 
       <View style={styles.titleBlock}>
         <T variant="title">{t('rooms.title')}</T>
@@ -71,17 +69,16 @@ export default function RoomsScreen() {
               item={item}
               tempLabel={`${displayTemp}${unitLabel}`}
               isActive={isActive}
+              careLabel={(isActive ? telemetry.care : roomTelemetry.care) ? t('rooms.careOn') : undefined}
               onlineLabel={item.online ? t('common.online') : t('common.offline')}
               activeLabel={t('common.active')}
-              renameLabel={t('rooms.rename')}
-              removeLabel={t('rooms.remove')}
+              optionsLabel={t('rooms.options', { room: item.room })}
               onSelect={() => {
                 haptic.tap();
                 selectDevice(item.id);
                 router.navigate('/');
               }}
-              onRename={() => setRenameTarget(item)}
-              onRemove={() => setRemoveTarget(item)}
+              onOptions={() => setOptionsFor(item)}
             />
           );
         })}
@@ -92,13 +89,84 @@ export default function RoomsScreen() {
           label={t('rooms.addRoom')}
           variant="blue"
           fullWidth
-          icon={<Plus size={20} strokeWidth={1.75} color={colors.creamLight} />}
+          icon={<Plus size={20} strokeWidth={1.75} color={colors.onBlue} />}
           onPress={() => {
             haptic.tap();
             router.push('/setup/choose' as Href); // keep this Wi-Fi or change it: asked first
           }}
         />
       </View>
+
+      {/* What can be done with a room */}
+      <BottomSheet visible={optionsFor !== null} title={optionsFor?.room ?? ''} closeLabel={t('common.close')} onClose={() => setOptionsFor(null)}>
+        <ListGroup>
+          {/* each room has its own; the puck (1.7.0+) changes it only for the room it is in now */}
+          {telemetry.day ? (
+            <ListRow
+              Icon={Baby}
+              title={t('rooms.careTitle')}
+              note={t(optionsFor?.id === activeDevice.id ? 'rooms.careLine' : 'rooms.careOther')}
+              right={
+                optionsFor?.id === activeDevice.id ? (
+                  <Toggle
+                    value={!!telemetry.care}
+                    accessibilityLabel={t('rooms.careTitle')}
+                    onValueChange={(on) => {
+                      haptic.tap();
+                      setCare(on);
+                    }}
+                  />
+                ) : undefined
+              }
+            />
+          ) : null}
+          <ListRow
+            Icon={AirVent}
+            title={t('ac.row')}
+            note={optionsFor?.ac?.brand ? undefined : t('ac.rowNote')}
+            value={optionsFor?.ac?.brand === LOCAL_BRAND ? t('ac.local') : optionsFor?.ac?.brand}
+            onPress={() => {
+              if (optionsFor) setAcFor({ room: optionsFor, ac: optionsFor.ac ?? {} });
+              setOptionsFor(null);
+            }}
+          />
+          <ListRow
+            Icon={Pencil}
+            title={t('rooms.rename')}
+            onPress={() => {
+              setRenameTarget(optionsFor);
+              setOptionsFor(null);
+            }}
+          />
+          <ListRow
+            Icon={Trash2}
+            title={t('rooms.remove')}
+            titleTone="peach"
+            onPress={() => {
+              setRemoveTarget(optionsFor);
+              setOptionsFor(null);
+            }}
+          />
+        </ListGroup>
+      </BottomSheet>
+
+      {/* Which AC is in the room, for their own saving */}
+      <BottomSheet visible={acFor !== null} title={acFor?.room.room ?? ''} closeLabel={t('common.close')} onClose={() => setAcFor(null)}>
+        {acFor ? (
+          <>
+            <AcForm value={acFor.ac} onChange={(ac) => setAcFor({ ...acFor, ac })} />
+            <Button
+              label={t('ac.save')}
+              fullWidth
+              onPress={() => {
+                haptic.confirm();
+                setRoomAc(acFor.room.id, acFor.ac);
+                setAcFor(null);
+              }}
+            />
+          </>
+        ) : null}
+      </BottomSheet>
 
       {/* Rename room sheet */}
       <BottomSheet
@@ -163,99 +231,52 @@ interface RoomRowProps {
   item: Device;
   tempLabel: string;
   isActive: boolean;
+  /** shown only when a baby or an older person sleeps in this room */
+  careLabel?: string;
   onlineLabel: string;
   activeLabel: string;
-  renameLabel: string;
-  removeLabel: string;
+  optionsLabel: string;
   onSelect: () => void;
-  onRename: () => void;
-  onRemove: () => void;
+  onOptions: () => void;
 }
 
-function RoomRow({
-  item,
-  tempLabel,
-  isActive,
-  onlineLabel,
-  activeLabel,
-  renameLabel,
-  removeLabel,
-  onSelect,
-  onRename,
-  onRemove,
-}: RoomRowProps) {
+function RoomRow({ item, tempLabel, isActive, careLabel, onlineLabel, activeLabel, optionsLabel, onSelect, onOptions }: RoomRowProps) {
   const colors = useColors();
   const styles = useThemedStyles(makeStyles);
-  const swipeRef = useRef<SwipeableMethods>(null);
-
-  const renderRightActions = () => (
-    <View style={styles.actions}>
-      <Pressable
-        onPress={() => {
-          haptic.tap();
-          swipeRef.current?.close();
-          onRename();
-        }}
-        accessibilityRole="button"
-        accessibilityLabel={`${renameLabel} ${item.room}`}
-        style={[styles.actionBtn, styles.renameBtn]}>
-        <Pencil size={18} strokeWidth={1.5} color={colors.blueDeep} />
-        <T variant="caption" tone="blue">
-          {renameLabel}
-        </T>
-      </Pressable>
-      <Pressable
-        onPress={() => {
-          haptic.tap();
-          swipeRef.current?.close();
-          onRemove();
-        }}
-        accessibilityRole="button"
-        accessibilityLabel={`${removeLabel} ${item.room}`}
-        style={[styles.actionBtn, styles.removeBtn]}>
-        <Trash2 size={18} strokeWidth={1.5} color={colors.peachDeep} />
-        <T variant="caption" tone="peach">
-          {removeLabel}
-        </T>
-      </Pressable>
-    </View>
-  );
-
   return (
-    <View style={styles.rowWrap}>
-      <ReanimatedSwipeable
-        ref={swipeRef}
-        renderRightActions={renderRightActions}
-        overshootRight={false}
-        rightThreshold={40}>
-        <Pressable
-          onPress={onSelect}
-          accessibilityRole="button"
-          accessibilityLabel={`${item.room}, ${onlineLabel}, ${tempLabel}`}
-          style={({ pressed }) => [
-            styles.row,
-            isActive && styles.rowActive,
-            pressed && styles.rowPressed,
-          ]}>
-          <View style={styles.rowLeft}>
-            <View style={styles.nameLine}>
-              <View
-                style={[
-                  styles.dot,
-                  { backgroundColor: item.online ? colors.blue : colors.peachDeep },
-                ]}
-              />
-              <T variant="section">{item.room}</T>
-            </View>
-            <T variant="caption" tone="muted" style={styles.statusSub}>
+    <View style={[styles.row, isActive && styles.rowActive]}>
+      <Pressable
+        onPress={onSelect}
+        accessibilityRole="button"
+        accessibilityState={{ selected: isActive }}
+        accessibilityLabel={[item.room, onlineLabel, tempLabel, careLabel].filter(Boolean).join(', ')}
+        style={({ pressed }) => [styles.rowMain, pressed && styles.rowPressed]}>
+        <View style={styles.rowLeft}>
+          <T variant="section" numberOfLines={1}>
+            {item.room}
+          </T>
+          <View style={styles.nameLine}>
+            <View style={[styles.dot, { backgroundColor: item.online ? colors.lightBlueDeep : colors.peachDeep }]} />
+            <T variant="caption" tone="muted">
               {isActive ? `${onlineLabel} · ${activeLabel}` : onlineLabel}
             </T>
           </View>
-          <T variant="title" style={styles.temp}>
-            {tempLabel}
-          </T>
-        </Pressable>
-      </ReanimatedSwipeable>
+          {careLabel ? (
+            <View style={styles.care}>
+              <Baby size={14} strokeWidth={1.75} color={colors.blueDeep} />
+              <T variant="caption" tone="blue">
+                {careLabel}
+              </T>
+            </View>
+          ) : null}
+        </View>
+        <T variant="title" style={styles.temp}>
+          {tempLabel}
+        </T>
+      </Pressable>
+      <Pressable onPress={onOptions} accessibilityRole="button" accessibilityLabel={optionsLabel} hitSlop={6} style={styles.more}>
+        <EllipsisVertical size={20} strokeWidth={1.75} color={colors.ink60} />
+      </Pressable>
     </View>
   );
 }
@@ -311,55 +332,27 @@ function RenameSheetContent({
 }
 
 const makeStyles = (colors: Palette) => StyleSheet.create({
-  back: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    alignSelf: 'flex-start',
-    minHeight: 44,
-  },
-  titleBlock: { marginTop: spacing.md, gap: spacing.xxs },
+  titleBlock: { marginTop: spacing.lg, gap: spacing.xxs },
   listScroll: { flex: 1, marginTop: spacing.lg },
-  listContent: { gap: spacing.xs, paddingBottom: spacing.md },
-  rowWrap: {
-    borderRadius: radii.control,
-    overflow: 'hidden',
-  },
+  listContent: { gap: spacing.sm, paddingBottom: spacing.md },
+  care: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    minHeight: 88,
+    paddingLeft: spacing.md + 4,
+    paddingRight: spacing.xxs,
+    borderRadius: radii.section - 4,
     backgroundColor: colors.creamLight,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
-    minHeight: 72,
-    borderRadius: radii.control,
   },
-  rowActive: {
-    backgroundColor: colors.blueSoft,
-  },
-  rowPressed: { opacity: 0.75 },
-  rowLeft: { flex: 1, gap: 2 },
-  nameLine: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  rowActive: { backgroundColor: colors.blueSoft },
+  rowMain: { flex: 1, minHeight: 88, paddingVertical: spacing.sm + 2, flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  rowPressed: { opacity: 0.6 },
+  rowLeft: { flex: 1, gap: spacing.xxs },
+  nameLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   dot: { width: 8, height: 8, borderRadius: 4 },
-  statusSub: { marginLeft: spacing.sm + 8 },
-  temp: { color: colors.ink, marginLeft: spacing.md },
-  actions: {
-    flexDirection: 'row',
-    alignItems: 'stretch',
-    gap: spacing.xxs,
-    paddingLeft: spacing.xs,
-  },
-  actionBtn: {
-    width: 76,
-    borderRadius: radii.control,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.xxs,
-    paddingHorizontal: spacing.xs,
-  },
-  renameBtn: { backgroundColor: colors.blueSoft },
-  removeBtn: { backgroundColor: colors.peachSoft },
+  temp: { fontWeight: '300', fontSize: 30, lineHeight: 38 },
+  more: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   footer: { paddingTop: spacing.md },
   renameBody: { gap: spacing.md },
   input: {

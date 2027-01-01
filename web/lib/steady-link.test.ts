@@ -4,6 +4,7 @@ import { CommandRetry } from "../../family-app/src/lib/commandRetry";
 import { connectionNow, puckView, PUCK_GONE_MS, PUCK_HOLD_MS, withFamilyRequest } from "../../family-app/src/lib/liveState";
 
 const saved = vi.hoisted(() => ({ rows: [] as { ts: string }[] }));
+vi.mock("server-only", () => ({}));
 vi.mock("@/lib/server/supabaseAdmin", () => ({
   serverInsert: async (_t: string, row: { ts: string }) => void saved.rows.push(row),
   serverSelect: async (q: string) => saved.rows.filter((r) => q.includes(encodeURIComponent(r.ts))),

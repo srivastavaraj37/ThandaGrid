@@ -31,8 +31,9 @@ export function TabButton({
           onPress?.(event);
         }}
         style={styles.button}>
-        <Icon size={22} strokeWidth={1.75} color={tint} />
-        <T variant="caption" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={{ color: tint }}>
+        {/* the open tab is green, with nothing drawn behind it */}
+        <Icon size={24} strokeWidth={isFocused ? 2.25 : 1.75} color={tint} />
+        <T variant="caption" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} maxFontSizeMultiplier={1.1} style={[styles.label, { color: tint }, isFocused && styles.labelOn]}>
           {label}
         </T>
       </Pressable>
@@ -40,7 +41,7 @@ export function TabButton({
   );
 }
 
-/** The floating pill that holds the three tab triggers. */
+/** The floating pill that holds the four tab triggers. */
 export function FloatingTabBar({ children, style, ...props }: ViewProps & { children: ReactNode }) {
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
@@ -62,19 +63,19 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     padding: spacing.xxs,
-    shadowColor: colors.ink,
-    shadowOpacity: 0.1,
-    shadowRadius: 18,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 6,
+    boxShadow: `0px 8px 28px ${colors.shadow}`,
+    borderWidth: 1,
+    borderColor: colors.ink08,
   },
   buttonOuter: { flex: 1, minHeight: 56 },
+  label: { fontSize: 12, lineHeight: 16 },
+  labelOn: { fontWeight: '500' },
   button: {
     flex: 1,
     minHeight: 56,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 2,
+    gap: 3,
     borderRadius: radii.pill,
   },
 });

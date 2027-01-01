@@ -1,11 +1,10 @@
-import { router } from 'expo-router';
-import { ChevronLeft } from 'lucide-react-native';
-import { Pressable, StyleSheet, View } from 'react-native';
-import { radii, spacing, typeScale, type Palette, useThemedStyles, useColors } from '@/theme';
+import { StyleSheet, View } from 'react-native';
+import { radii, spacing, typeScale, type Palette, useThemedStyles } from '@/theme';
 import { useTranslation } from '@/i18n';
 import { LOCALES } from '@/i18n/translate';
 import { useApp } from '@/state/AppProvider';
 import { Screen } from '@/components/layout/Screen';
+import { BackButton } from '@/components/ui/BackButton';
 import { T } from '@/components/ui/T';
 
 function formatHistoryDate(ts: number, locale: string): string {
@@ -16,7 +15,6 @@ function formatHistoryDate(ts: number, locale: string): string {
 }
 
 export default function GridRequestsScreen() {
-  const colors = useColors();
   const styles = useThemedStyles(makeStyles);
   const { t, language } = useTranslation();
   const { gridEvents, totalCredits, activeGridHelp, settings } = useApp();
@@ -30,16 +28,7 @@ export default function GridRequestsScreen() {
 
   return (
     <Screen scroll tabBar={false}>
-      <Pressable
-        onPress={() => router.back()}
-        accessibilityLabel={t('common.back')}
-        hitSlop={12}
-        style={styles.back}>
-        <ChevronLeft size={22} strokeWidth={1.75} color={colors.blueDeep} />
-        <T variant="caption" tone="blue">
-          {t('common.back')}
-        </T>
-      </Pressable>
+      <BackButton />
 
       <View style={styles.titleBlock}>
         <T variant="title">{t('placeholders.gridRequestsTitle')}</T>
@@ -108,13 +97,6 @@ export default function GridRequestsScreen() {
 }
 
 const makeStyles = (colors: Palette) => StyleSheet.create({
-  back: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    alignSelf: 'flex-start',
-    minHeight: 44,
-  },
   titleBlock: { marginTop: spacing.lg, gap: spacing.xxs },
   totalBlock: { marginTop: spacing.xl, gap: spacing.xxs },
   total: {

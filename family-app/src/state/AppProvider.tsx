@@ -18,6 +18,7 @@ import type {
   PuckNetwork,
   Telemetry,
 } from '@/lib/types';
+import type { AcTimer } from '@/lib/timers';
 import type { DrMessage, PuckCmd } from '@/lib/thandaContract';
 import {
   createMockGridRequest,
@@ -35,15 +36,14 @@ import { translate } from '@/i18n/translate';
 import { hasPuckKey, lockForPuck } from '@/services/puckKeys';
 import { createPuckTransport, type PuckTransport } from '@/services/puckTransport';
 import { STORAGE_KEYS, readJson, writeJson } from '@/services/storage';
+import type { AcInfo } from '@/lib/ownSavings';
 import { fetchAccount, saveAccount, type AccountData } from '@/services/account';
 import { nativePhoneAuth, signOutPhone, watchPhoneUser } from '@/services/phoneAuth';
 import { fetchComfortProfile } from '@/services/comfort';
 import {
-  cancelScheduledNotification,
   listenForGridRequests,
   notifyGridRequest,
   registerForPushNotifications,
-  scheduleOverrideEndNotification,
 } from '@/services/notifications';
 import { formatClock } from '@/lib/format';
 import { DEFAULT_CONFIG } from '@/lib/tg-logic';
@@ -105,21 +105,27 @@ interface AppContextValue {
   selectDevice: (id: string) => void;
   /** names a room; `onPuck` (from Add room) adds room n of that puck as a new entry */
   renameDevice: (id: string, room: string, onPuck?: { puck: string; room: number }) => void;
+  /** what the family told about the room's AC (for their own saving) */
+  setRoomAc: (id: string, ac: AcInfo) => void;
   removeDevice: (id: string) => void;
+  /** the puck downloads this version and changes over (firmware 1.8.0+) */
+  updatePuck: (version: string) => void;
   setPower: (on: boolean) => void;
   setSetTemp: (celsius: number) => void;
-  boostComfort: () => void;
   /** TEST mode: start, change or end a fast day on the real AC (see Settings) */
   runTest: (patch: { on: boolean; minute?: number; speed?: number; roomC?: number; event?: boolean }) => void;
   /** ends the family's 2-hour choice now: the puck follows the plan again at once */
   backToPlan: () => void;
   /** "Too cold" (1) or "Too warm" (-1): 1 C now, no 2-hour hold, and the puck learns this family's taste */
   feelFeedback: (dir: 1 | -1) => void;
-  /** the family's timer, kept by the puck: AC off (or on) in inMin minutes */
-  setTimer: (inMin: number, on: boolean) => void;
-  cancelTimer: () => void;
+  /** the family's timers, kept by the puck: added to the ones already set (an older puck keeps only the first) */
+  addTimers: (list: AcTimer[]) => void;
+  /** these (ms), or all of them */
+  cancelTimer: (at?: number[]) => void;
   /** forget what the puck learned about this family */
   resetLearning: () => void;
+  /** a baby or an older person sleeps in the room in use (firmware 1.7.0+): the plan stays at 26 C or below */
+  setCare: (on: boolean) => void;
   /** the Wi-Fi networks saved on the puck (firmware 1.5.0+): its next readings carry the list */
   wifiList: () => void;
   /** false when it cannot be sent now, or this phone is not paired with the puck */
@@ -206,7 +212,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const completeRef = useRef<(running: string | null) => void>(() => {});
   const [anyGridHelp, setActiveGridHelp] = useState<ActiveGridHelp | null>(null);
   const transportRef = useRef<PuckTransport | null>(null);
-  const overrideNotifIdRef = useRef<string | null>(null);
   const drRef = useRef<DrMessage | null>(null);
   const answeredRef = useRef(new Set<string>());
   const requestedRef = useRef<FamilyRequest | null>(null);
@@ -442,6 +447,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     transport.start(
       puck,
       {
+        // the sensor is silent: the last reading stays as old as it is, only its timers are new
+        onTimers: (timers, room) => {
+          const last = lastReadingRef.current;
+          if (last?.id !== targetId || (room !== undefined && room !== roomOf(device))) return;
+          lastReadingRef.current = { id: targetId, reading: { ...last.reading, timers } };
+          telemetryRef.current = { ...telemetryRef.current, timers };
+          setTelemetryByDevice((prev) => (prev[targetId] ? { ...prev, [targetId]: { ...prev[targetId], timers } } : prev));
+        },
         onTelemetry: (incoming) => {
           // The puck applies a choice on its next minute step, and may hold the AC signal back for up to 5 minutes.
           // the same reading can come over both links: show each remote press once
@@ -581,7 +594,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (settings.mockMode || connection !== 'online' || !userId || !nativePhoneAuth) return;
     if (settings.cloudComfort === false) {
-      if (telemetryRef.current.profAt) command({ type: 'PROFILE_CLEAR' }, { profAt: undefined, profN: undefined });
+      // newer pucks also stop sharing with the model of all homes; told once each time the app meets the puck
+      if (telemetryRef.current.profAt || (telemetryRef.current.ota && profileSyncRef.current?.device !== `${device.id} off`)) {
+        profileSyncRef.current = { device: `${device.id} off`, at: Date.now() };
+        command({ type: 'PROFILE_CLEAR' }, { profAt: undefined, profN: undefined });
+      }
       return;
     }
     // each room has its own cloud profile; it is handed over only while the puck uses this room, so it is kept there
@@ -595,8 +612,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         profileSyncRef.current = null; // server not reached: try again next time the puck comes online
         return;
       }
-      if (!r.profile || forDevice !== device.id || connectionRef.current !== 'online') return;
-      command({ type: 'PROFILE', ...r.profile });
+      if (forDevice !== device.id || connectionRef.current !== 'online') return;
+      if (r.profile) command({ type: 'PROFILE', ...r.profile });
+      if (telemetryRef.current.ota) command({ type: 'START', ...(r.start ?? {}) });
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connection, device.id, settings.mockMode, settings.cloudComfort, userId, command, puckRoomNow]);
@@ -668,6 +686,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     },
     [allDevices],
   );
+
+  const setRoomAc = useCallback((id: string, ac: AcInfo) => {
+    setDevices((prev) => {
+      const next = prev.map((d) => (d.id === id ? { ...d, ac } : d));
+      void writeJson(STORAGE_KEYS.devices, next);
+      return next;
+    });
+  }, []);
 
   const removeDevice = useCallback(
     (id: string) => {
@@ -820,7 +846,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       },
       selectDevice,
       renameDevice,
+      setRoomAc,
       removeDevice,
+      updatePuck: (version) => command({ type: 'UPDATE', v: version }),
       setPower: (on) => command({ type: 'AC', on }, { acOn: on, puckMode: on ? 'USER_HOLD' : 'OFF', overrideUntil: null, pendingSet: undefined }, { acOn: on }),
       runTest: (patch) => command({ type: 'TEST', ...patch }),
       feelFeedback: (dir) => {
@@ -829,6 +857,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         command({ type: 'FEEDBACK', dir }, { overrideUntil: null });
       },
       resetLearning: () => command({ type: 'LEARN_RESET' }),
+      setCare: (on) => command({ type: 'CARE', on }, { care: on }),
       wifiList: () => command({ type: 'WIFI_LIST' }, demoNets((nets) => nets)),
       wifiAdd: (name, password, home) => {
         if (settings.mockMode) {
@@ -849,14 +878,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
       wifiUse: (name) =>
         command({ type: 'WIFI_USE', ssid: name }, demoNets((nets) => nets.map((n) => ({ ...n, inUse: n.name === name })))),
       fanCommand: (cmd) => command(cmd),
-      setTimer: (inMin, on) => command({ type: 'TIMER', inMin: Math.round(inMin), on }),
-      cancelTimer: () => command({ type: 'TIMER_CANCEL' }),
+      addTimers: (list) =>
+        command(
+          telemetryRef.current.timers
+            ? { type: 'TIMER', list: list.map((x) => [Math.round(x.at / 1000), x.on ? 1 : 0]) }
+            : { type: 'TIMER', inMin: Math.max(1, Math.round((list[0].at - Date.now()) / 60_000)), on: list[0].on },
+        ),
+      cancelTimer: (at) => command(at && telemetryRef.current.timers ? { type: 'TIMER_CANCEL', at: at.map((x) => Math.round(x / 1000)) } : { type: 'TIMER_CANCEL' }),
       backToPlan: () => {
         // what the plan sets is decided by the puck: the next reading shows it, nothing is guessed here
         requestedRef.current = null;   // a temperature chosen just before must not hide the plan's reading
         command({ type: 'PLAN' }, { overrideUntil: null });
-        void cancelScheduledNotification(overrideNotifIdRef.current);
-        overrideNotifIdRef.current = null;
       },
       // Choosing a temperature is the family's own choice: the puck keeps it for 2 hours, like their remote.
       // 16 to 20 °C in a warm room means "cool me fast": the puck decides which it is, its next reading says so.
@@ -867,23 +899,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
           { pendingSet: setC, acOn: true, overrideUntil: setC <= DEFAULT_CONFIG.fastMax ? null : Date.now() + HOLD_MS, puckMode: 'USER_HOLD' },
           { setC, acOn: true },
         );
-      },
-      boostComfort: () => {
-        const until = Date.now() + 2 * 60 * 60 * 1000;
-        const base = telemetry.acOn ? telemetry.setTemp : (telemetry.wish ?? DEFAULT_CONFIG.startSet);
-        const setC = Math.max(16, base - 2);
-        command(
-          { type: 'FEEL_HOT' },
-          { acOn: true, pendingSet: setC, overrideUntil: setC <= DEFAULT_CONFIG.fastMax ? null : until, puckMode: 'USER_HOLD' },
-          { setC, acOn: true },
-        );
-        void cancelScheduledNotification(overrideNotifIdRef.current);
-        overrideNotifIdRef.current = null;
-        if (settings.notifications && setC > DEFAULT_CONFIG.fastMax) {
-          void scheduleOverrideEndNotification(until).then((id) => {
-            overrideNotifIdRef.current = id;
-          });
-        }
       },
       triggerGridRequest,
       respondToGrid: (id, accept) => {
@@ -980,6 +995,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       activeGridHelp,
       selectDevice,
       renameDevice,
+      setRoomAc,
       removeDevice,
       command,
       demoNets,

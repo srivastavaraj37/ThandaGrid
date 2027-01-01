@@ -2,6 +2,7 @@
 // Every call carries the family's Firebase sign-in token; nobody can read or change another account.
 
 import { ACCOUNT_MAX_BYTES, accountConfigured, accountFromRequest, loadAccount, saveAccount } from "@/lib/server/account";
+import { acRows, saveAcInfo } from "@/lib/server/homes";
 import { json, preflight, rateLimited } from "@/lib/server/http";
 
 export const runtime = "nodejs";
@@ -34,7 +35,7 @@ export async function POST(req: Request) {
   }
   if (!data || typeof data !== "object" || Array.isArray(data)) return json(req, { error: "invalid JSON" }, 400);
   try {
-    await saveAccount(uid, data);
+    await Promise.all([saveAccount(uid, data), saveAcInfo(acRows(data))]);
     return json(req, { ok: true });
   } catch {
     return json(req, { error: "account/unavailable" }, 502);

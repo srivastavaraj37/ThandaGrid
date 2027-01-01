@@ -44,12 +44,22 @@ export interface Telemetry {
   learnC?: number;
   /** the family's own temperature as the puck knows it now, C (24 in a new home) */
   wish?: number;
+  /** firmware 1.7.0+: the puck's own plan for the day, the 26 C room, and the easy minutes before they switch off */
+  day?: number[];
+  care?: boolean;
+  ease?: boolean;
+  /** firmware 1.8.0+: it can be updated over Wi-Fi, percent while it does, and why the last one did not work */
+  ota?: boolean;
+  upd?: number;
+  updWhy?: string;
   nudge?: number;
   /** the plan's limit is reached right now: 1 = no cooler, 2 = no warmer, 3 = neither */
   lim?: number;
   /** the family's timer: when (ms) and whether the AC goes on or off then */
   timerAt?: number;
   timerOn?: boolean;
+  /** firmware 1.7.3+: all of them, the next one first; undefined = this puck keeps only one */
+  timers?: { at: number; on: boolean }[];
   /** the cloud comfort profile the puck uses: made at (unix seconds), learned from profN choices */
   profAt?: number;
   profN?: number;
@@ -111,6 +121,8 @@ export interface Device {
   /** one puck, many rooms: the puck this room uses (missing = the room's own id) and its room number on the puck */
   puckId?: string;
   puckRoom?: number;
+  /** what the family told about the AC of this room, if they wanted to */
+  ac?: import('./ownSavings').AcInfo;
   /** Wi-Fi RSSI in dBm (e.g. -52). */
   wifiSignal?: number;
 }

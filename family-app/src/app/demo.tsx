@@ -1,9 +1,9 @@
-import { router } from 'expo-router';
-import { Check, ChevronLeft } from 'lucide-react-native';
+import { Check } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { Screen } from '@/components/layout/Screen';
 import { Button } from '@/components/ui/Button';
+import { BackButton } from '@/components/ui/BackButton';
 import { T } from '@/components/ui/T';
 import { useTranslation, type TranslationKey } from '@/i18n';
 import { formatClock } from '@/lib/format';
@@ -176,12 +176,7 @@ export default function DemoScreen() {
 
   return (
     <Screen scroll tabBar={false}>
-      <Pressable onPress={() => router.back()} accessibilityLabel={t('common.back')} hitSlop={12} style={styles.back}>
-        <ChevronLeft size={22} strokeWidth={1.75} color={colors.blueDeep} />
-        <T variant="caption" tone="blue">
-          {t('common.back')}
-        </T>
-      </Pressable>
+      <BackButton />
 
       <View style={styles.titleBlock}>
         <T variant="title">{t('demo.title')}</T>
@@ -299,7 +294,6 @@ export default function DemoScreen() {
 
 const makeStyles = (colors: Palette) =>
   StyleSheet.create({
-    back: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, alignSelf: 'flex-start', minHeight: 44 },
     titleBlock: { marginTop: spacing.lg, gap: spacing.xxs },
     stage: {
       marginTop: spacing.lg,

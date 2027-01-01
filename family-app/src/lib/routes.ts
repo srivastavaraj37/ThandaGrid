@@ -20,3 +20,6 @@ export const LINK_HREF = '/link' as Href;
 
 /** One tap: the puck runs a fast evening on the real AC, marked TEST. */
 export const DEMO_HREF = '/demo' as Href;
+
+/** Everything about the puck itself: its state, setup again, the quick demo and what it learned. */
+export const PUCK_HREF = '/puck' as Href;

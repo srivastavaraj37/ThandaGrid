@@ -8,6 +8,7 @@ import { config } from "@/lib/config";
 import { isTelemetry, type DeviceEvent } from "@/lib/contract";
 import { saveEventOnce } from "@/lib/server/answers";
 import { json, preflight, rateLimited } from "@/lib/server/http";
+import { noteReading } from "@/lib/server/homes";
 import { serverInsert, serverSelect } from "@/lib/server/supabaseAdmin";
 import { rowToTelemetry, savedRoom, telemetryToRow, type TelemetryRow } from "@/lib/supabase";
 
@@ -16,7 +17,7 @@ export const dynamic = "force-dynamic";
 
 const EVENT_TYPES = new Set(["IR_SENT", "USER_OVERRIDE", "COMFORT_GUARD", "EVENT_START", "EVENT_END", "BOOT", "FEEL_HOT", "EVENT_REPLY", "SENSOR_ERROR", "SENSOR_OK",
   // firmware 0.8+: comfort learning, timers and the cloud profile (the cloud comfort model learns from LEARNED)
-  "FEEDBACK", "LEARNED", "LEARN_RESET", "BACK_TO_PLAN", "TIMER", "PROFILE", "RULE_HELD", "PAIRED", "ROOM", "COOL_FAST", "COOL_DONE", "ROOM_PACE"]);
+  "FEEDBACK", "LEARNED", "LEARN_RESET", "BACK_TO_PLAN", "TIMER", "PROFILE", "RULE_HELD", "PAIRED", "ROOM", "COOL_FAST", "COOL_DONE", "ROOM_PACE", "UPDATE"]);
 
 function signedByPuck(text: string, sign: string | null, secret: string): boolean {
   if (!sign || !/^[0-9a-f]{64}$/.test(sign)) return false;
@@ -58,7 +59,7 @@ export async function POST(req: Request) {
     const row = telemetryToRow(deviceId, body);
     // two apps may hand in the same reading
     const same = signed ? await serverSelect(`telemetry?select=ts&device_id=eq.${deviceId}&ts=eq.${encodeURIComponent(row.ts)}&limit=1`) : [];
-    if (!same.length) await serverInsert("telemetry", row);
+    if (!same.length) await Promise.all([serverInsert("telemetry", row), noteReading(deviceId, body as unknown as Record<string, unknown>, row.ts)]);
     return json(req, { ok: true });
   } catch (err) {
     return json(req, { error: (err as Error).message }, 503);
