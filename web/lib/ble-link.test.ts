@@ -69,7 +69,7 @@ describe("the Bluetooth link during setup", () => {
 
   it("closes a connection left open by an earlier setup before connecting", async () => {
     const p = puck();
-    await Promise.all([p.driver.connect("a", 1), vi.advanceTimersByTimeAsync(100)]);
+    await Promise.all([p.driver.connect("a", 1, false), vi.advanceTimersByTimeAsync(100)]);
     const open = new BleLinks(p.driver).open("a");
     await vi.advanceTimersByTimeAsync(3000);
     await open;

@@ -2,7 +2,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const store = new Map<string, string>();
 vi.mock("../../family-app/node_modules/@react-native-async-storage/async-storage", () => ({ default: { getItem: async (k: string) => store.get(k) ?? null, setItem: async (k: string, v: string) => void store.set(k, v) } }));
 const A = "a".repeat(32), B = "b".repeat(32);
-const fresh = async () => { vi.resetModules(); return import("../../family-app/src/services/puckKeys"); };
+interface Keys { savePuckKey(id: string, key: string): Promise<void>; hasPuckKey(id: string): boolean; lineTopicFor(id: string): string | null }
+// the path is a plain string: the website's own build must not follow it into the app's files
+const KEYS: string = "../../family-app/src/services/puckKeys";
+const fresh = async () => { vi.resetModules(); return (await import(/* @vite-ignore */ KEYS)) as Keys; };
 
 describe("pairing keys: one key, one puck", () => {
   beforeEach(() => store.clear());
