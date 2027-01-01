@@ -34,6 +34,7 @@ export interface Telemetry {
   nudge?: number; // a "Too cold" / "Too warm" tap in force, C
   timerAt?: number; // firmware 0.9.0+: the family's timer, unix seconds, with timerOn (AC on or off then)
   timerOn?: boolean;
+  timers?: [number, 0 | 1][]; // firmware 1.7.3+: all of them, [unix seconds, 1 = on, 0 = off], in the order of time
   profAt?: number; // firmware 0.9.1+: the cloud comfort profile in use (made at, unix seconds), with profN choices
   profN?: number;
   lim?: number; // firmware 0.8.1+: a tap can change nothing now, 1 = no cooler, 2 = no warmer
@@ -61,7 +62,8 @@ export type Command =
   /** forget the learned preference */
   | { type: "LEARN_RESET" }
   | { type: "TIMER"; inMin: number; on: boolean } // firmware 0.9.0+: the family's timer, AC off or on in inMin minutes
-  | { type: "TIMER_CANCEL" }
+  | { type: "TIMER"; list: [number, 0 | 1][] } // firmware 1.7.3+: added to the others, all or none
+  | { type: "TIMER_CANCEL"; at?: number[] } // firmware 1.7.3+: only these; without "at" all of them
   | { type: "PROFILE"; at: number; n: number; w: [number, number, number]; band: number[] }
   | { type: "PROFILE_CLEAR" }
   | { type: "SET"; setC: number };

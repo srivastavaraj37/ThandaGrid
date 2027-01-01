@@ -8,8 +8,11 @@ export type SaathiAction =
   | { kind: "feel"; dir: 1 | -1 } // 1 = too cold (warmer), -1 = too warm (cooler)
   | { kind: "ac"; on: boolean }
   | { kind: "plan" }
-  | { kind: "timer"; on: boolean; at?: string; inMinutes?: number }
-  | { kind: "cancel_timer" };
+  | ({ kind: "timer" } & TimerStep)
+  | { kind: "timers"; list: TimerStep[] } // "on from 5 to 7", or several timers: only for an app and puck that keep more than one
+  | { kind: "cancel_timer"; times?: string[] }; // times = only the timers at these clock times, without it all of them
+export type TimerStep = { on: boolean; at?: string; inMinutes?: number };
+export const MAX_TIMERS = 8;
 
 /** What Gemini is asked to return (Gemini structured output). */
 export const SAATHI_SCHEMA = {
@@ -32,6 +35,46 @@ export const SAATHI_SCHEMA = {
   },
   required: ["answer", "action"],
 };
+
+/** The same, for a home whose puck keeps several timers. */
+export const SAATHI_SCHEMA_TIMERS = {
+  ...SAATHI_SCHEMA,
+  properties: {
+    ...SAATHI_SCHEMA.properties,
+    action: {
+      ...SAATHI_SCHEMA.properties.action,
+      properties: {
+        ...SAATHI_SCHEMA.properties.action.properties,
+        kind: { type: "STRING", enum: [...SAATHI_SCHEMA.properties.action.properties.kind.enum, "timers"] },
+        times: { type: "ARRAY", items: { type: "STRING" }, description: "only for cancel_timer, when not all: the 24-hour HH:MM of each timer to cancel" },
+        list: {
+          type: "ARRAY",
+          description: "only for timers: every switch on and off, in the order of time",
+          items: {
+            type: "OBJECT",
+            properties: {
+              on: { type: "BOOLEAN", description: "true = switch the AC on, false = switch it off" },
+              at: { type: "STRING", description: "24-hour HH:MM" },
+              inMinutes: { type: "INTEGER", description: "instead of at: minutes from now, 1 to 1440" },
+            },
+            required: ["on"],
+          },
+        },
+      },
+    },
+  },
+};
+
+export const SAATHI_TIMERS_TEXT = `THIS HOME CAN HAVE UP TO ${MAX_TIMERS} TIMERS, so these rules come before the ones above:
+- {"kind":"timers","list":[{"on":true,"at":"05:00"},{"on":false,"at":"07:00"}]}  the AC goes on at 5 in the morning and off at 7
+Use "timers" whenever the family gives a start AND an end ("on from 5 to 7", "subah 5 se 7 baje tak chala do"), or more than one time. Put EVERY on and every off in "list", in the order they happen. It is one action with one card: never ask them to say the second time separately.
+"On from 5 to 7" is always two entries: on at the start, off at the end. Morning or night said once counts for both times, unless the end is clearly after it (night 10 to 5 = 22:00 and 05:00).
+A new timer is added to the ones already set.
+- {"kind":"cancel_timer"}  cancel ALL timers. {"kind":"cancel_timer","times":["05:00","07:00"]}  cancel only the timers at these times: take them from the timers in the facts, for "on from 5 to 7" both of them. If no timer in the facts fits, use kind "none" and say which timers are set.
+Every timer works ONE time only, never daily. If they say every day, daily, roz, रोज़, हर दिन, தினமும்: suggest it for the next time only, and the answer MUST say that it works only this one time and has to be set again for the next day. Never say "roz" or "daily" as if it will repeat.`;
+
+/** An older app or puck: a new timer takes the place of the one before, so "on from 5 to 7" cannot be done. */
+export const SAATHI_ONE_TIMER_TEXT = `THIS HOME CAN HAVE ONLY ONE TIMER; a new one takes the place of the old one. If the family gives a start AND an end, or more than one time, use kind "none": setting only the start would leave the AC running. Say that this home can keep one timer until the app and the puck are updated, and ask which one they want.`;
 
 export const SAATHI_ACTIONS_TEXT = `YOU CAN ALSO SUGGEST ONE ACTION ON THE AC. The family sees a card and must tap Yes before anything happens.
 Suggest an action ONLY when the family clearly asks you to change the AC, now or at a time. For questions, use kind "none".
@@ -80,8 +123,22 @@ export function parseAction(raw: unknown): SaathiAction | null {
       if (Number.isFinite(inMinutes) && inMinutes >= 1 && inMinutes <= 1440) return { kind: "timer", on: a.on, inMinutes };
       return null;
     }
-    case "cancel_timer":
-      return { kind: "cancel_timer" };
+    case "timers": {
+      if (!Array.isArray(a.list) || a.list.length < 1 || a.list.length > MAX_TIMERS) return null;
+      const list: TimerStep[] = [];
+      for (const one of a.list) {
+        const step = parseAction({ ...(one as object), kind: "timer" });
+        if (step?.kind !== "timer") return null; // half of "on from 5 to 7" would leave the AC running
+        list.push(step.at ? { on: step.on, at: step.at } : { on: step.on, inMinutes: step.inMinutes });
+      }
+      return list.length === 1 ? { kind: "timer", ...list[0] } : { kind: "timers", list };
+    }
+    case "cancel_timer": {
+      if (!Array.isArray(a.times) || a.times.length === 0) return { kind: "cancel_timer" };
+      const times = a.times.map((x) => parseAction({ kind: "timer", on: false, at: x }));
+      // one that is not a time: not done, never "all" instead
+      return times.every((x) => x?.kind === "timer" && x.at) ? { kind: "cancel_timer", times: times.map((x) => (x as TimerStep).at!) } : null;
+    }
     default:
       return null;
   }

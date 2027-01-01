@@ -13,6 +13,22 @@ describe("Saathi actions: only the fixed list gets through", () => {
     expect(parseAction({ kind: "cancel_timer" })).toEqual({ kind: "cancel_timer" });
   });
 
+  it("on from 5 to 7 is two timers in one action, whole or not at all", () => {
+    const list = [{ on: true, at: "5:00" }, { on: false, at: "07:00" }];
+    expect(parseAction({ kind: "timers", list })).toEqual({ kind: "timers", list: [{ on: true, at: "05:00" }, { on: false, at: "07:00" }] });
+    expect(parseAction({ kind: "timers", list: [list[0]] })).toEqual({ kind: "timer", on: true, at: "05:00" });
+    expect(parseAction({ kind: "timers", list: [list[0], { on: false }] })).toBeNull();
+    expect(parseAction({ kind: "timers", list: [list[0], null] })).toBeNull();
+    expect(parseAction({ kind: "timers", list: [] })).toBeNull();
+    expect(parseAction({ kind: "timers", list: Array(9).fill(list[0]) })).toBeNull();
+  });
+
+  it("cancels all timers, or only the ones named", () => {
+    expect(parseAction({ kind: "cancel_timer", times: [] })).toEqual({ kind: "cancel_timer" });
+    expect(parseAction({ kind: "cancel_timer", times: ["5:00", "07:00"] })).toEqual({ kind: "cancel_timer", times: ["05:00", "07:00"] });
+    expect(parseAction({ kind: "cancel_timer", times: ["5:00", "soon"] })).toBeNull();
+  });
+
   it("drops anything out of range or unknown", () => {
     expect(parseAction({ kind: "none" })).toBeNull();
     expect(parseAction({ kind: "set_temp", setC: 12 })).toBeNull();
