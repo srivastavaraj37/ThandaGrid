@@ -2,7 +2,8 @@
 import { apiUrl } from '@/lib/config';
 
 export interface PuckOffer {
-  v: string;
+  /** null: nothing is offered to this puck */
+  v: string | null;
   notes: { en?: string; hi?: string; ta?: string };
 }
 
@@ -13,6 +14,7 @@ export function newerVersion(offered: string, running: string): boolean {
   return false;
 }
 
+/** null when the website could not be asked */
 export async function fetchOffer(puck: string): Promise<PuckOffer | null> {
   const url = apiUrl(`/api/firmware?device=${encodeURIComponent(puck)}`);
   if (!url) return null;
@@ -21,7 +23,8 @@ export async function fetchOffer(puck: string): Promise<PuckOffer | null> {
   try {
     const res = await fetch(url, { signal: ctrl.signal });
     const body = res.ok ? ((await res.json()) as { v?: unknown; notes?: PuckOffer['notes'] }) : null;
-    return typeof body?.v === 'string' && /^\d+\.\d+\.\d+$/.test(body.v) ? { v: body.v, notes: body.notes ?? {} } : null;
+    if (!body) return null;
+    return typeof body.v === 'string' && /^\d+\.\d+\.\d+$/.test(body.v) ? { v: body.v, notes: body.notes ?? {} } : { v: null, notes: {} };
   } catch {
     return null;
   } finally {

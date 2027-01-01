@@ -23,10 +23,14 @@ import {
   topics,
 } from '@/lib/thandaContract';
 
+export type PuckVersionNote = Pick<Telemetry, 'firmware' | 'ota' | 'upd' | 'updWhy'>;
+
 export interface TransportHandlers {
   onTelemetry: (telemetry: Telemetry) => void;
   /** the sensor does not answer, but the puck still says which timers it keeps */
   onTimers?: (timers: AcTimer[], room?: number) => void;
+  /** and (firmware 1.8.0+) which version runs and how an update goes */
+  onVersion?: (version: PuckVersionNote) => void;
   onConnection: (state: ConnectionState, error?: string | null) => void;
   /** How the puck is reached now, sent when it changes (real puck only; null while it is not reached). */
   onLink?: (link: PuckLink | null) => void;
@@ -417,10 +421,18 @@ export class MqttPuckTransport implements PuckTransport {
 
   /** No reading, but (firmware 1.7.3+) the commands it carried out and its timers: a tap still counts without a sensor. */
   private takeNote(data: unknown) {
-    const note = (data ?? {}) as { ack?: unknown; timers?: unknown; room?: unknown };
+    const note = (data ?? {}) as { ack?: unknown; timers?: unknown; room?: unknown; fw?: unknown; ota?: unknown; upd?: unknown; updWhy?: unknown };
     if (Array.isArray(note.ack)) {
       this.confirms = true;
       this.retry.confirmed(note.ack);
+    }
+    if (typeof note.fw === 'string') {
+      this.handlers?.onVersion?.({
+        firmware: note.fw,
+        ota: note.ota === 1,
+        upd: typeof note.upd === 'number' ? note.upd : undefined,
+        updWhy: typeof note.updWhy === 'string' ? note.updWhy : undefined,
+      });
     }
     const timers = readTimers(note.timers);
     if (timers) this.handlers?.onTimers?.(timers, typeof note.room === 'number' ? note.room : undefined);

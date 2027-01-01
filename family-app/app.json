@@ -26,6 +26,7 @@
       "name": "ThandaGrid"
     },
     "plugins": [
+      "./plugins/clear-button-bar.js",
       "expo-router",
       "expo-font",
       [

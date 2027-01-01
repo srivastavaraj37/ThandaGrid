@@ -27,8 +27,11 @@ export function loadPuckKeys(): Promise<void> {
 export async function savePuckKey(deviceId: string, keyHex: string): Promise<void> {
   if (!/^[0-9a-f]{32}$/.test(keyHex)) return;
   await loadPuckKeys();
-  if (keys[norm(deviceId)] === keyHex) return;
-  keys = { ...keys, [norm(deviceId)]: keyHex };
+  // A key is made by one board at random, so it belongs to one puck. A board that got a new name kept its key under the old name
+  // too, and commands for the other puck then went to it.
+  const others = Object.entries(keys).filter(([id, key]) => id !== norm(deviceId) && key !== keyHex);
+  if (keys[norm(deviceId)] === keyHex && others.length === Object.keys(keys).length - 1) return;
+  keys = { ...Object.fromEntries(others), [norm(deviceId)]: keyHex };
   await AsyncStorage.setItem(STORE, JSON.stringify(keys)).catch(() => undefined);
 }
 

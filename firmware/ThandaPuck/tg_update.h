@@ -46,6 +46,20 @@ inline const char* notNow(bool setup, bool teaching, bool test, uint32_t seconds
   return nullptr;
 }
 
+/**
+ * May the puck install a new version by itself now? Connecting to the app and the AC always comes first, and nobody may be using it:
+ * not in the first minute after power-on, not while an app is open, not within 5 minutes of a tap, not during a grid event.
+ */
+inline bool quietNow(uint32_t upMs, bool appOpen, uint32_t msSinceTap, bool gridEvent) {
+  return upMs >= 60000UL && !appOpen && msSinceTap >= 300000UL && !gridEvent;
+}
+/** A version that did not start well twice is not installed by itself again (once can be a pulled plug). A tap in the app still may. */
+inline bool tryByItself(const char* offered, const char* running, const char* bad, int badTimes, int failedLoads) {
+  return newer(offered, running) && !(badTimes >= 2 && !strcmp(offered, bad)) && failedLoads < 3;
+}
+/** When to ask the website next. Spread out, so that all pucks do not come at the same moment. */
+inline uint32_t nextAskMs(bool answered, uint32_t random) { return (answered ? 3600000UL : 300000UL) + random % 600000UL; }
+
 /** A new version runs on trial. It stays only when it has reached the family again; if not within this time, the old one comes back. */
 struct Trial {
   static const uint32_t LONGEST = 600000UL, SHORTEST = 15000UL;

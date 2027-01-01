@@ -34,7 +34,7 @@ import {
 } from '@/data/mock';
 import { translate } from '@/i18n/translate';
 import { hasPuckKey, lockForPuck } from '@/services/puckKeys';
-import { createPuckTransport, type PuckTransport } from '@/services/puckTransport';
+import { createPuckTransport, type PuckTransport, type PuckVersionNote } from '@/services/puckTransport';
 import { STORAGE_KEYS, readJson, writeJson } from '@/services/storage';
 import type { AcInfo } from '@/lib/ownSavings';
 import { fetchAccount, saveAccount, type AccountData } from '@/services/account';
@@ -216,7 +216,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const answeredRef = useRef(new Set<string>());
   const requestedRef = useRef<FamilyRequest | null>(null);
   const lastReadingRef = useRef<{ id: string; reading: Telemetry } | null>(null); // as the puck sent it, without any choice still on its way
-  const [puckRoomNow, setPuckRoomNow] = useState<number | undefined>(undefined);   // the room the puck is using
+  const [puckRoom, setPuckRoom] = useState<{ puck: string; room: number } | null>(null);   // the room a puck said it is using
   const connectionRef = useRef<ConnectionState>(connection);
 
   useEffect(() => {
@@ -242,7 +242,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [devices, activeDeviceId, settings.mockMode],
   );
 
-  const telemetry = telemetryByDevice[device.id] ?? INITIAL_TELEMETRY;
+  // what a puck without a working sensor says about itself, until its next reading
+  const [versionNotes, setVersionNotes] = useState<Record<string, PuckVersionNote>>({});
+  const baseTelemetry = telemetryByDevice[device.id] ?? INITIAL_TELEMETRY;
+  const versionNote = versionNotes[device.id];
+  const puckRoomNow = puckRoom && samePuck(puckRoom.puck, puckOf(device)) ? puckRoom.room : undefined;   // never another puck's room
+  const telemetry = useMemo(() => (versionNote ? { ...baseTelemetry, ...versionNote } : baseTelemetry), [baseTelemetry, versionNote]);
   const telemetryRef = useRef(telemetry);
 
   useEffect(() => {
@@ -264,7 +269,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         cachedSession,
         cachedAnswered,
       ] = await Promise.all([
-        readJson<Telemetry>(STORAGE_KEYS.telemetry, INITIAL_TELEMETRY),
+        readJson<Telemetry & { of?: string }>(STORAGE_KEYS.telemetry, INITIAL_TELEMETRY),
         readJson<AppSettings>(STORAGE_KEYS.settings, DEFAULT_SETTINGS),
         readJson<DayPlan>(STORAGE_KEYS.plan, MOCK_DAY_PLAN),
         readJson<Flags>(STORAGE_KEYS.flags, { welcomeDone: false, setupDone: false }),
@@ -284,7 +289,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setActiveDeviceId(resolvedId);
       setTelemetryByDevice((prev) => ({
         ...prev,
-        [resolvedId]: cachedTelemetry,
+        // one reading is kept: it belongs to the room it came from, never to another one
+        [resolvedId]: config.useMock || cachedTelemetry.of === resolvedId ? cachedTelemetry : INITIAL_TELEMETRY,
       }));
       setSettings({
         ...DEFAULT_SETTINGS,
@@ -449,13 +455,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
       {
         // the sensor is silent: the last reading stays as old as it is, only its timers are new
         onTimers: (timers, room) => {
+          if (room !== undefined) setPuckRoom((prev) => (prev?.puck === puck && prev.room === room ? prev : { puck, room }));
           const last = lastReadingRef.current;
           if (last?.id !== targetId || (room !== undefined && room !== roomOf(device))) return;
           lastReadingRef.current = { id: targetId, reading: { ...last.reading, timers } };
           telemetryRef.current = { ...telemetryRef.current, timers };
           setTelemetryByDevice((prev) => (prev[targetId] ? { ...prev, [targetId]: { ...prev[targetId], timers } } : prev));
         },
+        onVersion: (note) => setVersionNotes((prev) => ({ ...prev, [targetId]: note })),
         onTelemetry: (incoming) => {
+          setVersionNotes((prev) => {
+            if (!prev[targetId]) return prev;
+            const { [targetId]: _old, ...rest } = prev;
+            return rest;
+          });
           // The puck applies a choice on its next minute step, and may hold the AC signal back for up to 5 minutes.
           // the same reading can come over both links: show each remote press once
           if (incoming.irHeard) {
@@ -469,7 +482,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           // It is not shown here; the puck is asked to switch (below) and its next reading is this room's own.
           // The website copy often knows the puck as one room only: then its saved reading is simply this puck's.
           const onlyRoom = incoming.saved && devices.filter((d) => samePuck(puckOf(d), puck)).length < 2;
-          if (incoming.room !== undefined && !onlyRoom) setPuckRoomNow(incoming.room);
+          if (incoming.room !== undefined && !onlyRoom) setPuckRoom((prev) => (prev?.puck === puck && prev.room === incoming.room ? prev : { puck, room: incoming.room! }));
           if (incoming.room !== undefined && !onlyRoom && incoming.room !== roomOf(device)) {
             const there =
               Platform.OS === 'web' && !settings.mockMode
@@ -488,7 +501,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           telemetryRef.current = next;
           setTelemetryByDevice((prev) => ({ ...prev, [targetId]: next }));
           // keep the last real reading: demo values are not saved over it
-          if (config.useMock || next.live) void writeJson(STORAGE_KEYS.telemetry, next);
+          if (config.useMock || next.live) void writeJson(STORAGE_KEYS.telemetry, { ...next, of: targetId });
         },
         onConnection: (state, err) => {
           setConnection(state);

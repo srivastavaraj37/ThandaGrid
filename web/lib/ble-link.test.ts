@@ -2,23 +2,25 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BleLinks, keepListening, LinkClosedError, NotAPuckError, type BleDriver, type LinkMessage, type LinkState } from "../../family-app/src/lib/bleLink";
 
 /** A simulated puck: `deaf` connections accept requests and never answer, as the real one did on 29 Dec 2026. */
-function puck(opts: { deaf?: number; refuse?: number; noService?: boolean; hangSubscribe?: boolean } = {}) {
+function puck(opts: { deaf?: number; refuse?: number; noService?: boolean; hangSubscribe?: boolean; stale?: "deaf" | "no service" } = {}) {
   let connected = false;
   let deafNow = false;
+  let remembered = !!opts.stale; // the phone's memory of an older version of the puck
   let sub: { msg: (m: LinkMessage) => void; err: (e: unknown) => void } | null = null;
   const s = { connects: 0, overOpen: 0, disconnects: 0, written: [] as LinkMessage[] };
   const later = (fn: () => void, ms = 20) => setTimeout(fn, ms);
   const driver: BleDriver = {
     isConnected: async () => connected,
-    connect: async () => {
+    connect: async (_id, _ms, fresh) => {
+      if (fresh) remembered = false;
       s.connects++;
       if (connected) s.overOpen++;
       if (s.connects <= (opts.refuse ?? 0)) throw new Error("no connection");
       await new Promise<void>((r) => later(r, 50));
       connected = true;
-      deafNow = s.connects <= (opts.deaf ?? 0);
+      deafNow = s.connects <= (opts.deaf ?? 0) || (remembered && opts.stale === "deaf");
     },
-    discover: async () => !opts.noService,
+    discover: async () => !opts.noService && !(remembered && opts.stale === "no service"),
     subscribe: (_id, msg, err) => {
       const mine = { msg, err };
       sub = mine;
@@ -88,7 +90,16 @@ describe("the Bluetooth link during setup", () => {
     const open = new BleLinks(p.driver).open("a").catch((e: Error) => e);
     await vi.advanceTimersByTimeAsync(5000);
     expect(await open).toBeInstanceOf(NotAPuckError);
-    expect(p.s.connects).toBe(1);
+    expect(p.s.connects).toBe(2); // once more without the phone's memory, then it is sure
+  });
+
+  it.each(["deaf", "no service"] as const)("reaches a puck that was updated since the phone last saw it (%s)", async (stale) => {
+    const p = puck({ stale });
+    let ok = false;
+    void new BleLinks(p.driver).open("a").then(() => (ok = true));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(ok).toBe(true);
+    expect(p.s.connects).toBe(2);
   });
 
   it("lets go of the puck when setup is left, also in the middle of connecting", async () => {

@@ -243,6 +243,11 @@ TG_SLOW_MEM tg::Brain brain;         // the whole-day plan (tg_brain.h): one roo
 volatile int8_t updating = -1;     // -1 = no, 0 to 100 = percent written
 volatile bool updateAsked = false, updateDone = false;
 char updateTo[20] = "", updateWhy[48] = "";     // why the last one did not work, for the app
+// A newer version the website offers, found by the puck itself (askForNews) and installed in a quiet moment (updateByItself)
+char newsV[20] = ""; volatile bool newsReady = false;
+bool byItself = false; int newsFails = 0;
+uint32_t newsAskMs = 50000UL;      // first after the app and the AC are connected, then about every hour
+bool newsDue() { return (int32_t)(millis() - newsAskMs) >= 0 && !newsReady && updating < 0 && !updateAsked; }
 bool onTrial = false;              // this version was just installed and has not proved itself yet
 bool sharing = false;              // the family lets the puck share its 13-number summary with the model of all homes (START)
 tg::CloudProfile cloudProf;         // the family's longer habits, worked out by the cloud from their history (PROFILE)
@@ -2004,7 +2009,7 @@ void handleCommand(JsonDocument& d, const char* via) {
     strlcpy(updateWhy, why ? why : "", sizeof updateWhy);
     if (why) { sendEvent("UPDATE", String("not now: ") + why); sendNow = true; return; }
     strlcpy(updateTo, v, sizeof updateTo);
-    updateAsked = true; sendNow = true;
+    byItself = false; updateAsked = true; sendNow = true;
   } else if (!strcmp(type, "TIMER_CANCEL")) {
     // {at: [unix seconds, ...]} = only those, without it = all of them
     const int had = timers.count();
@@ -2592,6 +2597,29 @@ void dropWebLink() { delete webKept; webKept = nullptr; }
 bool netAnswers() { return cloudUp || lineUp || bleOn || (webLastCode > 0 && webSaved); }
 #endif
 
+// Is there a newer version for this puck? Asked on a website connection that is open anyway. Only the version is read here;
+// the signature is checked before the download (readOffer). False when the website did not answer.
+bool askForNews(WebLink& web) {
+  String url = API_TELEMETRY_URL;
+  const int at = url.indexOf("/api/");
+  if (at < 0 || !web.begin(url.substring(0, at) + "/api/firmware?device=" + DEVICE_ID)) return false;
+  web.http.addHeader("x-tg-secret", API_SECRET);
+  const int code = web.http.GET();
+  JsonDocument d;
+  const bool read = code == 200 && !deserializeJson(d, web.http.getString());
+  web.http.end();
+  newsAskMs = millis() + tg::nextAskMs(read, esp_random());
+  if (read) {
+    const char* v = d["v"] | "";
+    if (strcmp(v, newsV)) newsFails = 0;
+    strlcpy(newsV, v, sizeof newsV);
+    newsReady = tg::tryByItself(newsV, FW_VERSION, prefs.getString("updbad", "").c_str(), prefs.getInt("updbadn", 0), newsFails);
+    Serial.printf("[update] asked the website: %s\n", newsReady ? newsV : "nothing new to install");
+  }
+  return code > 0;
+}
+
+// An empty body saves nothing: it only asks for news.
 void saveOnWebsite(const String& body) {
   static uint32_t lastPause = 0;
   const bool answer = body.indexOf("EVENT_REPLY") >= 0;
@@ -2604,9 +2632,10 @@ void saveOnWebsite(const String& body) {
   if (!live || !noRoom) {
     if (!webKept) webKept = new WebLink();
     WebLink& web = *webKept;
-    if (!live) saved = saveOrKeep(body, web);
+    if (!body.length()) saved = askForNews(web);
+    else if (!live) saved = saveOrKeep(body, web);
     else saved = postJson(body, web) && (webLastCode < 500 || !isEventRow(body));
-    if (saved) { saveWaiting(web, live ? 15000 : 4000); if (!live || !postsWait()) pollDrOverHttps(&web); }
+    if (saved) { saveWaiting(web, live ? 15000 : 4000); if (!live || !postsWait()) pollDrOverHttps(&web); if (newsDue() && !postsWait()) askForNews(web); }
     // while an app is open the connection stays, if there is memory for it: the next save then holds up no tap
     webKeptMs = millis();
     if (!saved || !live || !appListening() || ESP.getFreeHeap() < 25000 || ESP.getMaxAllocHeap() < 7000) dropWebLink();
@@ -2628,10 +2657,11 @@ void saveOnWebsite(const String& body) {
     cloudUp = false;
     {
       WebLink web;
-      if (saveOrKeep(body, web)) { saveWaiting(web, 4000); pollDrOverHttps(&web); }
+      if (!body.length()) askForNews(web);
+      else if (saveOrKeep(body, web)) { saveWaiting(web, 4000); pollDrOverHttps(&web); if (newsDue()) askForNews(web); }
     }
     lastMqttTry = millis() - 20000UL;            // connect again at once
-  } else keepEvent(body, 2000);                  // closed only a moment ago: this waits its turn
+  } else if (body.length()) keepEvent(body, 2000);                  // closed only a moment ago: this waits its turn
   if (cloudUp || lineUp) keepWebMem();
 }
 
@@ -2761,7 +2791,9 @@ void cloudTask(void*) {
       if (runUpdate()) { Serial.println("[update] written and checked: restarting"); updateDone = true; for (;;) vTaskDelay(1000); }
       Serial.printf("[update] did not work: %s\n", updateWhy);
       updating = -1;
+      if (byItself) { newsFails++; newsAskMs = millis() + tg::nextAskMs(false, esp_random()); }
       sendEvent("UPDATE", String("did not work, ") + FW_VERSION + " goes on: " + updateWhy);
+      if (byItself) updateWhy[0] = 0;          // nobody asked for it: the app has nothing to say about it
       sendNow = true;
     }
     bool ready = WiFi.status() == WL_CONNECTED && netSeen;
@@ -2807,6 +2839,9 @@ void cloudTask(void*) {
       String body(m.body);
       free(m.topic); free(m.body);
       saveOnWebsite(body);
+    } else if (newsDue() && millis() - newsAskMs > 30000UL && !handing && !appListening() && !postsWait()) {
+      newsAskMs = millis() + tg::nextAskMs(false, esp_random());   // nothing was saved for a while (no sensor): ask on its own
+      saveOnWebsite(String());
     }
     vTaskDelay(pdMS_TO_TICKS(20));
   }
@@ -2825,12 +2860,21 @@ void addAck(JsonDocument& d) {
   if (lastIdMs && millis() - lastIdMs < 30000UL)
     for (int i = 5; i < 8; i++) { const String& id = lastIds[(lastIdNext + i) % 8]; if (id.length()) ack.add(id); }
 }
-// What the app gets when the sensor does not answer: no temperature, but a command still counts and the timers still show
+// Which version runs, and how an update over Wi-Fi is going
+void addUpdate(JsonDocument& d) {
+  if (esp_ota_get_next_update_partition(nullptr)) d["ota"] = 1;     // this puck can be updated without a cable
+  if (updating >= 0 || updateAsked) d["upd"] = updating < 0 ? 0 : (int)updating;
+  if (updateWhy[0]) d["updWhy"] = updateWhy;
+}
+// What the app gets when the sensor does not answer: no temperature, but a command still counts, the timers still show,
+// and the puck can still be updated
 String noReadingNote() {
   JsonDocument d;
   d["error"] = "no fresh reading";
   d["room"] = roomNo;
+  d["fw"] = FW_VERSION;
   addTimers(d);
+  addUpdate(d);
   addAck(d);
   String s; serializeJson(d, s);
   return s;
@@ -2838,7 +2882,7 @@ String noReadingNote() {
 
 void sendTelemetry(bool asked) {
   if (isnan(lastC) || millis() - lastReadMs > 15000UL) {   // an old value is never sent again as a new reading
-    if (asked) cloudPublish(T_TELEMETRY, noReadingNote());
+    if (asked || updating >= 0) cloudPublish(T_TELEMETRY, noReadingNote());
     static uint32_t lastNote = 0;
     if (lastNote == 0 || millis() - lastNote > 60000UL) { lastNote = millis(); Serial.println("[telemetry] skipped: no fresh sensor reading"); }
     return;
@@ -2919,9 +2963,7 @@ void sendTelemetry(bool asked) {
   d["ssid"] = WiFi.SSID();                          // so adding a room can offer to keep this Wi-Fi
   d["room"] = roomNo;
   d["cloud"] = cloudUp || lineUp;
-  if (esp_ota_get_next_update_partition(nullptr)) d["ota"] = 1;     // this puck can be updated without a cable
-  if (updating >= 0 || updateAsked) d["upd"] = updating < 0 ? 0 : (int)updating;
-  if (updateWhy[0]) d["updWhy"] = updateWhy;
+  addUpdate(d);
   addAck(d);
   if (irHeardProto.length()) { d["irHeard"] = irHeardProto; d["irKnown"] = irHeardKnown; irHeardProto = ""; }
   irSentSinceTelemetry = false;
@@ -3298,7 +3340,9 @@ void setup() {
     esp_ota_img_states_t st;
     onTrial = esp_ota_get_state_partition(esp_ota_get_running_partition(), &st) == ESP_OK && st == ESP_OTA_IMG_PENDING_VERIFY;
     const String to = prefs.getString("updto", "");
-    if (to.length() && to != FW_VERSION) { strlcpy(updateWhy, "the new version did not start well", sizeof updateWhy); prefs.remove("updto"); Serial.println("[update] back on the old version"); }
+    if (to.length() && to != FW_VERSION) { strlcpy(updateWhy, "the new version did not start well", sizeof updateWhy); prefs.remove("updto");
+      prefs.putInt("updbadn", prefs.getString("updbad", "") == to ? prefs.getInt("updbadn", 0) + 1 : 1); prefs.putString("updbad", to);
+      Serial.println("[update] back on the old version"); }
     else if (onTrial) Serial.println("[update] new version on trial");
   }
   loadLocalKey();
@@ -3679,7 +3723,7 @@ void watchTrial() {
   const bool reached = cloudUp || lineUp || (appAskedMs && WiFi.status() == WL_CONNECTED);
   const tg::Trial::What w = tg::Trial::decide(onTrial, reached, millis());
   if (w == tg::Trial::KEEP) {
-    onTrial = false; esp_ota_mark_app_valid_cancel_rollback(); prefs.remove("updto");
+    onTrial = false; esp_ota_mark_app_valid_cancel_rollback(); prefs.remove("updto"); prefs.remove("updbad"); prefs.remove("updbadn");
     sendEvent("UPDATE", String("version ") + FW_VERSION + " works and stays"); sendNow = true;
   } else if (w == tg::Trial::BACK) {
     Serial.println("[update] not reached anybody for 10 minutes: back to the old version");
@@ -3688,8 +3732,27 @@ void watchTrial() {
   }
 }
 
+// Installs what askForNews found, when nobody is using the puck. The same rules as for a tap in the app, and a few more.
+void updateByItself() {
+  static uint32_t last = 0;
+  if (!newsReady || updating >= 0 || updateAsked || onTrial || millis() - last < 1000UL) return;
+  last = millis();
+  bool setup = false;
+#ifdef USE_BLE_SETUP
+  setup = bleOn || setupActive();
+#endif
+  const uint32_t next = timers.t[0].at, now = nowEpoch();
+  const bool appOpen = appListening() || (appAskedMs && millis() - appAskedMs < 30000UL);
+  if (!esp_ota_get_next_update_partition(nullptr) || tg::notNow(setup, teaching, testOn, next > now ? next - now : next ? 0 : 0xFFFFFFFFUL) ||
+      !tg::quietNow(millis(), appOpen, lastIdMs ? millis() - lastIdMs : 0xFFFFFFFFUL, dr.active)) return;
+  strlcpy(updateTo, newsV, sizeof updateTo);
+  sendEvent("UPDATE", String("by itself to ") + updateTo);
+  byItself = true; newsReady = false; updateAsked = true;
+}
+
 void loop() {
   watchTrial();
+  updateByItself();
   if (updating >= 0) {               // writing the program memory would spoil an infrared signal: nothing goes to the AC now
     sampleSensor(); serveLocal();
     if (millis() - lastTelemetryMs > 1000UL) { lastTelemetryMs = millis(); sendTelemetry(false); }

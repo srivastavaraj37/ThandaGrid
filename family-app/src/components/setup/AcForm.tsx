@@ -53,10 +53,10 @@ export function AcForm({ value, onChange }: { value: AcInfo; onChange: (next: Ac
 
 const makeStyles = (colors: Palette) =>
   StyleSheet.create({
-    form: { gap: spacing.lg },
+    form: { gap: spacing.md },
     group: { gap: spacing.xs },
     chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
-    chip: { minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.md, borderRadius: radii.pill, backgroundColor: colors.creamLight, borderWidth: 1.5, borderColor: colors.creamDeep },
+    chip: { minHeight: 40, justifyContent: 'center', paddingHorizontal: spacing.md, borderRadius: radii.pill, backgroundColor: colors.creamLight, borderWidth: 1.5, borderColor: colors.creamDeep },
     chipOn: { backgroundColor: colors.blueSoft, borderColor: colors.blue },
     pressed: { opacity: 0.6 },
   });

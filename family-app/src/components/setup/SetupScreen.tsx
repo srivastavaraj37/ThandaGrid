@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { router, useCanGoBack } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { spacing, type Palette, useThemedStyles } from '@/theme';
 import { useTranslation } from '@/i18n';
 import { KeyboardAwareScrollView } from '@/components/layout/KeyboardAwareScrollView';
@@ -31,6 +31,7 @@ export function SetupScreen({
   const styles = useThemedStyles(makeStyles);
   const { t } = useTranslation();
   const canGoBack = useCanGoBack();
+  const insets = useSafeAreaInsets();
   const goBack = onBack ?? (canGoBack ? () => router.back() : undefined);
 
   return (
@@ -48,7 +49,7 @@ export function SetupScreen({
 
       <KeyboardAwareScrollView
         style={styles.scroll}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + spacing.lg }]}
         showsVerticalScrollIndicator={false}>
         <BackButton onPress={goBack} disabled={!goBack} label={t('setup.back')} />
 
@@ -78,7 +79,6 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     flexGrow: 1,
     paddingHorizontal: spacing.screen,
     paddingTop: spacing.lg,
-    paddingBottom: spacing.xl,
   },
   heading: { gap: spacing.sm, marginTop: spacing.lg },
   body: { gap: spacing.md, marginTop: spacing.xl, flexGrow: 1 },

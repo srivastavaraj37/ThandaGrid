@@ -4,6 +4,8 @@
 //  - "connected" is only said after the puck has answered a question over the link. Android reports a connection as
 //    fine while the puck's answers are lost, and then lets the first request hang for 30 seconds;
 //  - every step has a short limit, and a link that does not answer is closed fully and opened again;
+//  - Android remembers how a puck's Bluetooth was laid out. After an update of the puck that memory is wrong and nothing
+//    arrives (seen on 2 Jan 2027), so every try after the first makes the phone forget it and look again;
 //  - whoever leaves setup closes the link, also one that is still being opened. A puck held by a forgotten
 //    connection stays in setup and offline.
 
@@ -17,7 +19,8 @@ export interface LinkListener {
 /** What the phone's Bluetooth can do; the app gives the real one, the tests a simulated puck. */
 export interface BleDriver {
   isConnected: (id: string) => Promise<boolean>;
-  connect: (id: string, timeoutMs: number) => Promise<void>;
+  /** fresh: forget what the phone remembers of this puck's Bluetooth layout (about a second more) */
+  connect: (id: string, timeoutMs: number, fresh: boolean) => Promise<void>;
   /** finds the puck's setup service; false when this device has none */
   discover: (id: string) => Promise<boolean>;
   subscribe: (id: string, onMessage: (message: LinkMessage) => void, onError: (error: unknown) => void) => { remove: () => void };
@@ -130,7 +133,7 @@ export class BleLinks {
           await wait(pauseMs);
         }
         alive();
-        await within(this.driver.connect(id, connectMs), connectMs + stepMs);
+        await within(this.driver.connect(id, connectMs, attempt > 0), connectMs + stepMs);
         alive();
         if (!(await within(this.driver.discover(id), stepMs))) throw new NotAPuckError();
         alive();
@@ -146,7 +149,7 @@ export class BleLinks {
         this.unsubscribe(hub);
         await within(this.driver.disconnect(id), stepMs).catch(() => undefined);
         if (hub.closed) throw new LinkClosedError();
-        if (error instanceof NotAPuckError) break;
+        if (error instanceof NotAPuckError && attempt > 0) break; // the first look may have been the phone's old memory
       }
     }
     throw last;

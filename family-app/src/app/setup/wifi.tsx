@@ -170,22 +170,9 @@ export default function SetupWifiScreen() {
           <T variant="caption" tone="muted" style={styles.center}>
             {t('setup.wifiNote24')}
           </T>
-          {current ? (
-            <>
-              <T variant="caption" tone="blue" style={styles.center} accessibilityLiveRegion="polite">
-                {t('setup.wifiAlready', { name: current })}
-              </T>
-              <Button
-                label={t('setup.wifiKeep')}
-                variant="peach"
-                onPress={() => void submit(current)}
-                disabled={busy}
-                fullWidth
-              />
-            </>
-          ) : null}
           <Button
             label={busy ? t('setup.wifiConnecting') : t('setup.wifiConnect')}
+            variant={current ? 'quiet' : 'blue'}
             onPress={() => void submit()}
             disabled={busy || (way === 'scan' && scanState === 'scanning')}
             fullWidth
@@ -195,6 +182,20 @@ export default function SetupWifiScreen() {
           </T>
         </View>
       }>
+      {/* first on the page: most families keep the Wi-Fi the puck is on already */}
+      {current ? (
+        <View style={styles.keep}>
+          <T variant="caption" tone="blue" accessibilityLiveRegion="polite">
+            {t('setup.wifiAlready', { name: current })}
+          </T>
+          <Button
+            label={t('setup.wifiKeep')}
+            onPress={() => void submit(current)}
+            disabled={busy}
+            fullWidth
+          />
+        </View>
+      ) : null}
       <View>
         <T variant="caption" tone="muted" style={styles.fieldLabel}>
           {t('setup.wifiNetworkLabel')}
@@ -355,6 +356,7 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
   networkRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   networkText: { flex: 1, gap: 2 },
   showPassword: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' },
+  keep: { gap: spacing.sm, marginBottom: spacing.sm },
   footer: { gap: spacing.sm },
   center: { textAlign: 'center' },
 });

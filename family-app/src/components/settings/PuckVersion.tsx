@@ -24,7 +24,15 @@ export function PuckVersion() {
   const [open, setOpen] = useState(false);
   const [asked, setAsked] = useState<{ v: string; at: number } | null>(null);
   const now = useNow(2_000);
-  const can = !settings.mockMode && !!telemetry.ota;
+  const can = !settings.mockMode && device.id !== 'none';
+
+  const [check, setCheck] = useState<'asking' | 'noAnswer' | null>(null);
+  const checkNow = async () => {
+    setCheck('asking');
+    const o = await fetchOffer(puck);
+    if (o) setOffer({ puck, offer: o });
+    setCheck(o ? null : 'noAnswer');
+  };
 
   useEffect(() => {
     if (!can) return;
@@ -35,7 +43,8 @@ export function PuckVersion() {
     };
   }, [can, puck]);
 
-  const next = can && offer?.puck === puck && newerVersion(offer.offer.v, running) ? offer.offer : null;
+  const offered = can && telemetry.ota && offer?.puck === puck ? offer.offer : null;
+  const next = offered?.v && newerVersion(offered.v, running) ? { v: offered.v, notes: offered.notes } : null;
   const started = !!asked && running !== asked.v && now - asked.at < GIVE_UP_MS;
   const loading = telemetry.upd !== undefined && connection === 'online';
   // the puck says why it stopped; the reason before the tap is old news
@@ -50,9 +59,13 @@ export function PuckVersion() {
       ? t(/soon|setup|taught|test/.test(telemetry.updWhy ?? '') ? 'puckUpdate.wait' : 'puckUpdate.failed')
       : next
         ? t('puckUpdate.ready', { v: next.v })
-        : offer?.puck === puck && can
-          ? t('puckUpdate.done')
-          : undefined;
+        : check
+          ? t(check === 'asking' ? 'puckUpdate.checking' : 'puckUpdate.noAnswer')
+          : !can
+            ? undefined
+            : offer?.puck === puck
+              ? t(telemetry.ota ? 'puckUpdate.done' : 'puckUpdate.none')
+              : t('puckUpdate.check');
 
   return (
     <>
@@ -62,7 +75,7 @@ export function PuckVersion() {
         note={note}
         noteTone={failed ? 'peach' : 'muted'}
         value={running}
-        onPress={next && !busy && connection === 'online' ? () => setOpen(true) : undefined}
+        onPress={!can || busy || check === 'asking' ? undefined : next ? (connection === 'online' ? () => setOpen(true) : undefined) : () => void checkNow()}
       />
       <BottomSheet visible={open} onClose={() => setOpen(false)} title={t('puckUpdate.title')} closeLabel={t('common.close')}>
         {next ? (

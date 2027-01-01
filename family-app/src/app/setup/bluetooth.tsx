@@ -72,7 +72,8 @@ export default function SetupBluetoothScreen() {
         haptic.tap();
 
         setStatus('connecting');
-        await connectPuck(puck, controller.signal);
+        const ownId = await connectPuck(puck, controller.signal);
+        if (ownId) puck = { ...puck, name: `ThandaPuck-${ownId}` };
         if (attempt !== attemptRef.current || controller.signal.aborted) return;
       }
       setConnection(puck.id);

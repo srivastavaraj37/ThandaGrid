@@ -343,8 +343,8 @@ export async function findPuck(
 /** The phone's Bluetooth, as the link needs it. What the link does when something fails is in lib/bleLink.ts. */
 const bleLinks = new BleLinks({
   isConnected: async (id) => (await getManager()).isDeviceConnected(id),
-  connect: async (id, timeoutMs) => {
-    const device = await (await getManager()).connectToDevice(id, { autoConnect: false, timeout: timeoutMs });
+  connect: async (id, timeoutMs, fresh) => {
+    const device = await (await getManager()).connectToDevice(id, { autoConnect: false, timeout: timeoutMs, ...(fresh ? { refreshGatt: 'OnConnected' as const } : null) });
     if (Platform.OS === 'android') await device.requestMTU(256).catch(() => undefined);
   },
   discover: async (id) => {
@@ -431,16 +431,20 @@ export async function connectPuckByMac(mac: string, signal?: AbortSignal): Promi
   }
 }
 
-/** Resolves only when the puck has really answered, so "Connected" on the screen is always true. */
-export async function connectPuck(puck: FoundPuck, signal?: AbortSignal): Promise<void> {
+/**
+ * Resolves only when the puck has really answered, so "Connected" on the screen is always true. Gives the id the puck itself says:
+ * the phone remembers an old Bluetooth name for a board, and a room was once saved under another puck's id because of it.
+ */
+export async function connectPuck(puck: FoundPuck, signal?: AbortSignal): Promise<string | null> {
   if (usesMockBle()) {
     await delay(900, signal);
-    return;
+    return null;
   }
   const manager = await readyManager(signal);
   await manager.stopDeviceScan();
   await openBluetooth(puck.id, signal);
   wifiInstead.delete(puck.id);
+  return puckIds.get(puck.id) ?? null;
 }
 
 /**
