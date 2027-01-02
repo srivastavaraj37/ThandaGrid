@@ -35,11 +35,11 @@ describe("Savings, one week of real weather", () => {
     expect(est.week.reduce((s, d) => s + d.rs, 0)).toBe(est.weekRs);
   });
   it("follows the weather: the hot start saves more than the cooler end", () => {
-    expect(est.week.map((d) => d.rs)).toEqual([5, 4, 4, 4, 3, 3, 3]);
+    expect(est.week.map((d) => d.rs)).toEqual([6, 6, 6, 5, 5, 4, 4]);
   });
   it("season estimate for a home at 24 °C all night", () => {
-    expect(est.seasonRs).toBe(596);
-    expect(est.monthlyRs).toEqual([89, 108, 107, 102, 98, 92]);
+    expect(est.seasonRs).toBe(845);
+    expect(est.monthlyRs).toEqual([124, 152, 153, 144, 141, 131]);
   });
 });
 

@@ -1,8 +1,9 @@
 // An order from the website: checked, saved in the database, then sent to the team's Telegram by the server.
+import { alertTeam } from "@/lib/server/alert";
 import { after } from "next/server";
 import { readOrder, orderNumber } from "@/lib/order";
 import { reply, sameSite } from "@/lib/server/discom";
-import { rateLimited } from "@/lib/server/http";
+import { rateLimited, readText } from "@/lib/server/http";
 import { ordersSince, saveOrder, sendWaitingOrders } from "@/lib/server/order-notify";
 
 export const runtime = "nodejs";
@@ -15,8 +16,8 @@ const MAX_AN_HOUR = 40;
 export async function POST(req: Request) {
   if (!sameSite(req)) return reply({ error: "refused" }, 403);
   if (rateLimited(req, "order", 6, 10 * 60_000)) return reply({ error: "slow down" }, 429);
-  const raw = await req.text();
-  if (raw.length > 4000) return reply({ error: "too long" }, 413);
+  const raw = await readText(req, 16_000);
+  if (raw === null || raw.length > 4000) return reply({ error: "too long" }, 413);
   let body: Record<string, unknown>;
   try {
     body = JSON.parse(raw);
@@ -31,6 +32,7 @@ export async function POST(req: Request) {
     await saveOrder({ ...order, id });
   } catch (err) {
     console.error("order not saved:", (err as Error).message);
+    after(() => alertTeam("order not saved"));
     return reply({ error: "not saved" }, 503);
   }
   const site = req.headers.get("origin")!;

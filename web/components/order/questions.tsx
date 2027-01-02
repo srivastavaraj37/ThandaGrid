@@ -1,10 +1,11 @@
 import { Plus } from "lucide-react";
 
 const QUESTIONS = [
-  ["Does it work when the Wi-Fi is off?", "Yes. The evening plan runs inside the puck, so it carries on without internet. Your AC remote works as always."],
-  ["Can I still use my old remote?", "Yes. The puck hears your remote, keeps your choice for 2 hours and learns from it."],
+  ["Does it work when the Wi-Fi is off?", "Yes. The comfort plan runs inside the puck, so it carries on without internet. Your AC remote works as always."],
+  ["Can I still use my old remote?", "Yes. The puck hears your remote, follows your choice at once and learns from it."],
   ["Can the power company switch off my AC?", "No. It can only ask for help on a hard evening, and you say yes or no. The plan never switches your AC on or off. Only you do."],
-  ["How warm will my room get?", "From 7 to 11 PM, up to 2 °C above the temperature you like, and never above 26 °C unless you already like it warmer. If the room stays too warm for 10 minutes, the puck cools it."],
+  ["How warm will my room get?", "Usually 1 to 2 °C above the number you set, one degree at a time, and only as long as nobody turns it back. Never above 27 °C, or 26 °C if a baby or an older person sleeps there, unless you already like it warmer."],
+  ["Do I have to update it?", "No. New software reaches the puck over Wi-Fi when nobody is using the app. If a new version does not work, the puck goes back to the old one by itself."],
   ["Do I pay now?", "No. You send an order request, and we contact you to confirm the delivery."],
   ["What stays private?", "Your Wi-Fi password and your remote’s signals stay on the puck. Room readings and AC choices go to our cloud, to show your savings and learn what suits you."],
 ];

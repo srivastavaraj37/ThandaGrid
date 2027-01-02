@@ -61,6 +61,7 @@ export async function googleAccessToken(sa: ServiceAccount, scope: string): Prom
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion }),
+    signal: AbortSignal.timeout(10_000),
   });
   if (!res.ok) throw new Error(`Google auth ${res.status}`);
   const data = await res.json();

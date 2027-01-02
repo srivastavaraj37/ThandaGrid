@@ -20,6 +20,6 @@ for (const def of FEEDERS) {
   const help = r.tg.map((v, i) => v + d[i]);
   console.log(`\n${def.name}, ${def.homes} homes, hot May evening in Delhi (kW = 9 minute mean)`);
   console.log(`  peak 7 to 11 PM: ${n0(r.stats.basePeak)} without, ${n0(r.stats.tgPeak)} with ThandaGrid (${r.stats.cutPct.toFixed(1)}% lower), ${n0(max(help, PEAK_FROM, PEAK_TO))} if every home helps (${(100 * (1 - max(help, PEAK_FROM, PEAK_TO) / r.stats.basePeak)).toFixed(1)}% lower)`);
-  console.log(`  highest loading: ${n0(load(r.base))}%, ${n0(load(r.tg))}%, ${n0(load(help))}%; comfort guard ran in ${r.comfortGuardHomes} homes`);
+  console.log(`  highest loading: ${n0(load(r.base))}%, ${n0(load(r.tg))}%, ${n0(load(help))}%; mean setting 7 to 11 PM ${r.eveningSet.own.toFixed(1)} -> ${r.eveningSet.tg.toFixed(1)} C`);
   console.log(`  help against the same evening without it: 6:30 to 7 PM ${n0(mean(d, EVENT_FROM, PEAK_FROM))}, 7 to 11 PM ${n0(mean(d, PEAK_FROM, PEAK_TO))}, 11 PM to midnight ${n0(mean(d, PEAK_TO, ASK_UNTIL))} kW on average; highest short rise in the peak ${n0(max(d, PEAK_FROM, PEAK_TO))}, after 12:45 AM ${n0(max(d, EVENT_TO, 840))} kW (load then ${n0(max(help, EVENT_TO, 840))} kW)`);
 }

@@ -1,6 +1,6 @@
 // Family app phone sign-in, step 1: send a code by SMS (Twilio Verify). No reCAPTCHA page.
 
-import { json, preflight, rateLimited } from "@/lib/server/http";
+import { json, preflight, rateLimited, readJson } from "@/lib/server/http";
 import { isIndianMobile, OtpError, phoneOtpConfigured, sendCode } from "@/lib/server/phoneOtp";
 
 export const runtime = "nodejs";
@@ -11,7 +11,7 @@ export async function POST(req: Request) {
   if (rateLimited(req, "otp-send", 5, 10 * 60_000)) return json(req, { error: "auth/too-many-requests" }, 429);
   let body: { phone?: string };
   try {
-    body = await req.json();
+    body = await readJson(req);
   } catch {
     return json(req, { error: "invalid JSON" }, 400);
   }

@@ -26,6 +26,7 @@ async function verify(path: string, form: Record<string, string>) {
     method: "POST",
     headers: { Authorization: `Basic ${auth}`, "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams(form),
+    signal: AbortSignal.timeout(12_000),
   });
   const data = await res.json().catch(() => ({}));
   return { ok: res.ok, status: res.status, data: data as { status?: string; code?: number } };
@@ -62,11 +63,11 @@ export async function firebaseUidForPhone(phone: string): Promise<string> {
   if (!sa) throw new OtpError("auth/not-configured", 503);
   const headers = { Authorization: `Bearer ${await googleAccessToken(sa, IDT_SCOPE)}`, "Content-Type": "application/json" };
   const base = `${IDT}/projects/${sa.project_id}`;
-  const found = await fetch(`${base}/accounts:lookup`, { method: "POST", headers, body: JSON.stringify({ phoneNumber: [phone] }) });
+  const found = await fetch(`${base}/accounts:lookup`, { method: "POST", headers, body: JSON.stringify({ phoneNumber: [phone] }), signal: AbortSignal.timeout(10_000) });
   if (!found.ok) throw new OtpError("auth/firebase-failed", 502);
   const uid = (await found.json()).users?.[0]?.localId as string | undefined;
   if (uid) return uid;
-  const made = await fetch(`${base}/accounts`, { method: "POST", headers, body: JSON.stringify({ phoneNumber: phone }) });
+  const made = await fetch(`${base}/accounts`, { method: "POST", headers, body: JSON.stringify({ phoneNumber: phone }), signal: AbortSignal.timeout(10_000) });
   if (!made.ok) throw new OtpError("auth/firebase-failed", 502);
   return (await made.json()).localId as string;
 }

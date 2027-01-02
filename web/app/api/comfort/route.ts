@@ -3,7 +3,7 @@
 // and only for a puck saved in their own account.
 
 import { fitProfile, choicesSinceReset } from "@/lib/comfort-model";
-import { accountConfigured, accountFromRequest, loadAccount } from "@/lib/server/account";
+import { accountConfigured, accountFromRequest, loadAccount, ownsPuck } from "@/lib/server/account";
 import { newestStart } from "@/lib/server/homes";
 import { json, preflight, rateLimited } from "@/lib/server/http";
 import { serverSelect } from "@/lib/server/supabaseAdmin";
@@ -23,8 +23,7 @@ export async function GET(req: Request) {
   if (!/^[0-7]$/.test(roomParam)) return json(req, { error: "room must be 0 to 7" }, 400);
   const room = Number(roomParam);
   try {
-    const account = (await loadAccount(uid)) as { devices?: { id?: string; puckId?: string }[] } | null;
-    if (!account?.devices?.some((d) => [d.id, d.puckId].some((x) => x?.toLowerCase() === deviceId.toLowerCase()))) return json(req, { error: "comfort/not-your-puck" }, 403);
+    if (!ownsPuck(await loadAccount(uid), deviceId)) return json(req, { error: "comfort/not-your-puck" }, 403);
     const since = new Date(Date.now() - 180 * 86400_000).toISOString();
     // the app may keep the id in capitals (from the QR code); the puck writes its history as it is set in the puck
     const ids = [...new Set([deviceId, deviceId.toLowerCase(), deviceId.toUpperCase()])].join(",");

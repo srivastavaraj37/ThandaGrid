@@ -16,6 +16,7 @@ export async function serverInsert(table: "telemetry" | "events" | "push_tokens"
       Prefer: upsertOn ? "resolution=merge-duplicates,return=minimal" : "return=minimal",
     },
     body: JSON.stringify(rows),
+    signal: AbortSignal.timeout(8000),
   });
   if (!res.ok) throw new Error(`Supabase insert ${res.status}: ${await res.text()}`);
 }
@@ -25,6 +26,6 @@ export async function serverSelect<T>(path: string): Promise<T[]> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) return [];
-  const res = await fetch(`${url}/rest/v1/${path}`, { headers: supabaseHeaders(key), cache: "no-store" });
+  const res = await fetch(`${url}/rest/v1/${path}`, { headers: supabaseHeaders(key), cache: "no-store", signal: AbortSignal.timeout(8000) });
   return res.ok ? res.json() : [];
 }

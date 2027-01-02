@@ -4,14 +4,13 @@ import { X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { isDiscomApp } from "@/lib/config";
-import { focusOf, setShortcutsOn, SHORTCUTS_OPEN, shortcutKey, shortcutsOn } from "@/lib/shortcuts";
+import { focusOf, setShortcutsOn, shortcutKey, shortcutsOn } from "@/lib/shortcuts";
 import { toggleTheme } from "@/components/theme-toggle";
 
 const GO: Record<string, { href: string; label: string }> = {
   h: { href: "/", label: "Front page" },
   f: { href: "/home", label: "Family app" },
   d: { href: "/discom", label: "DISCOM dashboard" },
-  l: { href: "/device", label: "Live device" },
   s: { href: "/lab", label: "Simulation lab" },
   o: { href: "/about-data", label: "Our data" },
 };
@@ -53,10 +52,8 @@ export function Shortcuts() {
       e.stopImmediatePropagation();
     };
     window.addEventListener("keydown", onKey, true);
-    window.addEventListener(SHORTCUTS_OPEN, show);
     return () => {
       window.removeEventListener("keydown", onKey, true);
-      window.removeEventListener(SHORTCUTS_OPEN, show);
     };
   }, [router]);
 

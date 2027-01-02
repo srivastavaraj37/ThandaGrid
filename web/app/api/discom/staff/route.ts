@@ -2,7 +2,7 @@
 import { canManageTeam, canSeeTeam, type DiscomRole, STAFF_ROLES } from "@/lib/discom-roles";
 import { addStaff, findStaff, gate, listLog, listStaff, log, loginTaken, reply, updateStaff } from "@/lib/server/discom";
 import { isLogin, temporaryPassword } from "@/lib/server/discom-password";
-import { rateLimited } from "@/lib/server/http";
+import { rateLimited, readJson } from "@/lib/server/http";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,7 +25,7 @@ export async function POST(req: Request) {
   if (rateLimited(req, "discom-staff", 20, 60_000)) return reply({ error: "Too many changes. Wait a minute." }, 429);
   const admin = await gate(req, canManageTeam);
   if (admin instanceof Response) return admin;
-  const b = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+  const b = ((await readJson(req).catch(() => null)) ?? {}) as Record<string, unknown>;
   try {
     if (b.action === "add") {
       const login = typeof b.login === "string" ? b.login.trim().toLowerCase() : "";

@@ -1,10 +1,12 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { SiteFooter } from "@/components/site/site-footer";
 import { SiteHeader } from "@/components/site/site-header";
 import { Plot } from "@/components/site/plot";
+import { AccountMenu } from "@/components/discom/account-menu";
+import { DiscomTabs } from "@/components/discom/discom-tabs";
+import type { DiscomUser } from "@/lib/discom-roles";
 import { config } from "@/lib/config";
 import type { DeviceEvent, DeviceMode } from "@/lib/contract";
 import { cn } from "@/lib/format";
@@ -46,7 +48,7 @@ const fmtTime = (ms: number, withDay = false) =>
     ...(withDay ? { day: "numeric", month: "short" } : {}),
   });
 
-export function DeviceApp() {
+export function DeviceApp({ user }: { user: DiscomUser }) {
   const dev = useDevice();
   const [range, setRange] = useState<(typeof RANGES)[number]["id"]>("24h");
   const [rows, setRows] = useState<TelemetryRow[]>([]);
@@ -103,7 +105,8 @@ export function DeviceApp() {
 
   return (
     <div className="min-h-dvh bg-canvas">
-      <SiteHeader />
+      <SiteHeader account={<AccountMenu user={user} />} />
+      <DiscomTabs current="prototype" role={user.role} />
       <main>
         <section className={cn("device-band", tel && "device-live")}>
           <div className={cn("wrap grid items-center gap-x-16 gap-y-10 py-10 md:py-14", latest ? "lg:grid-cols-[minmax(0,1fr)_25rem_minmax(0,15rem)]" : "lg:grid-cols-[minmax(0,1fr)_25rem] lg:pr-28")}>
@@ -185,13 +188,10 @@ export function DeviceApp() {
           </div>
           {state === "private" ? (
             <div className="flex flex-col items-start gap-5 bg-surface-2 p-6 md:flex-row md:items-center md:justify-between md:p-8">
-              <p className="m-0 max-w-2xl text-lg">
-                A room&apos;s history shows when people are home, so it is private. Reviewers can see it for our own test device after
-                they sign in.
-              </p>
-              <Link href="/discom/login" className="btn btn-main btn-go shrink-0">
+              <p className="m-0 max-w-2xl text-lg">You were signed out. Sign in again to see the history.</p>
+              <a href="/discom/login" className="btn btn-main btn-go shrink-0">
                 Sign in
-              </Link>
+              </a>
             </div>
           ) : state === "error" ? (
             <Empty text="The history could not be loaded. Reload the page to try again." />

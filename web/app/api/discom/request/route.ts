@@ -7,7 +7,7 @@ import { DR_TYPE, drDeviceId, isFeederId, requestWindow } from "@/lib/dr-request
 import { gate, log, reply } from "@/lib/server/discom";
 import { feedersLive, hasHomes } from "@/lib/server/discom-live";
 import { publishDr } from "@/lib/server/dr-publish";
-import { rateLimited } from "@/lib/server/http";
+import { rateLimited, readJson } from "@/lib/server/http";
 import { notifyFamilies } from "@/lib/server/notify";
 import { serverInsert } from "@/lib/server/supabaseAdmin";
 
@@ -29,7 +29,7 @@ export async function POST(req: Request) {
   if (rateLimited(req, "discom-request", 10, 60_000)) return reply({ error: "slow-down" }, 429);
   const user = await gate(req, canAsk);
   if (user instanceof Response) return user;
-  const body = (await req.json().catch(() => null)) as { feeder?: unknown; active?: unknown } | null;
+  const body = (await readJson(req).catch(() => null)) as { feeder?: unknown; active?: unknown } | null;
   const feeder = body?.feeder;
   if (!isFeederId(feeder) || typeof body?.active !== "boolean") return reply({ error: "not-valid" }, 400);
   if (body.active && !hasHomes(feeder)) return reply({ error: "no-homes" }, 400); // simulated feeders are for Planning only

@@ -18,7 +18,7 @@ const STEPS = [
   { at: "6 PM", title: "Cool it fast, then hold it", text: "You set 16 °C in a hot room. The AC cools fast, then the puck holds the 24 °C you like, so you never wake up cold." },
   { at: "7 PM", title: "The grid asks for help", text: "On a hard evening the DISCOM can ask for help. The family always says yes or no." },
   { at: "9 PM", title: "Ask Saathi why", text: "Ask in Hindi, Tamil or English. Saathi answers from the room’s own readings." },
-  { at: "End of summer", title: "See what you saved", text: "Rs 596 for a Delhi home that used to stay at 24 °C all night. This is a simulated result, and the app says so." },
+  { at: "End of summer", title: "See what you saved", text: "Rs 845 for a Delhi home that used to stay at 24 °C all night. This is a simulated result, and the app says so." },
 ] as const;
 
 /** Where each message card sits, the step that lights it, its side of the phone, and how far it follows the cursor. */
@@ -42,12 +42,12 @@ function PhoneScreen({ step, lang }: { step: number; lang: Lang }) {
     <>
       {shot("cool-0", undefined, "Family app: cooling fast after the family set 16 °C")}
       {shot("cool-1", "story-cool", "Family app: the room is cool, the AC holds 24 °C")}
-      <span aria-hidden className="story-mark" style={lang === "tamil" ? { translate: "0 -24%" } : undefined} />
+      <span aria-hidden className="story-mark" />
     </>,
     <>
       {shot("grid-0", undefined, "Family app at the evening peak: AC at 26 °C")}
       <span aria-hidden className="story-dim" />
-      <Image key={`ask-${lang}`} src={`/site/app-grid-ask-${lang}.webp`} alt="A grid help request with two answers: Help, or Not tonight" width={546} height={{ english: 459, hindi: 426, tamil: 526 }[lang]} unoptimized loading="eager" className="story-ask" />
+      <Image key={`ask-${lang}`} src={`/site/app-grid-ask-${lang}.webp`} alt="A grid help request with two answers: Help, or Not tonight" width={546} height={{ english: 470, hindi: 437, tamil: 538 }[lang]} unoptimized loading="eager" className="story-ask" />
     </>,
     <>
       {shot("saathi-0")}
@@ -56,7 +56,7 @@ function PhoneScreen({ step, lang }: { step: number; lang: Lang }) {
     </>,
     <>
       {shot("saved-0")}
-      {shot("saved-1", "story-graph", "Savings: Rs 596 in a summer, marked simulated, with a graph by month")}
+      {shot("saved-1", "story-graph", "Savings: Rs 845 in a summer, marked simulated, with a graph by month")}
     </>,
   ];
   return parts.map((part, i) => (

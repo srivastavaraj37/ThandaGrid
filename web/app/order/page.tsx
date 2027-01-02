@@ -96,8 +96,8 @@ export default function OrderPage() {
           </p>
           <div className="mt-10 grid gap-10 md:mt-12 md:grid-cols-3 md:gap-12">
             {[
-              ["Learns what you like", "Starts at 24 °C. Every change you make on the remote or in the app teaches it."],
-              ["Saves when it matters", "Up to 2 °C warmer from 7 to 11 PM, when power is scarce. Never above 26 °C, unless you agree to help more."],
+              ["Learns what you like", "It starts from the number you set. Every change you make on the remote or in the app teaches it."],
+              ["Saves without asking", "It goes a little warmer, one degree at a time, as long as your family is fine with it. Never above 27 °C, or 26 °C for a baby or an older person."],
               ["You stay in charge", "Your choice always wins. If the room is too warm for 10 minutes, it cools."],
             ].map(([t, d]) => (
               <div key={t} className="border-t-2 border-ink pt-4">
@@ -113,17 +113,17 @@ export default function OrderPage() {
         <section aria-labelledby="saving" className="glow-band mt-20 text-white md:mt-28">
           <div className="wrap grid items-end gap-8 py-14 md:grid-cols-[auto_1fr] md:gap-20 md:py-20">
             <p className="m-0">
-              <b className="block text-7xl leading-none font-semibold md:text-9xl">Rs 5,149</b>
+              <b className="block text-7xl leading-none font-semibold md:text-9xl">Rs 6,307</b>
             </p>
             <div className="max-w-lg">
               <h2 id="saving" className="m-0 text-2xl leading-tight font-semibold md:text-3xl">
                 less for one AC in one Delhi summer
               </h2>
               <p className="m-0 mt-3 text-lg text-white/90">
-                That is for a home that sleeps at 18 °C today. If you already set 24 °C, it is Rs 596 less.
+                That is for a home that leaves the AC at 18 °C all night, when 24 °C would do. If you already set 24 °C, it is Rs 845 less.
               </p>
               <p className="m-0 mt-3 text-white/85">
-                Simulated for a 1.5 ton inverter AC at Rs 7 a unit.{" "}
+                Simulated for a 1.5 ton inverter AC at Rs 8.4 a unit.{" "}
                 <Link href="/lab" className="text-white underline underline-offset-4">
                   Try your own city
                 </Link>

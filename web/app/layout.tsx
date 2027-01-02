@@ -7,9 +7,14 @@ import { CursorLight } from "@/components/site/cursor-light";
 
 const anek = Anek_Latin({ variable: "--font-anek", subsets: ["latin"], display: "swap" });
 
+const ABOUT = "ThandaGrid cuts the evening AC peak without making the room hot, using the ACs homes already own.";
+
 export const metadata: Metadata = {
+  metadataBase: new URL("https://thanda-grid.vercel.app"),
   title: { default: "ThandaGrid", template: "%s · ThandaGrid" },
-  description: "ThandaGrid cuts the evening AC peak without making the room hot, using the ACs homes already own.",
+  description: ABOUT,
+  openGraph: { type: "website", siteName: "ThandaGrid", locale: "en_IN", title: "ThandaGrid", description: ABOUT },
+  twitter: { card: "summary_large_image" },
   manifest: "/manifest.webmanifest",
   applicationName: "ThandaGrid",
   appleWebApp: { capable: true, title: "ThandaGrid", statusBarStyle: "default" },

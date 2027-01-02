@@ -3,7 +3,7 @@
 // never lands in a log. POST {text}: the whole sound at once, for the browser.
 
 import { GeminiError, geminiConfigured } from "@/lib/server/gemini";
-import { corsHeaders, json, preflight, rateLimited } from "@/lib/server/http";
+import { corsHeaders, json, preflight, rateLimited, readJson } from "@/lib/server/http";
 import { cleanVoiceText, speech, wavHeader } from "@/lib/server/voice";
 
 export const runtime = "nodejs";
@@ -48,7 +48,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => ({}))) as { text?: unknown };
+  const body = (await readJson(req).catch(() => ({}))) as { text?: unknown };
   return voice(req, body?.text, true);
 }
 

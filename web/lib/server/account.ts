@@ -13,7 +13,7 @@ let certs: { keys: Record<string, string>; exp: number } | null = null;
 
 async function googleCerts(): Promise<Record<string, string>> {
   if (certs && certs.exp > Date.now()) return certs.keys;
-  const res = await fetch(CERTS_URL, { cache: "no-store" });
+  const res = await fetch(CERTS_URL, { cache: "no-store", signal: AbortSignal.timeout(8000) });
   if (!res.ok) throw new Error(`certs ${res.status}`);
   const age = Number(/max-age=(\d+)/.exec(res.headers.get("cache-control") || "")?.[1] ?? 3600);
   certs = { keys: await res.json(), exp: Date.now() + age * 1000 };
@@ -76,10 +76,16 @@ function storage() {
 /** The stored data, or null when this account has none yet. */
 export async function loadAccount(uid: string): Promise<unknown | null> {
   const { base, headers } = storage();
-  const res = await fetch(`${base}/object/${BUCKET}/${uid}.json`, { headers, cache: "no-store" });
+  const res = await fetch(`${base}/object/${BUCKET}/${uid}.json`, { headers, cache: "no-store", signal: AbortSignal.timeout(8000) });
   if (res.status === 400 || res.status === 404) return null; // no file, or the bucket was never made
   if (!res.ok) throw new Error(`account read ${res.status}`);
   return res.json();
+}
+
+/** Is this puck saved in the account? The app may keep its id in capitals (from the QR code). */
+export function ownsPuck(account: unknown, deviceId: string): boolean {
+  const devices = (account as { devices?: { id?: string; puckId?: string }[] } | null)?.devices;
+  return Array.isArray(devices) && devices.some((d) => [d?.id, d?.puckId].some((x) => x?.toLowerCase() === deviceId.toLowerCase()));
 }
 
 export async function saveAccount(uid: string, data: unknown): Promise<void> {
@@ -89,6 +95,7 @@ export async function saveAccount(uid: string, data: unknown): Promise<void> {
       method: "POST",
       headers: { ...headers, "Content-Type": "application/json", "x-upsert": "true" },
       body: JSON.stringify(data),
+      signal: AbortSignal.timeout(8000),
     });
   let res = await put();
   if (!res.ok && (res.status === 400 || res.status === 404)) {
@@ -97,6 +104,7 @@ export async function saveAccount(uid: string, data: unknown): Promise<void> {
       method: "POST",
       headers: { ...headers, "Content-Type": "application/json" },
       body: JSON.stringify({ id: BUCKET, name: BUCKET, public: false }),
+      signal: AbortSignal.timeout(8000),
     });
     res = await put();
   }
@@ -125,6 +133,6 @@ export async function takeLink(uid: string, id: string): Promise<string | null> 
   const left = (await loadAccount(`${uid}.link`)) as LinkBox | null;
   if (!left || left.id !== id || Date.now() - left.at > LINK_MS) return null;
   const { base, headers } = storage();
-  await fetch(`${base}/object/${BUCKET}/${uid}.link.json`, { method: "DELETE", headers }).catch(() => undefined);
+  await fetch(`${base}/object/${BUCKET}/${uid}.link.json`, { method: "DELETE", headers, signal: AbortSignal.timeout(8000) }).catch(() => undefined);
   return left.box;
 }

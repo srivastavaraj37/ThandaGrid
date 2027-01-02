@@ -1,15 +1,17 @@
 // The rules of the small building game on the order page: which part can go in next.
-export type PartId = "sensor" | "switch" | "socket" | "battery" | "board" | "cover";
+export type PartId = "sensor" | "port" | "board" | "light" | "cover";
 
 export const PARTS: Record<PartId, { name: string; after: PartId[] }> = {
   sensor: { name: "Sensor", after: [] },
-  switch: { name: "Switch", after: [] },
-  socket: { name: "Power socket", after: [] },
-  battery: { name: "Battery", after: [] },
-  board: { name: "Circuit board", after: ["battery"] },
-  cover: { name: "Cover", after: ["sensor", "switch", "socket", "board"] },
+  port: { name: "USB-C port", after: [] },
+  board: { name: "Circuit board", after: ["sensor", "port"] },
+  light: { name: "Light", after: ["board"] },
+  cover: { name: "Cover", after: ["light"] },
 };
 export const PART_IDS = Object.keys(PARTS) as PartId[];
+
+/** The name inside a sentence. */
+export const partName = (id: PartId) => PARTS[id].name.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase());
 
 /** The parts that must go in before this one and are not in yet. Empty means: it fits now. */
 export function missingFor(part: PartId, placed: readonly PartId[]): PartId[] {
@@ -19,7 +21,7 @@ export function missingFor(part: PartId, placed: readonly PartId[]): PartId[] {
 
 export function whyNot(part: PartId, placed: readonly PartId[]): string | null {
   const first = missingFor(part, placed)[0];
-  return first ? `Not yet. The ${PARTS[first].name.toLowerCase()} goes in first.` : null;
+  return first ? `Not yet. The ${partName(first)} goes in first.` : null;
 }
 
 export const seconds = (ms: number) => {

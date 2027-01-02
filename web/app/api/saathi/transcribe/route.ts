@@ -1,7 +1,7 @@
 // Saathi's mic: a short recording in, the words out. Nothing is stored (see lib/server/transcribe.ts).
 
 import { GeminiError, geminiConfigured } from "@/lib/server/gemini";
-import { json, preflight, rateLimited } from "@/lib/server/http";
+import { json, preflight, rateLimited, readJson } from "@/lib/server/http";
 import { parseRecording, transcribe } from "@/lib/server/transcribe";
 
 export const runtime = "nodejs";
@@ -13,7 +13,7 @@ export async function POST(req: Request) {
   if (rateLimited(req, "transcribe", 20, 60_000)) return json(req, { error: "Too many recordings, please wait a minute." }, 429);
   let body: unknown;
   try {
-    body = await req.json();
+    body = await readJson(req, 2_100_000);
   } catch {
     return json(req, { error: "invalid JSON" }, 400);
   }

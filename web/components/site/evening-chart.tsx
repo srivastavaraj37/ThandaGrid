@@ -16,7 +16,7 @@ const area = (kw: number[]) => `${line(kw)}L${N - 1} ${TOP}L0 ${TOP}Z`;
 /** One hot evening on Feeder 1, with and without ThandaGrid. Move over it to read any time. */
 export function EveningChart({ plot = "h-[min(62vw,27rem)] min-h-56 md:min-h-64" }: { plot?: string }) {
   const [at, setAt] = useState<number | null>(null);
-  const { without, with: tg } = curve;
+  const { without, with: tg, help } = curve;
 
   const read = (e: React.PointerEvent<HTMLDivElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
@@ -27,7 +27,7 @@ export function EveningChart({ plot = "h-[min(62vw,27rem)] min-h-56 md:min-h-64"
     <div className="pt-12 text-dusk-ink md:pt-14 lg:pt-0">
       <div
         role="img"
-        aria-label={`AC load of 1,000 simulated homes from 5 PM to 2 AM. Without ThandaGrid it peaks at ${without.peak.kw} kilowatts at ${clockLabel(without.peak.at)}. With ThandaGrid it peaks at ${tg.peak.kw} kilowatts.`}
+        aria-label={`AC load of 1,000 simulated homes from 5 PM to 2 AM. Without ThandaGrid it peaks at ${without.peak.kw} kilowatts at ${clockLabel(without.peak.at)}. With ThandaGrid it peaks at ${tg.peak.kw} kilowatts, and at ${help.peak.kw} if every home helps.`}
         onPointerMove={read}
         onPointerDown={read}
         onPointerLeave={() => setAt(null)}
@@ -47,6 +47,7 @@ export function EveningChart({ plot = "h-[min(62vw,27rem)] min-h-56 md:min-h-64"
           <path d={area(tg.kw)} fill="var(--dusk)" />
           <path d={area(tg.kw)} fill="url(#fill-calm)" />
           <path d={line(tg.kw)} fill="none" stroke="var(--calm-edge)" strokeWidth={2.5} vectorEffect="non-scaling-stroke" />
+          <path d={line(help.kw)} fill="none" stroke="#fff" strokeOpacity={0.85} strokeWidth={2} strokeDasharray="7 7" vectorEffect="non-scaling-stroke" />
         </svg>
 
         {at === null ? (
@@ -55,10 +56,16 @@ export function EveningChart({ plot = "h-[min(62vw,27rem)] min-h-56 md:min-h-64"
               <b className="block text-3xl font-semibold sm:text-4xl">{without.peak.kw} kW</b>
               <span className="text-base">without ThandaGrid</span>
             </p>
-            <p className="chart-label absolute m-0 mt-9 -translate-x-1/2 text-center xl:mt-3 leading-tight text-white" style={{ left: `${pct(tg.peak.at)}%`, top: `${100 - up(tg.peak.kw) + 5}%` }}>
-              <b className="block text-3xl font-semibold sm:text-4xl">{tg.peak.kw} kW</b>
-              <span className="text-base">with ThandaGrid</span>
-            </p>
+            <div className="chart-label absolute -translate-x-1/2 pt-10 text-center md:pt-8 leading-tight text-white" style={{ left: `${pct(tg.peak.at)}%`, top: `${100 - up(help.kw[Math.round(tg.peak.at / curve.step)])}%` }}>
+              <p className="m-0">
+                <b className="block text-3xl font-semibold sm:text-4xl">{tg.peak.kw} kW</b>
+                <span className="text-base">with ThandaGrid</span>
+              </p>
+              <p className="m-0 mt-3 text-base whitespace-nowrap max-md:mt-2">
+                <span aria-hidden className="mr-2 inline-block w-6 border-t-2 border-dashed border-white align-middle" />
+                <b className="font-semibold">{help.peak.kw} kW</b> if every home helps
+              </p>
+            </div>
           </>
         ) : (
           <>
@@ -73,6 +80,7 @@ export function EveningChart({ plot = "h-[min(62vw,27rem)] min-h-56 md:min-h-64"
               <b className="block font-semibold">{clockLabel(at * curve.step)}</b>
               <span className="block">Without: {without.kw[at]} kW</span>
               <span className="block">With ThandaGrid: {tg.kw[at]} kW</span>
+              <span className="block">Every home helps: {help.kw[at]} kW</span>
             </div>
           </>
         )}

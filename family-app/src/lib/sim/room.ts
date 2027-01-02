@@ -3,6 +3,8 @@
 // 1.5 ton inverter split AC). Constants and equations are copied one to one; keep them in sync.
 // Everything this produces is SIMULATED data.
 
+import nights from "./nights.json";
+
 export const DT = 60; // seconds per step
 export const STEPS = 1440;
 // ---- room ----
@@ -16,7 +18,7 @@ export const H_AIR_MASS = 180.0; // W/K, surfaces to room air
 export const Q_MAX = 5300.0; // W cooling at 35 C outside
 export const Q_MIN = 0.3 * Q_MAX; // inverter lowest stable output
 export const COP_REF = 3.6; // at 35 C outside, 27 C room
-export const TARIFF = 7.0; // Rs per kWh
+export const TARIFF = 8.4; // Rs per kWh, the middle of the home tariffs we looked at
 
 export type CityName = "Delhi" | "Ahmedabad" | "Chennai" | "Kolkata";
 export interface City {
@@ -62,17 +64,31 @@ export const cop = (tOut: number, tRoom: number) =>
 export const FAST_MAX = 20;
 /** ... and that family is taken to be comfortable at 24 C until the puck learns more. */
 export const START_SET = 24;
-const raised = (own: number, up: number, most: number) => (own >= most ? own : Math.min(own + up, most));
 /** The temperature a family that sets `baseSet` is comfortable at. */
 export const ownTemp = (baseSet: number) => (baseSet <= FAST_MAX ? START_SET : baseSet);
 
 export type Habit = "base" | "tg";
 
-/** ThandaGrid's setting at hour h for a family that likes `own`. */
-export function planAt(h: number, own: number): number {
-  if (h >= 19 && h < 23) return raised(own, 2, 26);
-  if (h >= 2 && h < 7) return raised(own, 1, 30);
-  return own;
+/** One night as the puck sets it once it knows a family: from 7, 10 and 11 PM, and from 1, 2 and 4 AM. */
+export type Night = readonly number[];
+/** Hours the parts of a night start at, counted on past midnight. */
+export const PARTS = [19, 22, 23, 25, 26, 28] as const;
+/** 20 such nights for every usual temperature, from the puck's real code in simulated homes (simulation/make_nights.py). */
+export const nightsFor = (own: number): Night[] => (nights as Record<string, number[][]>)[String(Math.min(30, Math.max(16, Math.round(own))))];
+/** The mean setting from 7 to 11 PM, and from 2 to 7 AM. */
+export function usualNight(own: number) {
+  const all = nightsFor(own);
+  const mean = (f: (n: Night) => number) => all.reduce((s, n) => s + f(n), 0) / all.length;
+  return { evening: mean((n) => (3 * n[0] + n[1]) / 4), late: mean((n) => (2 * n[4] + 3 * n[5]) / 5) };
+}
+
+/** ThandaGrid's setting at hour h: their own temperature until 7 PM, then the night the puck learned. */
+export function planAt(h: number, own: number, night: Night): number {
+  const t = h < 12 ? h + 24 : h;
+  if (t < PARTS[0]) return own;
+  let j = 0;
+  while (j < 5 && t >= PARTS[j + 1]) j++;
+  return night[j];
 }
 
 export interface DayResult {
@@ -91,6 +107,8 @@ export interface RoomOptions {
   qMaxScale?: number; // AC size relative to 1.5 ton (1 = 1.5 ton)
   /** Fixed setting all AC hours (6 PM to 7 AM), replaces everything else. Used by the validation panel. */
   fixed?: number;
+  /** ThandaGrid only: the night the puck learned for this family */
+  night?: Night;
 }
 
 export function runDay(
@@ -106,6 +124,7 @@ export function runDay(
   const baseSet = opts.baseSet ?? START_SET;
   const own = ownTemp(baseSet);
   const fast = mode === "tg" && baseSet <= FAST_MAX;
+  const night = opts.night ?? nightsFor(own)[10];
   const qs = opts.qMaxScale ?? 1;
   const qMax = Q_MAX * qs;
   const qMin = Q_MIN * qs;
@@ -125,7 +144,7 @@ export function runDay(
     const g = solarGain(h) + internalGain(h, acOn);
     let q = 0;
     if (acOn) {
-      const sp = opts.fixed ?? (mode === "base" || cooling ? baseSet : planAt(h, own));
+      const sp = opts.fixed ?? (mode === "base" || cooling ? baseSet : planAt(h, own, night));
       const need = UA_AIR_OUT * (to[k] - ta) + H_AIR_MASS * (tm - ta) + 0.7 * g + 2500 * (ta - sp);
       q = ta > sp - 0.5 ? clip(need, qMin, qMax * (1 - 0.01 * Math.max(0, to[k] - 35))) : 0;
       P[k] = (q + (q > 0 ? latent : 0)) / cop(to[k], ta);
@@ -154,7 +173,24 @@ export interface CityResult {
 /** Nights in the season, for "hours a night". */
 export const NIGHTS = DAYS.reduce((a, b) => a + b, 0);
 
+/** A season. ThandaGrid: the mean of the 20 learned homes with this family's temperature. */
 export function runCity(name: CityName, mode: Habit, opts: RoomOptions = {}): CityResult {
+  if (mode === "base" || opts.night) return runHome(name, mode, opts);
+  const all = nightsFor(ownTemp(opts.baseSet ?? START_SET)).map((night) => runHome(name, mode, { ...opts, night }));
+  const mean = (f: (r: CityResult) => number) => all.reduce((s, r) => s + f(r), 0) / all.length;
+  const each = (f: (r: CityResult) => number[]) => f(all[0]).map((_, i) => mean((r) => f(r)[i]));
+  return {
+    kwh: mean((r) => r.kwh),
+    warmHours: mean((r) => r.warmHours),
+    coldHours: mean((r) => r.coldHours),
+    peakKwMay: mean((r) => r.peakKwMay),
+    peakKwAvg: mean((r) => r.peakKwAvg),
+    monthlyKwh: each((r) => r.monthlyKwh),
+    mayNight: { P: each((r) => r.mayNight.P), TA: each((r) => r.mayNight.TA) },
+  };
+}
+
+function runHome(name: CityName, mode: Habit, opts: RoomOptions): CityResult {
   const c = CITIES[name];
   let kwh = 0;
   let warm = 0;

@@ -14,6 +14,7 @@ async function write(path: string, body: unknown, prefer = "return=minimal"): Pr
     method: "POST",
     headers: { ...supabaseHeaders(key), "Content-Type": "application/json", Prefer: prefer },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(8000),
   }).catch(() => null);
   return !!res?.ok;
 }

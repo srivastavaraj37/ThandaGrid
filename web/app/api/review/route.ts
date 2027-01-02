@@ -2,7 +2,7 @@
 import { after } from "next/server";
 import { readReview } from "@/lib/review";
 import { reply, sameSite } from "@/lib/server/discom";
-import { rateLimited } from "@/lib/server/http";
+import { rateLimited, readText } from "@/lib/server/http";
 import { isClean, REVIEW_ID, reviewsSince, saveReview, shownReviews, tellAboutReview } from "@/lib/server/reviews";
 
 export const runtime = "nodejs";
@@ -24,8 +24,8 @@ export async function GET() {
 export async function POST(req: Request) {
   if (!sameSite(req)) return reply({ error: "refused" }, 403);
   if (rateLimited(req, "review", 5, 10 * 60_000)) return reply({ error: "slow down" }, 429);
-  const raw = await req.text();
-  if (raw.length > 6000) return reply({ error: "too long" }, 413);
+  const raw = await readText(req, 24_000);
+  if (raw === null || raw.length > 6000) return reply({ error: "too long" }, 413);
   let body: Record<string, unknown>;
   try {
     body = JSON.parse(raw);

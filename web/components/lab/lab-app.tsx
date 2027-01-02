@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { SiteFooter } from "@/components/site/site-footer";
 import { SiteHeader } from "@/components/site/site-header";
 import { cn, fmt1, fmtInt } from "@/lib/format";
-import { CITIES, type CityName, type CityResult, FAST_MAX, MONTHS, NIGHTS, ownTemp, planAt, TARIFF } from "@/lib/sim/room";
+import { CITIES, type CityName, type CityResult, FAST_MAX, MONTHS, NIGHTS, ownTemp, TARIFF, usualNight } from "@/lib/sim/room";
 import type { LabRequest } from "@/lib/sim/lab.worker";
 import { MonthTowers, NightChart, StudyBars } from "./lab-charts";
 
@@ -134,9 +134,10 @@ export function LabApp() {
           </h2>
           <p className="mt-3 mb-8 max-w-2xl text-lg text-ink-soft">
             {habit <= FAST_MAX
-              ? `A setting of ${habit} °C means "cool me fast". ThandaGrid does that, then holds ${own} °C`
-              : `ThandaGrid holds the family's own ${own} °C`}
-            , with {planAt(20, own)} °C from 7 to 11 PM and {planAt(3, own)} °C after 2 AM.
+              ? `Here the family sets ${habit} °C to cool the room fast and is happy at ${own} °C. ThandaGrid cools it fast, then goes back to ${own} °C.`
+              : `The family sets ${own} °C.`}{" "}
+            Once the puck knows them, it sets {fmt1(usualNight(own).evening)} °C on average from 7 to 11 PM and {fmt1(usualNight(own).late)} °C after 2 AM. Some families accept
+            more, some nothing at all.
           </p>
           {base && tg ? <NightChart city={city} habit={habit} base={base} tg={tg} /> : <div className="h-80 bg-surface-2 md:h-[27rem]" aria-hidden />}
         </section>
@@ -162,8 +163,8 @@ export function LabApp() {
             </tbody>
           </table>
           <p className="mt-5 mb-0 max-w-2xl text-ink-soft">
-            {own} °C is taken as the temperature this family is comfortable at. The warmer hours are the price of the saving, mostly in the evening peak. A real
-            puck learns the temperature from each family.
+            This is the average of 20 simulated families who all like {own} °C and accept different amounts of extra warmth. The puck learned each of them from what
+            they do with the remote. A little warm is measured against their usual number: most of them are still comfortable there.
           </p>
         </section>
 

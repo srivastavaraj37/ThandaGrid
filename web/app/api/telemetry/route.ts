@@ -7,7 +7,10 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { config } from "@/lib/config";
 import { isTelemetry, type DeviceEvent } from "@/lib/contract";
 import { saveEventOnce } from "@/lib/server/answers";
-import { json, preflight, rateLimited } from "@/lib/server/http";
+import { accountFromRequest, loadAccount, ownsPuck } from "@/lib/server/account";
+import { canSeePrototype } from "@/lib/discom-roles";
+import { gate } from "@/lib/server/discom";
+import { json, preflight, rateLimited, readText } from "@/lib/server/http";
 import { noteReading } from "@/lib/server/homes";
 import { serverInsert, serverSelect } from "@/lib/server/supabaseAdmin";
 import { rowToTelemetry, savedRoom, telemetryToRow, type TelemetryRow } from "@/lib/supabase";
@@ -26,7 +29,8 @@ function signedByPuck(text: string, sign: string | null, secret: string): boolea
 
 export async function POST(req: Request) {
   const secret = process.env.TELEMETRY_SECRET;
-  const text = await req.text();
+  const text = await readText(req, 20_000);
+  if (text === null) return json(req, { error: "too long" }, 413);
   const signed = !!secret && signedByPuck(text, req.headers.get("x-tg-sign"), secret);
   if (!secret || (!signed && req.headers.get("x-tg-secret") !== secret)) return json(req, { error: "unauthorized" }, 401);
 
@@ -68,17 +72,25 @@ export async function POST(req: Request) {
 
 /**
  * The newest saved reading of one puck, in the puck's own format, for the family app on the website when the network
- * blocks MQTT, and for the Live device page. Only our own test puck is shown to the public, and only its latest reading:
- * any other home is refused, and the history stays private. `room` comes from the puck's last ROOM event.
+ * blocks MQTT, and for the reviewers' page about our own prototype. A reading shows if someone is home, so it is private:
+ * only the family that has this puck in its account may see it, and reviewers for our own test puck. `room` comes from the puck's last ROOM event.
  */
 export async function GET(req: Request) {
   if (rateLimited(req, "telemetry-get", 60, 60_000)) return json(req, { error: "slow down" }, 429);
   const id = new URL(req.url).searchParams.get("device") ?? "";
   if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) return json(req, { error: "device missing" }, 400);
-  if (id.toLowerCase() !== config.deviceId.toLowerCase()) return json(req, { error: "private" }, 403);
+  const uid = await accountFromRequest(req);
+  if (uid) {
+    if (!ownsPuck(await loadAccount(uid).catch(() => null), id)) return json(req, { error: "private" }, 403);
+  } else {
+    const user = await gate(req, canSeePrototype);
+    if (user instanceof Response) return user;
+    if (id.toLowerCase() !== config.deviceId.toLowerCase()) return json(req, { error: "private" }, 403);
+  }
+  const ids = [...new Set([id, id.toLowerCase(), id.toUpperCase()])].join(","); // the app may keep the id in capitals
   const [rows, moves] = await Promise.all([
-    serverSelect<TelemetryRow>(`telemetry?device_id=eq.${id}&order=ts.desc&limit=1`),
-    serverSelect<{ detail: string | null }>(`events?select=detail&device_id=eq.${id}&type=eq.ROOM&order=ts.desc&limit=5`),
+    serverSelect<TelemetryRow>(`telemetry?device_id=in.(${ids})&order=ts.desc&limit=1`),
+    serverSelect<{ detail: string | null }>(`events?select=detail&device_id=in.(${ids})&type=eq.ROOM&order=ts.desc&limit=5`),
   ]);
   const room = savedRoom(moves.map((m) => m.detail));
   const res = json(req, { reading: rows.length ? { ...rowToTelemetry(rows[0]), ...(room === null ? {} : { room }) } : null });

@@ -21,5 +21,7 @@ export const STAFF_ROLES = ["operator", "viewer", "admin"] as const;
 export const canAsk = (r: DiscomRole) => r !== "viewer";
 export const canSeeTeam = (r: DiscomRole) => r === "admin" || r === "master";
 export const canManageTeam = (r: DiscomRole) => r === "admin";
+/** A home's own readings are never for DISCOM staff; reviewers may see those of our own test puck. */
+export const canSeePrototype = (r: DiscomRole) => r === "master";
 /** The master account is shared, so nobody who uses it may change its password and lock the others out. */
 export const canChangePassword = (r: DiscomRole) => r !== "master";

@@ -5,14 +5,11 @@ when they switch the AC on. Same physics as roomsim.py, run for all homes togeth
 
 Baseline: each family at its own setting all night. The settings follow a survey of 975 Indian AC homes
 (AEEE 2018: 24 C is the most common, 78% set 25 C or lower).
-ThandaGrid: the same temperature for each family (18 C at the lowest), and only
-  7 to 11 PM   2 C warmer, never above 26 C      (mode "tg", by itself)
-  2 to 7 AM    1 C warmer
-  grid help    3 C warmer, never above 27 C, 6:30 PM to midnight (mode "help": every family says yes)
-as in firmware/ThandaPuck/tg_logic.h. A family already warmer than a limit keeps its setting.
+ThandaGrid (mode "tg"): the settings the puck's own code chose after 60 days with a family that likes that temperature
+  (learned_nights.json, see make_nights.py). Never above 27 C unless the family already likes it warmer.
+  Grid help (mode "help", every family says yes): also 3 C above their own, never above 27 C, 6:30 PM to midnight.
 Ceiling fans are not counted: the family uses them as before, in both cases.
-At the end of the peak homes go back to their own temperature. Without care they all do it in the same minute
-and the feeder sees a rebound. ThandaGrid spreads this over 45 minutes.
+Every change of setting is spread over 45 minutes, so homes do not all move in the same minute.
 """
 import numpy as np, json
 import roomsim as R
@@ -29,18 +26,23 @@ start = rng.uniform(18.0, 22.0, N)                       # AC switch on time
 stop = rng.uniform(5.5, 7.5, N)                          # morning switch off
 slot = rng.uniform(0, 45, N) / 60.0                      # spread for the step back at the end
 
+_nights = json.load(open("learned_nights.json"))
+_pick = np.random.default_rng(5).integers(20, size=N)    # its own generator: the homes above stay the same
+night = np.array([_nights[str(c)][i] for c, i in zip(base_sp, _pick)], float)
+PARTS = [19, 22, 23, 25, 26, 28]                         # hours after midnight of the first day
+
 def raised(own, up, most):
     return np.where(own >= most, own, np.minimum(own + up, most))
 
 def setting(mode, hk, stagger=True):
     """Every home's set temperature at hour hk, while its AC is on."""
     if mode == "base": return base_sp.astype(float)
-    own = np.maximum(base_sp, 18).astype(float)
+    own = base_sp.astype(float)
     end = slot if stagger else 0.0
-    sp = np.where((hk >= 2 + end) & (hk < 7 + end), raised(own, 1, 30), own)
-    te = hk + 24 if hk < 6 else hk
-    sp = np.where((hk >= 19) & (hk < 23 + end), raised(own, 2, 26), sp)
-    if mode == "help": sp = np.where((te >= 18.5) & (te < 24 + end), raised(own, 3, 27), sp)
+    te = hk + 24 if hk < 12 else hk
+    sp = own
+    for j, at in enumerate(PARTS): sp = np.where(te >= at + end, night[:, j], sp)
+    if mode == "help": sp = np.where((te >= 18.5) & (te < 24 + end), np.maximum(sp, raised(own, 3, 27)), sp)
     return sp
 
 def per_home(mode, stagger=True):
@@ -79,7 +81,7 @@ if __name__ == "__main__":
     res = {k: v.tolist() for k, v in S.items()}
     res.update(base_peak=b, tg_peak=pk(S["tg"]), help_peak=pk(S["help"]),
                tg_cut=100 * (1 - pk(S["tg"]) / b), help_cut=100 * (1 - pk(S["help"]) / b),
-               base_kwh=kwh(S["base"]), tg_kwh=kwh(S["tg"]), help_kwh=kwh(S["help"]),
+               base_kwh=kwh(S["base"]), tg_kwh=kwh(S["tg"]), help_kwh=kwh(S["help"]), tg_kwh_cut=100 * (1 - kwh(S["tg"]) / kwh(S["base"])),
                rebound_nostagger=float(roll(S["tg_nostagger"])[360:420].max()), rebound_stagger=float(roll(S["tg"])[360:420].max()),
                mean_setting=float(base_sp.mean()))
     print({k: round(v, 2) for k, v in res.items() if not isinstance(v, list)})

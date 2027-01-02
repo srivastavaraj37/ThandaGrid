@@ -7,7 +7,7 @@ with a window). Simple 2 node thermal model: room air and room mass (walls, floo
 
 The AC is on from 6 PM to 7 AM. Two kinds of families are shown (firmware/ThandaPuck/tg_logic.h has the rules):
   "24"  sets 24 C, the most common setting in India, and leaves it there all night.
-        ThandaGrid: 24 C, 26 C from 7 to 11 PM, 25 C from 2 AM.
+        ThandaGrid: what the puck learned for a family that sets 24 C (learned_nights.json, mean of 20 simulated homes).
   "18"  sets 18 C so the room cools fast, leaves it there all night, and is really comfortable at 24 C.
         ThandaGrid: 18 C until the room is at 24 C, then the same as above.
 The ceiling fan is not counted: the family uses it as before, in both cases.
@@ -31,7 +31,7 @@ H_AIR_MASS = 180.0              # W/K, surfaces to room air
 Q_MAX = 5300.0                  # W cooling at 35 C outside
 Q_MIN = 0.3 * Q_MAX             # inverter lowest stable output
 COP_REF = 3.6                   # at 35 C outside, 27 C room
-TARIFF = 7.0                    # Rs per kWh, typical slab for an AC home
+TARIFF = 8.4                    # Rs per kWh, the middle of the home tariffs we looked at (own-savings in the app uses it too)
 
 # approximate monthly mean daily max and min (C) and humid flag, April to September
 CITIES = {
@@ -65,19 +65,17 @@ def cop(t_out, t_room):
 FAST_MAX = 20                   # a setting of 16 to 20 C in a warm room means "cool me fast"
 START_SET = 24                  # and the family is taken to be comfortable at this until the puck learns more
 
-def raised(own, up, most):
-    return own if own >= most else min(own + up, most)
+NIGHTS = json.load(open("learned_nights.json"))    # what the puck sets once it knows the family, see make_nights.py
 
 def own_temp(base_set):
     return START_SET if base_set <= FAST_MAX else base_set
 
-def plan(h, own):
-    """ThandaGrid's setting at hour h for a family that likes `own`."""
-    if 19 <= h < 23: return raised(own, 2, 26)
-    if 2 <= h < 7: return raised(own, 1, 30)
-    return own
+def plan(h, own, night):
+    """ThandaGrid's setting at hour h: their own temperature until 7 PM, then the night the puck learned."""
+    t = h + 24 if h < 12 else h
+    return night[sum(t >= at for at in (22, 23, 25, 26, 28))] if t >= 19 else own
 
-def run_day(tmax, tmin, humid, mode, base_set, t_air0, t_mass0):
+def run_day(tmax, tmin, humid, mode, base_set, t_air0, t_mass0, night=None):
     to = outdoor(tmax, tmin)
     own = own_temp(base_set); fast = mode == "tg" and base_set <= FAST_MAX
     ta, tm = t_air0, t_mass0
@@ -92,7 +90,7 @@ def run_day(tmax, tmin, humid, mode, base_set, t_air0, t_mass0):
         g = solar_gain(h) + internal_gain(h, ac_on)
         q = 0.0
         if ac_on:
-            sp = base_set if mode == "base" or cooling else plan(h, own)
+            sp = base_set if mode == "base" or cooling else plan(h, own, night)
             # inverter AC: cover the heat coming in, plus a push to reach the set temperature
             need = UA_AIR_OUT * (to[k] - ta) + H_AIR_MASS * (tm - ta) + 0.7 * g + 2500.0 * (ta - sp)
             q = float(np.clip(need, Q_MIN, Q_MAX * (1 - 0.01 * max(0, to[k] - 35)))) if ta > sp - 0.5 else 0.0
@@ -105,12 +103,20 @@ def run_day(tmax, tmin, humid, mode, base_set, t_air0, t_mass0):
     return P, TA, warm / 60, cold / 60, ta, tm
 
 def run_city(name, mode, base_set=24):
+    """A season. ThandaGrid: the mean of the 20 learned homes with this family's temperature."""
+    if mode == "base": return run_home(name, mode, base_set)
+    all_ = [run_home(name, mode, base_set, n) for n in NIGHTS[str(own_temp(base_set))]]
+    out = {k: float(np.mean([r[k] for r in all_])) for k in all_[0] if k != "days"}
+    out["days"] = {m: tuple(np.mean([r["days"][m][i] for r in all_], 0).tolist() for i in (0, 1)) for m in range(6)}
+    return out
+
+def run_home(name, mode, base_set, night=None):
     c = CITIES[name]; kwh = warm_h = cold_h = 0.0; peak_kw = []; days_out = {}
     for m in range(6):
         ta, tm = 30.0, 31.0
         for d in range(3):           # settle the room for a few days
             if d: P0, TA0 = P, TA
-            P, TA, warm, cold, ta, tm = run_day(c["max"][m], c["min"][m], c["humid"], mode, base_set, ta, tm)
+            P, TA, warm, cold, ta, tm = run_day(c["max"][m], c["min"][m], c["humid"], mode, base_set, ta, tm, night)
         kwh += P.sum() / 60 / 1000 * DAYS[m]
         warm_h += warm * DAYS[m]; cold_h += cold * DAYS[m]
         peak_kw.append(P[19*60:23*60].mean() / 1000)

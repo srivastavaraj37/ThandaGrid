@@ -2,7 +2,7 @@
 // browser shows; the browser of the same account collects them once. This server never sees the secret or the keys.
 
 import { accountConfigured, accountFromRequest, linkBoxOk, saveLink, takeLink } from "@/lib/server/account";
-import { json, preflight, rateLimited } from "@/lib/server/http";
+import { json, preflight, rateLimited, readText } from "@/lib/server/http";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -26,10 +26,10 @@ export async function POST(req: Request) {
   if (rateLimited(req, "link-give", 20, 10 * 60_000)) return json(req, { error: "link/too-many-requests" }, 429);
   const uid = await accountFromRequest(req);
   if (!uid) return json(req, { error: "link/not-signed-in" }, 401);
-  const text = await req.text();
+  const text = await readText(req, 24_000);
   let data: unknown = null;
   try {
-    if (text.length <= 6000) data = JSON.parse(text);
+    if (text !== null && text.length <= 6000) data = JSON.parse(text);
   } catch {
     // answered below
   }

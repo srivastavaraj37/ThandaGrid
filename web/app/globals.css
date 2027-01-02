@@ -680,16 +680,16 @@ body {
   /* points at the AC target when it goes from 16 to 24 */
   .story-mark {
     position: absolute;
-    inset: 54.5% 2% 37.3%;
-    border: 2px solid #3f86bd;
-    border-radius: 12px;
+    inset: 16.6% 16.9% 52.4%;
+    border: 3px solid #0e5e45;
+    border-radius: 50%;
     opacity: clamp(0, (var(--s0, 1) - 0.4) * 8, 1);
     scale: calc(1.12 - clamp(0, (var(--s0, 1) - 0.4) * 6, 1) * 0.12);
   }
   .story-dim {
     position: absolute;
     inset: 0;
-    background: rgb(238 244 248 / 0.2);
+    background: rgb(0 0 0 / 0.55);
     opacity: clamp(0, (var(--s1, 1) - 0.2) * 4, 1);
   }
   .story-ask {

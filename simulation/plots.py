@@ -12,7 +12,7 @@ fig, ax = plt.subplots(2,1,figsize=(12,7.2),dpi=200,sharex=True,gridspec_kw={"he
 hs = 17 + np.arange(840)/60; idx = np.arange(840)
 a=ax[0]; a.plot(hs,np.array(Tb)[idx],color=RED,lw=2.4,label="24 C all night")
 a.plot(hs,np.array(Tt)[idx],color=GRN,lw=2.4,label="ThandaGrid, family likes 24 C")
-a.axhline(26,color=GREY,lw=1,ls=":"); a.text(30.9,26.3,"evening peak limit, 26 C",fontsize=10.5,color=GREY,ha="right")
+a.axhline(27,color=GREY,lw=1,ls=":"); a.text(30.9,27.3,"highest limit, 27 C",fontsize=10.5,color=GREY,ha="right")
 a.axvspan(19,23,color="#FBE9E7",alpha=.6,zorder=0)
 a.set_ylabel("Room temperature (C)"); a.legend(frameon=False,loc="upper right",fontsize=11,bbox_to_anchor=(1,1.02)); a.set_ylim(20,36)
 a.set_title("One bedroom in Delhi, a May evening and night",loc="left",fontweight="bold")

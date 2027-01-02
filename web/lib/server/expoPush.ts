@@ -23,6 +23,7 @@ export async function sendExpoPush(tokens: string[], msg: ExpoMessage): Promise<
         ...(process.env.EXPO_ACCESS_TOKEN ? { Authorization: `Bearer ${process.env.EXPO_ACCESS_TOKEN}` } : {}),
       },
       body: JSON.stringify(batch),
+      signal: AbortSignal.timeout(10_000),
     });
     if (!res.ok) continue;
     const data = (await res.json()) as { data?: { status?: string }[] };

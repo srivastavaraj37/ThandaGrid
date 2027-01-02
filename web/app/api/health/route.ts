@@ -32,6 +32,7 @@ export async function GET(req: Request) {
       const r = await fetch(`${supabaseUrl}/rest/v1/${t}?select=*&limit=1`, {
         headers: supabaseHeaders(service),
         cache: "no-store",
+        signal: AbortSignal.timeout(5000),
       }).catch(() => null);
       tables[t] = !!r?.ok;
     }

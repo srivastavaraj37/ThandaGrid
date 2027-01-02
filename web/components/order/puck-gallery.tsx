@@ -4,13 +4,14 @@ import Image from "next/image";
 import { useState } from "react";
 import { cn } from "@/lib/format";
 
-/** Studio pictures of our real prototype, made from our own photos: cut out, retouched (one missing screw filled in), on a studio background. */
+/** The new case in 3D, from our own design files, and one photo of the prototype that works today. */
 const PICTURES = [
-  { src: "/site/real-off.webp", alt: "Our real ThandaPuck switched off, with the blue sensor in the black base", label: "Sensor side" },
-  { src: "/site/real-switch.webp", alt: "The side of our real ThandaPuck with the power socket and the on and off switch", label: "Switch side" },
-  { src: "/site/real-sensor.webp", alt: "Our real ThandaPuck, switched on: a soft red light glows through the clear lid, and the blue sensor sits in the black base", label: "Switched on, sensor side" },
-  { src: "/site/real-front.webp", alt: "The front of our real ThandaPuck: the arrow on the lid points at the AC", label: "Front, points at the AC" },
-  { src: "/site/real-top.webp", alt: "Our real ThandaPuck from above: the infrared lights in the slot, and the arrow", label: "From above" },
+  { src: "/site/v5-front.webp", alt: "The new ThandaPuck from the front: a flat white top with the glowing logo, and black ribbed sides with openings for the infrared lights", label: "Front" },
+  { src: "/site/v5-low.webp", alt: "The front of the new ThandaPuck at eye level: three openings for the infrared lights", label: "Front, at eye level" },
+  { src: "/site/v5-side.webp", alt: "The side of the new ThandaPuck, with the openings in front of the sensor", label: "Sensor side" },
+  { src: "/site/v5-back.webp", alt: "The back of the new ThandaPuck with a white USB-C cable", label: "Back, with the cable" },
+  { src: "/site/v5-top.webp", alt: "The new ThandaPuck from above: a round white top with the logo in the middle", label: "From above" },
+  { src: "/site/real-puck.webp", alt: "A photo of our working ThandaPuck in its first case: a clear lid with a red light, and a black base with a blue sensor", label: "Photo of the prototype working today" },
 ];
 
 export function PuckGallery() {
@@ -32,7 +33,7 @@ export function PuckGallery() {
           />
         ))}
       </div>
-      <div role="group" aria-label="Pictures of the ThandaPuck" className="grid grid-cols-5 gap-2 sm:gap-3">
+      <div role="group" aria-label="Pictures of the ThandaPuck" className="grid grid-cols-6 gap-2 sm:gap-3">
         {PICTURES.map((p, i) => (
           <button
             key={p.src}
@@ -46,7 +47,7 @@ export function PuckGallery() {
           </button>
         ))}
       </div>
-      <figcaption className="text-ink-soft">Photos of our real working prototype, retouched and set on a studio background. The 3D pictures below show the case in white.</figcaption>
+      <figcaption className="text-ink-soft">{at === PICTURES.length - 1 ? "A photo of the prototype we have working today, in its first case." : "Our new case, in 3D. The last picture is a photo of the prototype we have working today."}</figcaption>
     </figure>
   );
 }

@@ -20,6 +20,7 @@ export async function sendPush(tokens: string[], msg: PushMessage): Promise<numb
     tokens.map((t) =>
       fetch(`https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`, {
         method: "POST",
+        signal: AbortSignal.timeout(10_000),
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify({
           message: {

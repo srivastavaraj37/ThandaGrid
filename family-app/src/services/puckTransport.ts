@@ -10,6 +10,7 @@ import { Controller, Mode } from '@/lib/tg-logic';
 import { blendOffset, ComfortLearner, type CloudProfile } from '@/lib/tg-learn';
 import { CommandRetry } from '@/lib/commandRetry';
 import { LiveLine } from '@/lib/liveLine';
+import { currentIdToken } from './phoneAuth';
 import { lineTopicFor, loadPuckKeys, signForPuck } from './puckKeys';
 import {
   type DrMessage,
@@ -355,8 +356,9 @@ export class MqttPuckTransport implements PuckTransport {
       const ctrl = new AbortController();
       const timeout = setTimeout(() => ctrl.abort(), 8000);
       try {
-        const res = await fetch(url, { signal: ctrl.signal, cache: 'no-store' });
-        const reading = res.ok ? ((await res.json()) as { reading?: unknown }).reading : null;
+        const token = await currentIdToken().catch(() => null); // only the family that owns the puck may read it
+        const res = token ? await fetch(url, { signal: ctrl.signal, cache: 'no-store', headers: { Authorization: `Bearer ${token}` } }) : null;
+        const reading = res?.ok ? ((await res.json()) as { reading?: unknown }).reading : null;
         if (this.handlers && isPuckTelemetry(reading) && reading.ts > this.newestTs) {
           this.newestTs = reading.ts;
           const t = fromPuckTelemetry(reading, null);

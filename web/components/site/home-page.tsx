@@ -8,28 +8,35 @@ import { GetApp } from "./get-app";
 import { SiteFooter } from "./site-footer";
 import { SiteHeader } from "./site-header";
 
-/** An evening in a home that likes 24 °C. */
+/** The puck's real code with a family that sets 24 °C and turns it back once (firmware/ThandaPuck/tg_brain.h). */
 const EVENING = [
   {
-    time: "Any time",
-    set: "24 °C",
-    title: "Start where most homes are",
-    text: "24 °C was the most common setting in a survey of 975 Indian homes with an AC. Every change you make teaches the puck what you like.",
+    time: "First evening",
+    set: ["25°"],
+    title: "One small step",
+    text: "The family sets 24 °C. The puck goes one degree warmer. Nobody reaches for the remote, so it grows surer that 25 °C is fine.",
   },
   {
-    time: "7 to 11 PM",
-    set: "26 °C",
-    title: "A little warmer through the peak",
-    text: "2 °C above your own temperature, never above 26 °C. After 11 PM homes come back in turns over 45 minutes, so they do not all start pulling power at once.",
+    time: "Third evening",
+    set: ["26°", "24°"],
+    title: "Too warm? It listens",
+    text: "At 26 °C someone turns it back. The AC follows at once, and the puck stays within 1 °C of that choice for the rest of the night.",
   },
-  { time: "2 to 7 AM", set: "25 °C", title: "No waking up cold", text: "1 °C warmer while you sleep. If that is too warm for you, one tap brings it back." },
+  { time: "After a week", set: ["25°"], title: "It knows this family", text: "25 °C in the evening, and 26 °C towards morning when everyone is asleep." },
+];
+
+/** The puck's real code in simulated homes: ml/final_check and simulation/feeder.py. */
+const PROOF = [
+  ["10%", "lower evening peak, by itself", "1,000 homes, 7 to 11 PM"],
+  ["22%", "lower when every home helps", "after a request from the power company"],
+  ["96%", "of the time comfortable", "the same as with their own remote"],
 ];
 
 /** One 1.5 ton AC in Delhi, April to September, from the simulation lab. */
 const SUMMER = [
   { label: "18 °C all night", kwh: 1403 },
   { label: "24 °C all night", kwh: 753 },
-  { label: "With ThandaGrid, for a family that likes 24 °C", kwh: 668 },
+  { label: "With ThandaGrid, for a family that likes 24 °C", kwh: 653 },
 ];
 
 const REQUEST = [
@@ -39,11 +46,10 @@ const REQUEST = [
   ["The result is checked", "The dashboard shows how many homes said yes. Checking the drop on the feeder meter is our next step."],
 ];
 const WHY = [
-  ["Starts from your family", "It learns the temperature you like. There is no single fixed setting for every home."],
-  ["Decides inside the puck", "The comfort rules keep running without internet."],
-  ["No new peak at 11 PM", "Homes come back at different minutes, not all together."],
+  ["Learns each family", "The temperature you like, and how much warmer still feels fine. There is no single fixed setting for every home."],
+  ["Gets better by itself", "New software reaches the puck over Wi-Fi, signed by us, when nobody is using the AC app."],
+  ["No second peak", "Homes that helped the grid finish at different minutes, not all together."],
   ["You can always say no", "From the app or your own remote, at any time."],
-  ["For the AC you own", "Any split or window AC with an infrared remote. The app speaks English, Hindi and Tamil."],
 ];
 
 /** What each level could share. Nothing here is connected today, and the page says so. */
@@ -71,7 +77,7 @@ const SCHNEIDER = [
 const FACTS = [
   ["Any AC with a remote", "Split or window, you keep the one you own."],
   ["No wiring", "Put it where it can see the AC."],
-  ["Works without internet", "The evening plan runs inside the puck."],
+  ["Works without internet", "The comfort plan runs inside the puck."],
   ["Rs 1,299", "No payment when you order."],
 ];
 
@@ -117,8 +123,8 @@ export function HomePage() {
               <span className="block">Less evening load.</span> <span className="block">Cool, your way.</span>
             </h1>
             <p className="mt-5 mb-0 max-w-[30rem] text-lg leading-normal md:text-xl">
-              ThandaGrid learns the temperature your family likes on the AC you already own. It runs a little warmer only in the hours
-              when India’s grid is under the most strain.
+              ThandaGrid learns the temperature your family likes on the AC you already own, and how much warmer still feels fine. Small
+              steps at home, a lower evening peak for India’s grid.
             </p>
             <div className="mt-7 flex flex-wrap gap-3">
               <Link href="/order" className="btn btn-go min-h-13 border-white bg-white px-6 text-lg text-[#2b1a12] hover:border-white">
@@ -170,7 +176,7 @@ export function HomePage() {
               </figure>
             ))}
           </div>
-          <p className="m-0 mt-6 text-sm text-ink-soft">The room and remote pictures on this page are 3D. A photo of the real puck is further down.</p>
+          <p className="m-0 mt-6 text-sm text-ink-soft">The room and remote pictures on this page are 3D and show our new case. A photo of the puck we have working today is further down.</p>
         </section>
 
         <section aria-labelledby="peak" className="mt-20 bg-dusk text-dusk-ink md:mt-28">
@@ -187,7 +193,7 @@ export function HomePage() {
         </section>
         <div className="wrap flex flex-wrap items-baseline justify-between gap-x-10 gap-y-1 py-5 text-ink-soft">
           <p className="m-0 max-w-4xl">
-            Simulated: the AC load of 1,000 homes on one Delhi feeder on a hot May evening. The peak is 14.7% lower with ThandaGrid, and 22.5% lower if every home also says yes to a help request.
+            Simulated: the AC load of 1,000 homes on one Delhi feeder on a hot May evening. The peak is 10% lower with ThandaGrid, and 22% lower if every home also says yes to a help request.
           </p>
           <Link href="/about-data" className="link">
             How we got these numbers
@@ -196,40 +202,60 @@ export function HomePage() {
 
         <section aria-labelledby="evening" className="rise-in wrap pt-20 md:pt-28">
           <h2 id="evening" className={h2}>
-            What it does on a hot evening
+            It learns from what you do, and never asks
           </h2>
-          <ol className="m-0 mt-10 grid list-none gap-y-10 p-0 md:grid-cols-[3fr_5fr_3fr]">
+          <p className="m-0 mt-4 max-w-2xl text-lg">One home that sets 24 °C, as the puck’s own code handles it.</p>
+          <ol className="m-0 mt-10 grid list-none gap-4 p-0 md:mt-12 md:grid-cols-[3fr_4fr_3fr] md:gap-5">
             {EVENING.map((e, i) => (
-              <li key={e.time} className="flex flex-col">
-                <span className="mb-2 font-semibold">{e.time}</span>
-                <span
-                  className={
-                    i === 1
-                      ? "lit lift glow-block flex h-24 items-end px-4 pb-3 text-3xl font-semibold text-white md:h-32 md:text-4xl"
-                      : "lit lift flex h-16 items-end self-stretch bg-brand-soft px-4 pb-3 text-2xl font-semibold text-brand-ink md:mt-auto md:h-20 md:text-3xl"
-                  }
-                >
-                  {e.set}
-                </span>
-                <div className="pt-4 md:min-h-44 md:pr-8">
+              <li
+                key={e.time}
+                className={`flex flex-col gap-10 rounded-2xl p-6 md:min-h-[23rem] md:p-8 ${i === 1 ? "glow-block text-white" : "bg-brand-soft text-brand-ink"}`}
+              >
+                <span className="font-semibold">{e.time}</span>
+                <p className="m-0 flex flex-wrap items-baseline gap-x-4 md:mt-8">
+                  {e.set.map((t, k) => (
+                    <span key={t} className={`leading-none font-semibold ${k < e.set.length - 1 ? "text-4xl line-through decoration-2 opacity-60 md:text-5xl" : "text-6xl md:text-7xl"}`}>
+                      {k > 0 && <span className="sr-only">, then back to </span>}
+                      {t}
+                    </span>
+                  ))}
+                </p>
+                <div className="-mt-4 md:mt-auto">
                   <h3 className="m-0 text-xl font-semibold">{e.title}</h3>
-                  <p className="m-0 mt-1 max-w-md text-ink-soft">{e.text}</p>
+                  <p className={`m-0 mt-1 max-w-md ${i === 1 ? "text-white/90" : ""}`}>{e.text}</p>
                 </div>
               </li>
             ))}
           </ol>
-          <div className="mt-10 grid gap-6 border-t border-line pt-6 md:mt-4 md:grid-cols-3 md:gap-12">
+          <dl className="m-0 mt-10 grid gap-x-12 gap-y-8 pt-4 md:mt-14 md:grid-cols-3">
+            {PROOF.map(([n, what, how]) => (
+              <div key={what} className="flex flex-col">
+                <dt className="order-2 mt-2 text-lg font-semibold">
+                  {what}
+                  <span className="block text-base font-normal text-ink-soft">{how}</span>
+                </dt>
+                <dd className="m-0 text-6xl leading-none font-semibold text-brand-ink md:text-7xl">{n}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="m-0 mt-6 max-w-3xl text-ink-soft">
+            Simulated, with the puck’s real code. Compared with a perfect puck that knows every family from the first day, ours reaches three quarters of the possible saving.{" "}
+            <Link href="/about-data#model" className="link">
+              How we tested it
+            </Link>
+          </p>
+          <div className="mt-10 grid gap-6 border-t border-line pt-6 md:grid-cols-3 md:gap-12">
             <p className="m-0 max-w-lg">
               <b className="font-semibold">Set 16 °C to cool down fast?</b> The AC gets your 16 °C at once. When the room reaches the
               temperature you like, the puck holds it there.
             </p>
             <p className="m-0 max-w-lg">
-              <b className="font-semibold">The family is in charge.</b> Choose any other temperature on the remote or in the app and the
-              puck keeps it for 2 hours, and learns from it.
+              <b className="font-semibold">There is a ceiling.</b> The puck never goes above 27 °C, or 26 °C in a room with a baby or an older person, unless your
+              family already likes it warmer.
             </p>
             <p className="m-0 max-w-lg">
               <b className="font-semibold">Comfort comes first.</b> If the room stays too warm for 10 minutes, the puck cools it, even
-              during the peak.
+              in the peak hours.
             </p>
           </div>
         </section>
@@ -261,47 +287,64 @@ export function HomePage() {
 
         <GetApp />
 
-        <section aria-labelledby="puck" className="rise-in wrap grid items-center gap-10 pt-20 md:grid-cols-[5fr_6fr] md:gap-20 md:pt-28">
-          <figure className="m-0">
-            <Image
-              src="/site/real-puck.webp"
-              alt="Our real ThandaPuck, switched on: a red light glows through the clear lid above a black base with a blue sensor"
-              width={1600}
-              height={1400}
-              unoptimized
-              className="block h-auto w-full rounded-2xl"
-            />
-            <figcaption className="mt-3 text-ink-soft">Our real prototype, switched on</figcaption>
-          </figure>
-          <div className="flex flex-col items-start gap-5">
-            <h2 id="puck" className={h2}>
-              One small puck for the AC you have
-            </h2>
-            <p className="m-0 max-w-xl text-lg">
-              It talks to the AC the way a remote does, so there is nothing to rewire and no new AC to buy. The rules run inside the
-              puck. If the Wi-Fi goes, it keeps working.
-            </p>
-            <dl className="m-0 w-full max-w-xl">
-              {[
-                ["Senses", "Room temperature and humidity"],
-                ["Listens", "Hears your own remote, and respects it"],
-                ["Cost to make", "About Rs 650 each when 10,000 are made"],
-                ["Today", "One working prototype, in its own 3D-printed case"],
-              ].map(([k, v]) => (
-                <div key={k} className="lit -mx-3 grid gap-x-6 border-t border-line px-3 py-3 sm:grid-cols-[9rem_1fr]">
-                  <dt className="font-semibold">{k}</dt>
-                  <dd className="m-0 text-ink-soft">{v}</dd>
-                </div>
-              ))}
-            </dl>
-            <p className="m-0 text-xl font-semibold">Want one in your home?</p>
-            <div className="flex flex-wrap gap-3">
-              <Link href="/order" className="btn btn-main btn-go">
-                Order a ThandaPuck
-              </Link>
-              <Link href="/device" className="btn">
-                See the prototype’s live readings
-              </Link>
+        <section aria-labelledby="puck" className="rise-in wrap pt-20 md:pt-28">
+          <div className="relative overflow-hidden rounded-2xl bg-[#06291d] text-white">
+            {/* a phone gets its own upright picture */}
+            <picture>
+              <source media="(max-width: 767px)" srcSet="/site/puck-stage-tall.webp" width={1080} height={1400} />
+              <img
+                src="/site/puck-stage.webp"
+                alt="The new ThandaPuck on a green stand: a flat white top with the ThandaGrid logo glowing in it, and black ribbed sides"
+                width={2000}
+                height={1000}
+                loading="lazy"
+                className="block h-auto w-full md:min-h-[26rem] md:object-cover md:object-right"
+              />
+            </picture>
+            <div className="absolute inset-x-0 top-0 p-6 md:inset-y-0 md:right-auto md:flex md:w-1/2 md:flex-col md:justify-center md:p-10 lg:p-16">
+              <h2 id="puck" className={h2Big}>
+                Meet ThandaPuck.
+              </h2>
+              <p className="m-0 mt-4 max-w-md text-lg text-white/90 md:mt-5 md:text-xl">
+                It feels the room, hears your remote and speaks to your AC. Nothing to rewire, and no new AC to buy.
+              </p>
+            </div>
+          </div>
+          <div className="mt-10 grid gap-10 md:mt-12 md:grid-cols-[4fr_7fr] md:gap-16">
+            <figure className="m-0">
+              <Image
+                src="/site/real-puck.webp"
+                alt="A photo of our working ThandaPuck, switched on: a red light glows through the clear lid above a black base with a blue sensor"
+                width={1600}
+                height={1400}
+                unoptimized
+                className="block h-auto w-full rounded-2xl"
+              />
+              <figcaption className="mt-3 text-ink-soft">A photo of the prototype we have working today, in its first case. The green picture above is our new case, in 3D.</figcaption>
+            </figure>
+            <div className="flex flex-col items-start gap-6">
+              <dl className="m-0 w-full">
+                {[
+                  ["Senses", "Room temperature and humidity"],
+                  ["Listens", "Hears your own remote, and respects it"],
+                  ["Decides", "Inside the puck. If the Wi-Fi goes, it keeps working"],
+                  ["Power", "One USB-C cable"],
+                  ["Today", "One working prototype. The new case goes to print next"],
+                ].map(([k, v]) => (
+                  <div key={k} className="lit -mx-3 grid gap-x-6 border-t border-line px-3 py-3.5 sm:grid-cols-[9rem_1fr]">
+                    <dt className="text-lg font-semibold">{k}</dt>
+                    <dd className="m-0 text-lg text-ink-soft">{v}</dd>
+                  </div>
+                ))}
+              </dl>
+              <div className="flex flex-wrap gap-3">
+                <Link href="/order" className="btn btn-main btn-go">
+                  Order a ThandaPuck
+                </Link>
+                <Link href="/order#inside" className="btn">
+                  Look inside
+                </Link>
+              </div>
             </div>
           </div>
         </section>
@@ -314,11 +357,11 @@ export function HomePage() {
             <div className="mt-8 grid items-end gap-x-20 gap-y-10 md:mt-10 md:grid-cols-[auto_minmax(0,1fr)]">
               <div className="flex flex-col gap-6">
                 <p className="m-0">
-                  <b className="block text-6xl leading-none font-semibold md:text-8xl">Rs 5,149</b>
-                  <span className="mt-2 block text-lg">less, if you leave it at 18 °C today</span>
+                  <b className="block text-6xl leading-none font-semibold md:text-8xl">Rs 6,307</b>
+                  <span className="mt-2 block text-lg">less, if you leave it at 18 °C all night but 24 °C would do</span>
                 </p>
                 <p className="m-0">
-                  <b className="block text-4xl leading-none font-semibold md:text-5xl">Rs 596</b>
+                  <b className="block text-4xl leading-none font-semibold md:text-5xl">Rs 845</b>
                   <span className="mt-2 block text-lg">less, if you already set 24 °C</span>
                 </p>
               </div>
@@ -337,11 +380,11 @@ export function HomePage() {
               </dl>
             </div>
             <p className="mt-8 mb-0 max-w-3xl text-lg text-pretty">
-              Someone who sets 18 °C usually wants the room cool quickly, not 18 °C until morning. The price of the saving: for about 4
-              hours a night, mostly in the evening peak, the room is a little warmer than the family likes best.
+              Many people set 18 °C only to cool the room quickly. ThandaGrid cools it just as fast, then goes back to the temperature they like. The price of the
+              saving: once the puck knows a family, the room is 1 to 1.5 °C warmer than their usual number for about half the night.
             </p>
             <p className="mt-3 mb-0 max-w-3xl text-white/85">
-              These are simulated results for a 1.5 ton inverter AC, at Rs 7 a unit.{" "}
+              These are simulated results for a 1.5 ton inverter AC, at Rs 8.4 a unit.{" "}
               <Link href="/lab" className="text-white underline underline-offset-4">
                 Try your own city and AC size
               </Link>
@@ -363,7 +406,7 @@ export function HomePage() {
               ))}
             </dl>
           </div>
-          <div className="self-end bg-brand-soft p-6 text-brand-ink md:p-8">
+          <div className="self-start rounded-2xl bg-brand-soft p-6 text-brand-ink md:p-8">
             <h3 className="m-0 text-xl font-semibold text-balance">Savings last only if people stay comfortable</h3>
             <p className="m-0 mt-3">
               In a trial with 930 homes in Delhi and Mumbai, appliances were switched off remotely for short events. Household demand fell

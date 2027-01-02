@@ -28,7 +28,7 @@ export function OrderBar() {
       )}
     >
       <div className="wrap flex h-[4.5rem] items-center gap-4">
-        <Image src="/site/real-off.webp" alt="" width={48} height={48} unoptimized className="h-12 w-12 rounded-md object-cover" />
+        <Image src="/site/v5-front.webp" alt="" width={48} height={48} unoptimized className="h-12 w-12 rounded-md object-cover" />
         <p className="m-0 min-w-0 flex-1 leading-tight">
           <b className="block text-lg font-semibold">ThandaPuck</b>
           <span className="text-ink-soft">Rs 1,299</span>

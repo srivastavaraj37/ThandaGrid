@@ -2,13 +2,13 @@ import { describe, expect, it } from "vitest";
 import { missingFor, PART_IDS, type PartId, seconds, shakeCounter, whyNot } from "./puck-game";
 
 describe("the puck building game", () => {
-  it("lets the battery and the small parts in, in any order", () => {
-    for (const p of ["battery", "sensor", "switch", "socket"] as const) expect(whyNot(p, [])).toBeNull();
+  it("lets the small parts in, in any order", () => {
+    for (const p of ["sensor", "port"] as const) expect(whyNot(p, [])).toBeNull();
   });
   it("says which part goes in first", () => {
-    expect(whyNot("board", ["sensor"])).toBe("Not yet. The battery goes in first.");
-    expect(whyNot("cover", ["sensor", "switch", "socket", "battery"])).toBe("Not yet. The circuit board goes in first.");
-    expect(missingFor("cover", [])).toEqual(["sensor", "switch", "socket", "battery", "board"]);
+    expect(whyNot("board", ["sensor"])).toBe("Not yet. The USB-C port goes in first.");
+    expect(whyNot("cover", ["sensor", "port"])).toBe("Not yet. The circuit board goes in first.");
+    expect(missingFor("cover", [])).toEqual(["sensor", "port", "board", "light"]);
   });
   it("can always be finished", () => {
     const placed: PartId[] = [];

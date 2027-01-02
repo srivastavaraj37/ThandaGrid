@@ -29,6 +29,7 @@ async function call(model: string, body: object) {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY! },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(13_000), // two tries fit in the 30 seconds a route may take
   });
 }
 

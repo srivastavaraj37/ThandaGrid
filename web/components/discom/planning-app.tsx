@@ -78,7 +78,8 @@ export function PlanningApp({ user }: { user: DiscomUser | null }) {
       max_loading_without_thandagrid_percent: Math.round(maxLoading(sel, sel.base)),
       staggered_return: stagger ? "on, spread over 45 minutes" : "off",
       eleven_pm_to_midnight_peak_kW: Math.round(stagger ? sel.stats.reboundStagger : sel.stats.reboundNoStagger),
-      homes_needing_comfort_guard: sel.comfortGuardHomes,
+      average_evening_setting_C: Number(sel.eveningSet.tg.toFixed(1)),
+      average_evening_setting_without_thandagrid_C: Number(sel.eveningSet.own.toFixed(1)),
       discom_help_event: ev ? `trial on, from ${clockLabel(ev.startIdx)} to ${clockLabel(ev.endIdx)}` : "none",
       event_highest_extra_load_kW: ev?.delta ? Math.round(Math.max(...ev.delta)) : 0,
       homes_opted_out: "not modelled in the simulation",
@@ -233,9 +234,9 @@ export function PlanningApp({ user }: { user: DiscomUser | null }) {
 
                 <label className="flex cursor-pointer items-center justify-between gap-4 border-y border-line py-3">
                   <span className="flex flex-col">
-                    <span className="font-semibold">Bring homes back in turns after 11 PM</span>
+                    <span className="font-semibold">Homes change in turns</span>
                     <span className="text-ink-soft">
-                      {stagger ? "On: homes return over 45 minutes, so there is no 11 PM spike." : "Off: every home returns at 11 PM together. See the spike on the chart."}
+                      {stagger ? "On: each change of setting is spread over 45 minutes." : "Off: every home changes in the same minute."}
                     </span>
                   </span>
                   <input
@@ -256,9 +257,9 @@ export function PlanningApp({ user }: { user: DiscomUser | null }) {
                   <Stat
                     label="Peak from 11 PM to midnight"
                     value={`${fmtInt(stagger ? sel.stats.reboundStagger : sel.stats.reboundNoStagger)} kW`}
-                    sub={stagger ? "homes return in turns" : "all homes return at once"}
+                    sub={stagger ? "homes change in turns" : "all homes change at once"}
                   />
-                  <Stat label="Homes that got too warm" value={fmtInt(sel.comfortGuardHomes)} sub="and needed extra cooling, 7 to 11 PM" />
+                  <Stat label="Average setting, 7 to 11 PM" value={`${fmt1(sel.eveningSet.tg)} °C`} sub={`${fmt1(sel.eveningSet.own)} °C without ThandaGrid`} />
                 </dl>
               </>
             ) : (

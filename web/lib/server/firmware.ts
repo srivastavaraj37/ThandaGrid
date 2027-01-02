@@ -23,7 +23,7 @@ async function read(path: string): Promise<Response | null> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) return null;
-  const res = await fetch(`${url}/storage/v1/object/${BUCKET}/${path}`, { headers: { apikey: key, Authorization: `Bearer ${key}` }, cache: "no-store" }).catch(() => null);
+  const res = await fetch(`${url}/storage/v1/object/${BUCKET}/${path}`, { headers: { apikey: key, Authorization: `Bearer ${key}` }, cache: "no-store", signal: AbortSignal.timeout(20_000) }).catch(() => null);
   return res?.ok ? res : null;
 }
 

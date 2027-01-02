@@ -1,7 +1,6 @@
 // Keyboard shortcuts of the website. One guard for all of them, so typing in a field never triggers one.
 import { useEffect, useRef } from "react";
 
-export const SHORTCUTS_OPEN = "tg-shortcuts-open";
 const OFF_KEY = "tg-shortcuts-off";
 
 export const shortcutsOn = () => {

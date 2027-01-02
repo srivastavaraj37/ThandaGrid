@@ -1,7 +1,7 @@
 import { canChangePassword } from "@/lib/discom-roles";
 import { changePassword, endedCookie, gate, reply } from "@/lib/server/discom";
 import { passwordProblem } from "@/lib/server/discom-password";
-import { rateLimited } from "@/lib/server/http";
+import { rateLimited, readJson } from "@/lib/server/http";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -10,7 +10,7 @@ export async function POST(req: Request) {
   if (rateLimited(req, "discom-password", 5, 60_000)) return reply({ error: "Too many tries. Wait a minute." }, 429);
   const user = await gate(req, canChangePassword, true);
   if (user instanceof Response) return user;
-  const body = (await req.json().catch(() => null)) as { current?: unknown; next?: unknown } | null;
+  const body = (await readJson(req).catch(() => null)) as { current?: unknown; next?: unknown } | null;
   if (typeof body?.current !== "string" || body.current.length > 128) return reply({ error: "Enter your current password." }, 400);
   const problem = passwordProblem(body.next, user.login) ?? (body.next === body.current ? "Choose a password you have not used here." : null);
   if (problem) return reply({ error: problem }, 400);

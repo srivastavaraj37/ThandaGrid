@@ -33,3 +33,30 @@ export function rateLimited(req: Request, key: string, max: number, windowMs: nu
   hits.set(k, list);
   return list.length > max;
 }
+
+/** The message as text, read no further than max bytes: null when it is longer. Nothing big is ever held in memory. */
+export async function readText(req: Request, max: number): Promise<string | null> {
+  if (Number(req.headers.get("content-length") || 0) > max) return null;
+  if (!req.body) return "";
+  const reader = req.body.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    parts.push(value);
+  }
+  return Buffer.concat(parts).toString("utf8");
+}
+
+/** The message as JSON. Too long or broken JSON: throws, like req.json() does. */
+export async function readJson(req: Request, max = 10_000) {
+  const text = await readText(req, max);
+  if (text === null) throw new Error("message too long");
+  return JSON.parse(text);
+}

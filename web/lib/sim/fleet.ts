@@ -11,13 +11,12 @@ export interface FeederDef {
   seed: number;
   kva: number; // total distribution transformer rating
   transformers: string;
-  idOffset: number; // device ID range for the comfort-rule controllers
 }
 
 export const FEEDERS: FeederDef[] = [
-  { id: "f1", name: "Feeder 1", homes: 1000, seed: 21, kva: 1600, transformers: "4 × 400 kVA", idOffset: 0 },
-  { id: "f2", name: "Feeder 2", homes: 640, seed: 22, kva: 800, transformers: "2 × 400 kVA", idOffset: 10000 },
-  { id: "f3", name: "Feeder 3", homes: 320, seed: 23, kva: 630, transformers: "1 × 630 kVA", idOffset: 20000 },
+  { id: "f1", name: "Feeder 1", homes: 1000, seed: 21, kva: 1600, transformers: "4 × 400 kVA" },
+  { id: "f2", name: "Feeder 2", homes: 640, seed: 22, kva: 800, transformers: "2 × 400 kVA" },
+  { id: "f3", name: "Feeder 3", homes: 320, seed: 23, kva: 630, transformers: "1 × 630 kVA" },
 ];
 
 export const POWER_FACTOR = 0.95;
@@ -50,19 +49,17 @@ export interface FeederResult {
   /** per home AC energy 7 to 11 PM, kWh */
   basePeakKwh: Float64Array;
   tgPeakKwh: Float64Array;
-  /** homes where the comfort guard ran in the peak (comfort-rule controller run) */
-  comfortGuardHomes: number;
+  /** the mean setting from 7 to 11 PM, without ThandaGrid and with it */
+  eveningSet: { own: number; tg: number };
 }
 
 export function simulateFeeder(def: FeederDef): FeederResult {
   const homes = makeHomes(def.homes, def.seed);
   const basePeakKwh = new Float64Array(def.homes);
   const tgPeakKwh = new Float64Array(def.homes);
-  const guard = new Uint8Array(def.homes);
   const baseRaw = runFeeder("base", homes, { collect: { peakKwh: basePeakKwh } });
   const tgRaw = runFeeder("tg", homes, { collect: { peakKwh: tgPeakKwh } });
   const noStagRaw = runFeeder("tg", homes, { stagger: false });
-  runFeeder("tgLogic", homes, { idOffset: def.idOffset, collect: { guardHomes: guard } });
   return {
     def,
     base: roll(baseRaw),
@@ -71,24 +68,23 @@ export function simulateFeeder(def: FeederDef): FeederResult {
     stats: feederStats(baseRaw, tgRaw, noStagRaw),
     basePeakKwh,
     tgPeakKwh,
-    comfortGuardHomes: guard.reduce((s, x) => s + x, 0),
+    eveningSet: {
+      own: homes.baseSp.reduce((s, x) => s + x, 0) / def.homes,
+      tg: homes.night.reduce((s, n) => s + (3 * n[0] + n[1]) / 4, 0) / def.homes,
+    },
   };
 }
 
 /**
  * Effect of a DISCOM event on a feeder, in kW per minute (9 minute mean).
- * Runs every home with the real comfort rules, with and without the event, and returns the difference.
- * Homes that help go 3 C above their own temperature (27 C at most) from 6:30 PM to midnight, instead of 2 C
- * (26 C at most) from 7 to 11 PM. Every home is taken to say yes. Negative values are a lower load.
+ * Runs every home with and without the event, and returns the difference.
+ * Homes that help go 3 C above their own temperature (27 C at most), never below what the puck would set anyway, and end in turns
+ * within 45 minutes. Every home is taken to say yes. Negative values are a lower load.
  */
 export function eventDelta(def: FeederDef, startIdx: number, endIdx: number): Float64Array {
   const homes = makeHomes(def.homes, def.seed);
-  const toMinute = (i: number) => (17 * 60 + i) % 1440;
-  const without = runFeeder("tgLogic", homes, { idOffset: def.idOffset });
-  const withEv = runFeeder("tgLogic", homes, {
-    idOffset: def.idOffset,
-    event: { start: toMinute(startIdx), end: toMinute(endIdx) },
-  });
+  const without = runFeeder("tg", homes);
+  const withEv = runFeeder("help", homes, { event: { from: 17 + startIdx / 60, to: 17 + Math.min(endIdx, ASK_UNTIL) / 60 } });
   const d = new Float64Array(SERIES_LEN);
   for (let i = 0; i < SERIES_LEN; i++) d[i] = withEv[i] - without[i];
   return roll(d);

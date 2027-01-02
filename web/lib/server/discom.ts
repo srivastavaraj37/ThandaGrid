@@ -43,6 +43,7 @@ export async function db<T>(path: string, method = "GET", body?: object): Promis
     headers: { ...supabaseHeaders(key), "Content-Type": "application/json", Prefer: "return=representation" },
     body: body ? JSON.stringify(body) : undefined,
     cache: "no-store",
+    signal: AbortSignal.timeout(8000),
   });
   if (!res.ok) throw new Error(`discom/db-${res.status}`);
   return res.status === 204 ? [] : res.json();

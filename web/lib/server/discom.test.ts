@@ -19,6 +19,7 @@ import * as drRoute from "@/app/api/dr/route";
 import { POST as login } from "@/app/api/discom/login/route";
 import { POST as logout } from "@/app/api/discom/logout/route";
 import { POST as password } from "@/app/api/discom/password/route";
+import { ownsPuck } from "./account";
 import { GET as history } from "@/app/api/discom/history/route";
 import { GET as running, POST as request } from "@/app/api/discom/request/route";
 import { GET as staffList, POST as staff } from "@/app/api/discom/staff/route";
@@ -236,9 +237,19 @@ describe("home readings", () => {
     for (const role of ["admin", "operator", "viewer", "master"] as const) got[role] = (await get(history, path, await enter(role, role))).status;
     expect(got).toEqual({ admin: 403, operator: 403, viewer: 403, master: 200 });
   });
-  it("the public sees the latest reading of our test puck, and no other home", async () => {
-    expect((await get(telemetry.GET, "/api/telemetry?device=tgpuck-01")).status).toBe(200);
-    expect((await get(telemetry.GET, "/api/telemetry?device=tgpuck-02")).status).toBe(403);
+  it("the latest reading is private: reviewers see our test puck only, staff and the public see none", async () => {
+    const ours = "/api/telemetry?device=tgpuck-01", other = "/api/telemetry?device=tgpuck-02";
+    expect((await get(telemetry.GET, ours)).status).toBe(401);
+    expect((await get(telemetry.GET, ours, await enter("asha", "admin"))).status).toBe(403);
+    const master = await enter("judge2", "master");
+    expect((await get(telemetry.GET, ours, master)).status).toBe(200);
+    expect((await get(telemetry.GET, other, master)).status).toBe(403);
+  });
+  it("a family sees only a puck saved in its own account", () => {
+    const account = { devices: [{ id: "a1", puckId: "TGPUCK-01" }] };
+    expect(ownsPuck(account, "tgpuck-01")).toBe(true);
+    expect(ownsPuck(account, "tgpuck-02")).toBe(false);
+    for (const empty of [null, {}, { devices: "x" }, { devices: [null] }]) expect(ownsPuck(empty, "tgpuck-01")).toBe(false);
   });
 });
 

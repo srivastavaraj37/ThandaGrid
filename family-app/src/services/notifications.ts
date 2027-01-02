@@ -86,7 +86,7 @@ export async function notifyGridRequest(event: GridEvent, title: string, body: s
   }
 }
 
-/** Schedules a local push notification for when the "I feel hot" override ends. */
+/** Schedules a local push notification for when a choice of the family ends. */
 export async function scheduleOverrideEndNotification(overrideUntil: number): Promise<string | null> {
   if (Platform.OS === 'web') return null;
   if (overrideUntil <= Date.now()) return null;

@@ -3,7 +3,7 @@
 
 import { ACCOUNT_MAX_BYTES, accountConfigured, accountFromRequest, loadAccount, saveAccount } from "@/lib/server/account";
 import { acRows, saveAcInfo } from "@/lib/server/homes";
-import { json, preflight, rateLimited } from "@/lib/server/http";
+import { json, preflight, rateLimited, readText } from "@/lib/server/http";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,8 +25,8 @@ export async function POST(req: Request) {
   if (rateLimited(req, "account-save", 120, 10 * 60_000)) return json(req, { error: "account/too-many-requests" }, 429);
   const uid = await accountFromRequest(req);
   if (!uid) return json(req, { error: "account/not-signed-in" }, 401);
-  const text = await req.text();
-  if (text.length > ACCOUNT_MAX_BYTES) return json(req, { error: "account/too-large" }, 413);
+  const text = await readText(req, ACCOUNT_MAX_BYTES * 4);
+  if (text === null || text.length > ACCOUNT_MAX_BYTES) return json(req, { error: "account/too-large" }, 413);
   let data: unknown;
   try {
     data = JSON.parse(text);

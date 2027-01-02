@@ -1,0 +1,40 @@
+name: Tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  website:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            family-app/package-lock.json
+      - run: npm ci --prefix web
+      - run: npm ci --prefix family-app
+      - run: npx tsc --noEmit
+        working-directory: web
+      - run: npx vitest run
+        working-directory: web
+      - run: npx tsc --noEmit
+        working-directory: family-app
+  puck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run the puck's tests on a computer
+        working-directory: firmware
+        run: |
+          for t in brain learn logic fanmix fan wifi update timer help line; do
+            echo "== $t"
+            g++ -std=c++17 -O1 test_$t.cpp -o /tmp/$t && /tmp/$t
+          done

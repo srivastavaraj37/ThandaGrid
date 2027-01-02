@@ -2,7 +2,7 @@
 
 import { generate, geminiConfigured, unknownNumbers } from "@/lib/server/gemini";
 import { gate } from "@/lib/server/discom";
-import { json, preflight, rateLimited } from "@/lib/server/http";
+import { json, preflight, rateLimited, readJson } from "@/lib/server/http";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,7 +16,7 @@ export async function POST(req: Request) {
 
   let body: { numbers?: Record<string, unknown> };
   try {
-    body = await req.json();
+    body = await readJson(req, 20_000);
   } catch {
     return json(req, { error: "invalid JSON" }, 400);
   }

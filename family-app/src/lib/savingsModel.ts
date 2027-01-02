@@ -5,7 +5,7 @@
  */
 import { DELHI_DAYS_BEFORE, DELHI_WEEK, type WeatherDay } from '../data/delhiWeek';
 import type { OwnSavings, Saved, SavedPoint } from './ownSavings';
-import { CITIES, type Habit, MONTHS, runCity, runDay, TARIFF } from './sim/room';
+import { CITIES, type Habit, MONTHS, type Night, nightsFor, runCity, runDay, START_SET, TARIFF } from './sim/room';
 
 /** Indian grid average emission factor, kg CO2 per kWh: CEA CO2 Baseline Database (Central Electricity Authority). */
 export const CO2_KG_PER_KWH = 0.71;
@@ -31,13 +31,13 @@ export interface WeekDay extends WeatherDay {
 }
 
 /** The room keeps its warmth from one day to the next, so the days run in order. */
-function runWeek(mode: Habit): { kwh: number[]; hotHours: number } {
+function runWeek(mode: Habit, night?: Night): { kwh: number[]; hotHours: number } {
   let ta = 30;
   let tm = 31;
   let hotMinutes = 0;
   const kwh: number[] = [];
   [...DELHI_DAYS_BEFORE, ...DELHI_WEEK].forEach((w, i) => {
-    const day = runDay(w.max, w.min, CITIES.Delhi.humid, mode, ta, tm);
+    const day = runDay(w.max, w.min, CITIES.Delhi.humid, mode, ta, tm, { night });
     ta = day.ta;
     tm = day.tm;
     if (i < DELHI_DAYS_BEFORE.length) return;
@@ -45,6 +45,15 @@ function runWeek(mode: Habit): { kwh: number[]; hotHours: number } {
     hotMinutes += day.warm;
   });
   return { kwh, hotHours: hotMinutes / 60 };
+}
+
+/** With ThandaGrid: the mean of the 20 learned homes that like 24 °C, as in runCity. */
+function weekWithPuck(): { kwh: number[]; hotHours: number } {
+  const all = nightsFor(START_SET).map((night) => runWeek('tg', night));
+  return {
+    kwh: all[0].kwh.map((_, i) => all.reduce((s, r) => s + r.kwh[i], 0) / all.length),
+    hotHours: all.reduce((s, r) => s + r.hotHours, 0) / all.length,
+  };
 }
 
 let cache: SavingsEstimate | null = null;
@@ -55,7 +64,7 @@ export function savingsEstimate(): SavingsEstimate {
   const tg = runCity('Delhi', 'tg');
   const monthlyKwhSaved = base.monthlyKwh.map((b, i) => b - tg.monthlyKwh[i]);
   const weekBase = runWeek('base');
-  const weekTg = runWeek('tg');
+  const weekTg = weekWithPuck();
   const week = DELHI_WEEK.map((w, i) => {
     const kwhSaved = weekBase.kwh[i] - weekTg.kwh[i];
     return { ...w, kwhSaved, rs: Math.round(kwhSaved * TARIFF) };

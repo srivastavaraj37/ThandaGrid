@@ -5,9 +5,9 @@ const h2 = "m-0 text-3xl leading-[1.08] font-semibold text-balance md:text-5xl";
 const STEPS = [
   {
     title: "Place it",
-    text: "Put the puck where it can see the AC, with the arrow pointing at it.",
+    text: "Put the puck where it can see the AC, with the cable at the back.",
     src: "/site/place-bedside.webp",
-    alt: "A ThandaPuck on a bedside table beside a lit lamp and two books",
+    alt: "A ThandaPuck with a white top and black sides on a bedside table, beside a lit lamp and two books",
   },
   {
     title: "Connect it",

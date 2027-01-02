@@ -65,6 +65,9 @@ const nextConfig: NextConfig = {
       fallback: [{ source: "/family/:path((?!.*\\.).*)", destination: "/family/index.html" }],
     };
   },
+  async redirects() {
+    return [{ source: "/device", destination: "/discom/prototype", permanent: false }];
+  },
   async headers() {
     return [
       { source: "/:path*", headers: SECURITY },
@@ -95,4 +98,4 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default capacitor ? { ...nextConfig, headers: undefined, rewrites: undefined } : nextConfig;
+export default capacitor ? { ...nextConfig, headers: undefined, rewrites: undefined, redirects: undefined } : nextConfig;

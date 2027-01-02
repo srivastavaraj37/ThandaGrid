@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { type PartId, PART_IDS, PARTS, seconds, shakeCounter, whyNot } from "@/lib/puck-game";
+import { type PartId, PART_IDS, PARTS, partName, seconds, shakeCounter, whyNot } from "@/lib/puck-game";
 import { DotField } from "./dot-field";
 
 /**
@@ -13,48 +13,40 @@ import { DotField } from "./dot-field";
 const UP = Math.cos((42 * Math.PI) / 180); // 1 mm up on the puck is this much on the picture
 const FLAT = Math.sin((42 * Math.PI) / 180); // how round things on the table look
 const PICS = {
-  base: [99.9, 92.7, -0.1, -3],
-  cover: [101.7, 70.9, -0.1, 10.7],
-  "cover-bare": [100.3, 70.9, 0, 10.7],
-  battery: [66.5, 61.2, 0, -8.5],
-  board: [84.1, 70.8, -0.1, 7],
-  "sensor-in": [9.5, 19.7, -38.2, 7.2],
-  "switch-in": [23.3, 28.4, 39.4, -21.9],
-  "socket-in": [13.4, 13.2, 28, -36.8],
-  sensor: [13, 36.2, -45, 6],
-  switch: [25.6, 27.9, 40, -22],
-  socket: [18.6, 19, 28, -36.8],
-  screw: [5.7, 5.4, 0, 0],
+  base: [103.6, 86.2, -0.1, -1.5],
+  cover: [102.5, 70.2, 0.0, 8.3],
+  "cover-bare": [102.5, 70.2, 0.0, 8.3],
+  board: [87.2, 65.5, -1.5, 0.1],
+  light: [26.3, 21.9, 0.0, 8.0],
+  "port-in": [24.1, 15.9, -14.9, 15.2],
+  port: [24.1, 16.5, -14.9, 15.2],
+  sensor: [11.5, 13.8, 38.2, -19.7],
 } as const;
 type Pic = keyof typeof PICS;
 
-const LIFT = { battery: 15, board: 49, cover: 117 }; // how far each part rises when the puck opens
-const SPEED = { battery: 0.08, board: 0.1, cover: 0.13 };
+const LIFT = { board: 42, light: 78, cover: 112 }; // how far each part rises when the puck opens
+const SPEED = { board: 0.08, light: 0.1, cover: 0.13 };
 type Tall = keyof typeof LIFT;
-const TALL: Tall[] = ["battery", "board", "cover"];
-const SMALL = ["sensor", "switch", "socket"] as const;
-const SCREWS = [
-  [50, 2.9],
-  [30.7, -17.9],
-  [-50, 15.9],
-];
+const TALL: Tall[] = ["board", "light", "cover"];
+const SMALL = ["sensor", "port"] as const;
+const RIM = { up: 9.6, r: 48 }; // the top edge of the base, in mm from the middle
 
 /** Where a part lands after the burst, as a share of the stage. Wide screens first, phones second. */
 const LAND: Record<PartId, { wide: [number, number]; tall: [number, number]; turn: number; size: number; tallSize: number }> = {
   cover: { wide: [0.16, 0.42], tall: [0.24, 0.29], turn: -0.28, size: 0.86, tallSize: 0.8 },
-  board: { wide: [0.84, 0.38], tall: [0.76, 0.3], turn: 0.2, size: 0.95, tallSize: 0.85 },
-  battery: { wide: [0.19, 0.83], tall: [0.2, 0.86], turn: 0.35, size: 1.1, tallSize: 0.9 },
-  sensor: { wide: [0.38, 0.22], tall: [0.5, 0.41], turn: -0.35, size: 1.2, tallSize: 1.05 },
-  switch: { wide: [0.82, 0.83], tall: [0.82, 0.86], turn: 0.3, size: 1.4, tallSize: 1.3 },
-  socket: { wide: [0.64, 0.17], tall: [0.53, 0.93], turn: 0.12, size: 1.35, tallSize: 1.25 },
+  board: { wide: [0.84, 0.4], tall: [0.76, 0.32], turn: 0.2, size: 0.95, tallSize: 0.85 },
+  light: { wide: [0.21, 0.83], tall: [0.2, 0.88], turn: 0.3, size: 1.5, tallSize: 1.35 },
+  sensor: { wide: [0.62, 0.2], tall: [0.5, 0.42], turn: -0.25, size: 2, tallSize: 1.9 },
+  port: { wide: [0.8, 0.83], tall: [0.82, 0.88], turn: 0.25, size: 1.7, tallSize: 1.6 },
 };
 
 const NOTES = [
-  { name: "Cover", text: "A light shines through the slot. The arrow points at the AC.", part: "cover", at: [-47, 14], side: "left" },
-  { name: "Infrared lights", text: "Send the same signal as your remote, in three directions.", part: "board", at: [-38, -13], side: "left" },
-  { name: "Battery", text: "Two cells, flat in the base.", part: "battery", at: [-30, -16], side: "left" },
-  { name: "Circuit board", text: "The rules run here, so it works without Wi-Fi too.", part: "board", at: [41, 5], side: "right" },
-  { name: "Switch and power socket", text: "Both are on the side of the base.", part: null, at: [48, -20], side: "right" },
+  { name: "Cover", text: "The logo shines through the white top.", part: "cover", at: [-46, 9], side: "left" },
+  { name: "Infrared lights", text: "Send the same signal as your remote, in three directions.", part: "board", at: [-23, -22], side: "left" },
+  { name: "USB-C port", text: "Power comes in here, at the back.", part: null, at: [-13, 18], side: "left" },
+  { name: "Light", text: "A small ring of lights behind the logo.", part: "light", at: [12, 7], side: "right" },
+  { name: "Circuit board", text: "The rules run here, so it works without Wi-Fi too.", part: "board", at: [40, 2], side: "right" },
+  { name: "Sensor", text: "Feels the room through the open ribs.", part: null, at: [39, -18], side: "right" },
 ] as const;
 
 const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
@@ -101,7 +93,7 @@ export function PuckOpener() {
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const mouse = matchMedia("(hover: hover) and (pointer: fine)").matches;
     const pics = {} as Record<Pic, HTMLImageElement>;
-    const lift: Record<Tall, number> = { battery: 0, board: 0, cover: 0 };
+    const lift: Record<Tall, number> = { board: 0, light: 0, cover: 0 };
     const pieces: Piece[] = PART_IDS.map((id) => ({ id, x: 0, y: 0, r: 0, s: 1, vx: 0, vy: 0, vr: 0, state: "in", shake: 0, hot: false, hop: 0, rest: null }));
     const piece = (id: PartId) => pieces.find((p) => p.id === id)!;
     let sparks: Spark[] = [];
@@ -201,7 +193,7 @@ export function PuckOpener() {
       }
 
       // rings on the table, like a signal going out
-      const floor = y + 25 * UP * mm;
+      const floor = y + 15 * UP * mm;
       const won = now === "won" ? clamp((t - wonAt) / 1400) : 0;
       for (let i = 0; i < 3; i++) {
         const r = (62 + i * 17 + lift.cover * 8 * i + won * 22) * mm;
@@ -224,6 +216,7 @@ export function PuckOpener() {
       ctx.translate(x, floor);
       ctx.rotate(tilt);
       ctx.translate(-x, -floor);
+      // the sensor is not drawn once it is in: it sits behind the ribs
       /** 0 far from its place, 1 at its place. */
       const closeness = (p: Piece) => clamp(1 - (reach(p) - MAGNET) / 70);
       const part = (id: PartId) => {
@@ -235,27 +228,26 @@ export function PuckOpener() {
           ctx.save();
           ctx.shadowColor = "#5dffb8";
           ctx.shadowBlur = 14 + k * 26;
-          draw((SMALL as readonly string[]).includes(id) ? (`${id}-in` as Pic) : id, c, 0, 0, 0, 1, 0.16 + k * 0.24 + (still ? 0 : Math.sin(t / 260) * 0.06));
+          draw(id === "port" ? "port-in" : id, c, 0, 0, 0, 1, 0.16 + k * 0.24 + (still ? 0 : Math.sin(t / 260) * 0.06));
           ctx.restore();
           return;
         }
         if (p.state === "loose") return;
-        if (id === "battery" || id === "board" || id === "cover") {
+        if (id === "board" || id === "light" || id === "cover") {
           const up = lift[id] * LIFT[id];
           const k = lift[id] * (0.4 + TALL.indexOf(id) * 0.25);
-          const pic = id === "cover" && now === "won" && t - wonAt < 750 ? "cover-bare" : id;
+          const pic = id === "cover" && now === "won" ? "cover-bare" : id;
           draw(pic, c, p.x + lean * up * 0.07, p.y + up, p.r + lean * 0.05 * k, p.s);
-        } else draw(`${id}-in`, c, p.x * 0.5, p.y * 0.5, 0, 1, p.state === "in" ? 1 : clamp(1 - Math.hypot(p.x, p.y) / 12));
+        } else if (id === "port") draw("port-in", c, p.x * 0.5, p.y * 0.5, 0, 1, p.state === "in" ? 1 : clamp(1 - Math.hypot(p.x, p.y) / 12));
       };
       draw("base", c);
-      const rim = y - 13.4 * UP * mm;
-      const r = 46.8 * mm;
+      const rim = y - RIM.up * UP * mm;
+      const r = RIM.r * mm;
       ctx.beginPath();
       ctx.ellipse(x, rim, r, r * FLAT, 0, 0, Math.PI * 2);
       ctx.fillStyle = "rgba(4,20,15,.3)";
       ctx.fill();
       SMALL.forEach(part);
-      part("battery");
       part("board");
       // the front wall of the base stands before everything inside it
       ctx.save();
@@ -268,41 +260,27 @@ export function PuckOpener() {
       ctx.lineTo(x - 80 * mm, rim + 120 * mm);
       ctx.clip();
       draw("base", c);
-      part("switch");
-      part("socket");
       ctx.restore();
+      part("light");
       part("cover");
 
       if (now === "won") {
-        // the screws turn in, then the light comes on
-        const k = clamp((t - wonAt) / 750);
-        if (k < 1)
-          SCREWS.forEach(([sx, sy]) => {
-            const far = (1 - smooth(k)) * 26;
-            const out = Math.hypot(sx, sy + 12);
-            draw("screw", c, sx + (sx / out) * far, sy + ((sy + 12) / out) * far, (1 - k) * 14, 1 + (1 - k) * 0.6, clamp(k * 4));
-          });
-        const glow = clamp((t - wonAt - 700) / 500);
+        // the light comes on behind the logo
+        const glow = smooth(clamp((t - wonAt - 350) / 700));
         if (glow > 0) {
-          ctx.save();
-          ctx.globalAlpha = glow;
-          ctx.lineCap = "round";
-          ctx.strokeStyle = "#9dffd2";
-          ctx.shadowColor = "#3dffa8";
-          ctx.shadowBlur = 26 + Math.sin(t / 380) * 8;
-          ctx.lineWidth = 2.1 * mm;
-          ctx.beginPath();
-          ctx.moveTo(x + (-7.4 - 8.1) * mm, y - (9.1 + 3.4) * mm);
-          ctx.lineTo(x + (-7.4 + 8.1) * mm, y - (9.1 - 3.4) * mm);
-          ctx.stroke();
-          ctx.stroke();
-          ctx.restore();
+          const spot = y - 15 * UP * mm;
+          const halo = ctx.createRadialGradient(x, spot, 0, x, spot, 34 * mm);
+          halo.addColorStop(0, `rgba(61,255,168,${glow * (0.3 + (still ? 0 : Math.sin(t / 380) * 0.06))})`);
+          halo.addColorStop(1, "rgba(61,255,168,0)");
+          draw("cover", c, 0, 0, 0, 1, glow);
+          ctx.fillStyle = halo;
+          ctx.fillRect(x - 34 * mm, spot - 34 * mm, 68 * mm, 68 * mm);
         }
       }
       ctx.restore();
 
       // parts that lie around, the big ones below the small ones
-      const order = (["cover", "board", "battery", ...SMALL] as PartId[]).sort((a, b) => Number(piece(a).state !== "loose") - Number(piece(b).state !== "loose"));
+      const order = (["cover", "board", "light", ...SMALL] as PartId[]).sort((a, b) => Number(piece(a).state !== "loose") - Number(piece(b).state !== "loose"));
       for (const id of order) {
         const p = piece(id);
         const small = (SMALL as readonly string[]).includes(id);
@@ -389,7 +367,7 @@ export function PuckOpener() {
       const tall = ((w * sin + h * cos) / 2) * p.s * c.mm + 10;
       return [clamp(x, half, W - half), clamp(y, tall, H - tall)];
     };
-    const above = (id: PartId) => (id === "cover" ? 52 : id === "board" || id === "battery" ? 62 : 14);
+    const above = (id: PartId) => (id === "cover" ? 52 : id === "board" || id === "light" ? 50 : 14);
     /** How far a part is from its place, or from the way down to it, in mm. */
     const reach = (p: Piece) => Math.hypot(p.x, p.y - clamp(p.y, 0, above(p.id)));
 
@@ -419,7 +397,7 @@ export function PuckOpener() {
         if (p.state === "in") continue;
         busy = true;
         const small = (SMALL as readonly string[]).includes(p.id);
-        const out = small ? { sensor: [-14, 5], switch: [16, -6], socket: [8, -14] }[p.id as (typeof SMALL)[number]] : [0, p.hop];
+        const out = small ? { sensor: [14, -6], port: [-5, 15] }[p.id as (typeof SMALL)[number]] : [0, p.hop];
         const at = home(p.id);
         const [hx, hy] = hand ? inside(p, hand.x - hand.dx, hand.y - hand.dy, c) : [0, 0];
         const aim = p.state === "held" ? { x: (hx - c.x) / c.mm - at[2], y: (c.y - hy) / c.mm - at[3], r: clamp(p.vx * 0.09, -0.35, 0.35), s: 1 } : p.state === "loose" ? land(p, c) : p.state === "above" ? { x: out[0], y: out[1], r: 0, s: 1 } : { x: 0, y: 0, r: 0, s: 1 };
@@ -776,7 +754,7 @@ export function PuckOpener() {
               ref={(el) => void (spots.current[id] = el)}
               type="button"
               data-part={id}
-              aria-label={`Put in the ${PARTS[id].name.toLowerCase()}`}
+              aria-label={`Put in the ${partName(id)}`}
               onPointerEnter={() => api.current?.hover(id, true)}
               onPointerLeave={() => api.current?.hover(id, false)}
               onPointerDown={(e) => e.button === 0 && api.current?.grab(id, e)}

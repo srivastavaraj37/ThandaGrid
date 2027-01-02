@@ -12,9 +12,12 @@ export const SHOP_FACTS = `ABOUT THE THANDAPUCK
 - A small round device. It makes the AC a family already owns smart: it learns the temperature the family likes and uses less power in the evening.
 - It works with any AC that has an infrared remote (the kind you point at the AC): split, window or portable. It copies the remote, so the kind of AC does not matter. An AC with no remote cannot be used. It is tested on one split AC so far. During setup the app teaches the puck the family's own remote. No wiring and no new AC.
 - Put it where it can see the AC. It needs power and home Wi-Fi (2.4 GHz). Without internet the comfort rules keep running in the puck, but the app cannot reach it from outside.
-- Inside: a sensor for room temperature and humidity, a small computer (ESP32), infrared lights and a battery.
+- Inside: a sensor for room temperature and humidity, a small computer (ESP32), infrared lights, and a light behind the logo.
+- The new case is white on top with black ribbed sides, about 10 cm wide and 3 cm high. Power comes from a USB-C cable at the back. The pictures of it are 3D. The prototype we have working today has an earlier, taller case.
 - The free family app, for Android 7 or newer, in English, Hindi and Tamil: turn the AC on or off, change the temperature and the fan, a timer, the plan of the day, several rooms, several Wi-Fi networks. The same app opens in a web browser on the page "Family app". There is no iPhone app; iPhone users can use the browser.
 - The normal AC remote still works, and the puck learns from it.
+- It learns without asking: one degree warmer at a time, as long as nobody turns it back. Never above 27 °C, or 26 °C in a room with a baby or an older person, unless the family already likes it warmer.
+- New software reaches the puck over Wi-Fi by itself.
 PRICE AND ORDER
 - Rs 1,299 for one ThandaPuck, one for each AC. 2 cost Rs 2,598, 3 cost Rs 3,897, 4 cost Rs 5,196, 5 cost Rs 6,495. At most 10 in one order.
 - No payment now. An order is a request: the team contacts the customer to confirm it and to agree on the delivery.
@@ -22,7 +25,7 @@ PRICE AND ORDER
 - Every order gets a number like TG-0A1B2C. With it and the mobile number, the order can be tracked on this page. Steps: order received, confirmed, packed, on the way, delivered.
 - A problem written on this page goes to the team at once.
 SAVINGS (SIMULATED, always say so)
-- One 1.5 ton inverter AC in Delhi, one summer: about Rs 5,149 less for a home that sleeps at 18 °C today, about Rs 596 less for a home already at 24 °C.
+- One 1.5 ton inverter AC in Delhi, one summer: about Rs 6,307 less for a home that leaves the AC at 18 °C all night when 24 °C would do, about Rs 845 less for a home already at 24 °C. At Rs 8.4 a unit.
 WHO
 - Made by a student team for the Yuva Yodha Energy Tech Hackathon 2026 by Schneider Electric. It is not a Schneider Electric product.`;
 

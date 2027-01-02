@@ -1,6 +1,7 @@
-// The saved readings and events of our own test puck, for the Live device page. Only the master account (reviewers) may
+// The saved readings and events of our own test puck, for the Our prototype page. Only the master account (reviewers) may
 // see them: a DISCOM's own staff never see a home's readings.
 import { config } from "@/lib/config";
+import { canSeePrototype } from "@/lib/discom-roles";
 import { db, gate, reply } from "@/lib/server/discom";
 
 export const runtime = "nodejs";
@@ -9,7 +10,7 @@ export const dynamic = "force-dynamic";
 const HOURS: Record<string, number> = { "6h": 6, "24h": 24, "7d": 7 * 24 };
 
 export async function GET(req: Request) {
-  const user = await gate(req, (r) => r === "master");
+  const user = await gate(req, canSeePrototype);
   if (user instanceof Response) return user;
   const hours = HOURS[new URL(req.url).searchParams.get("range") ?? ""];
   if (!hours) return reply({ error: "range" }, 400);

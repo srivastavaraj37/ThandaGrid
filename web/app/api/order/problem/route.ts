@@ -1,8 +1,9 @@
 // A customer's problem: saved first, then sent to the team's Telegram.
+import { alertTeam } from "@/lib/server/alert";
 import { after } from "next/server";
 import { problemNumber, readTrouble } from "@/lib/problem";
 import { db, reply, sameSite } from "@/lib/server/discom";
-import { rateLimited } from "@/lib/server/http";
+import { rateLimited, readJson } from "@/lib/server/http";
 import { ORDER_ID } from "@/lib/server/order-notify";
 import { tellTeam } from "@/lib/server/telegram";
 
@@ -15,7 +16,7 @@ const MAX_AN_HOUR = 40;
 export async function POST(req: Request) {
   if (!sameSite(req)) return reply({ error: "refused" }, 403);
   if (rateLimited(req, "problem", 5, 10 * 60_000)) return reply({ error: "slow down" }, 429);
-  const body = await req.json().catch(() => null);
+  const body = await readJson(req).catch(() => null);
   const t = readTrouble(body);
   const id = body?.id;
   if (!t || typeof id !== "string" || !ORDER_ID.test(id)) return reply({ error: "not complete" }, 400);
@@ -27,6 +28,7 @@ export async function POST(req: Request) {
   } catch (err) {
     if ((err as Error).message === "discom/db-409") return reply({ ok: true, number }); // a second tap
     console.error("problem not saved:", (err as Error).message);
+    after(() => alertTeam("customer problem not saved"));
     return reply({ error: "not saved" }, 503);
   }
   after(() =>

@@ -3,7 +3,7 @@
 
 import { isExpoToken } from "@/lib/server/expoPush";
 import { gate } from "@/lib/server/discom";
-import { json, preflight, rateLimited } from "@/lib/server/http";
+import { json, preflight, rateLimited, readJson } from "@/lib/server/http";
 import { serverInsert } from "@/lib/server/supabaseAdmin";
 
 export const runtime = "nodejs";
@@ -13,7 +13,7 @@ export async function POST(req: Request) {
   if (rateLimited(req, "register", 10, 60_000)) return json(req, { error: "slow down" }, 429);
   let body: { token?: string; role?: string; feeder?: string };
   try {
-    body = await req.json();
+    body = await readJson(req);
   } catch {
     return json(req, { error: "invalid JSON" }, 400);
   }

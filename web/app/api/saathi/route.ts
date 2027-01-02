@@ -2,7 +2,7 @@
 
 import { COMFORT_RULES } from "@/lib/rules-text";
 import { FAST_MODEL, generate, geminiConfigured, unknownNumbers } from "@/lib/server/gemini";
-import { json, preflight, rateLimited } from "@/lib/server/http";
+import { json, preflight, rateLimited, readJson } from "@/lib/server/http";
 import { isCompleteReply, parseSaathiReply, retryFailed, SAATHI_ACTIONS_TEXT, SAATHI_SCHEMA, SAATHI_ONE_TIMER_TEXT, SAATHI_SCHEMA_TIMERS, SAATHI_TIMERS_TEXT } from "@/lib/server/saathi-action";
 import { replyStyle, SAATHI_PERSONA } from "@/lib/server/saathi-style";
 
@@ -17,7 +17,7 @@ export async function POST(req: Request) {
 
   let body: { question?: string; lang?: string; facts?: string; actions?: boolean; timers?: boolean; spoken?: boolean; style?: string };
   try {
-    body = await req.json();
+    body = await readJson(req, 20_000);
   } catch {
     return json(req, { error: "invalid JSON" }, 400);
   }
@@ -33,7 +33,7 @@ export async function POST(req: Request) {
   const system = `${SAATHI_PERSONA}
 ${replyStyle(question, lang, body.style === "pure" ? "pure" : "mix", facts)}
 Use at most ${body.spoken === true ? "2 short sentences (the reply is read aloud, so no symbols or emoji)" : "4 short sentences"} and everyday words, like talking to an elderly parent. No markdown, no lists.
-Use ONLY the facts and rules below. Do not invent any number, time or reading. If the answer is not in the facts, say you do not know and suggest pressing "I feel hot" if they are uncomfortable.
+Use ONLY the facts and rules below. Do not invent any number, time or reading. If the answer is not in the facts, say you do not know and suggest tapping "Too warm" on Home if the room is uncomfortable.
 Readings marked LIVE come from the real device. Savings marked SIMULATED are model estimates: say "about" or "estimated" when you mention them.
 Never give medical, financial or electrical repair advice.
 

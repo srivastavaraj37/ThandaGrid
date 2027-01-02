@@ -66,7 +66,7 @@ const MODE_WORDS: Record<string, string> = {
   OFF: 'AC off',
   NORMAL: 'the daily plan',
   PRE_COOL: 'pre-cool before the evening peak',
-  PEAK: "evening peak, 7 to 11 PM: up to 2 °C above the family's own temperature, never above 26 °C",
+  PEAK: "evening peak, 7 to 11 PM: a little warmer, as far as this family has shown it is fine with, never above 27 °C unless they like it warmer",
   EVENT: "helping the grid: up to 3 °C above the family's own temperature, never above 27 °C, until about midnight",
   COMFORT_GUARD: 'comfort guard: the room was too warm, so the AC went down',
   USER_HOLD: "following the family's own choice for 2 hours",
