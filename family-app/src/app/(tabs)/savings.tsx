@@ -59,7 +59,7 @@ export default function SavingsScreen() {
   });
   // nothing was read, and nothing is known from before: then no number is shown as if it were one
   const missing = !demo && hours === null && range !== 'summer';
-  const total = Math.round(shown.rs);
+  const total = Math.round(shown.rs) || 0;
   const line = missing
     ? answer ? t('savings.notReached') : ' '
     : range === 'summer'
@@ -68,7 +68,8 @@ export default function SavingsScreen() {
         ? t('savings.notYet')
         : t(range === 'day' ? 'savings.ownDay' : 'savings.ownWeek');
   const periodName = t(range === 'day' ? 'savings.today' : range === 'week' ? 'savings.week' : 'savings.summer');
-  const units = (n: number) => `${Math.abs(n) < 10 ? n.toFixed(1) : Math.round(n)} kWh`;
+  // one decimal below 10; a tiny minus must not read "-0.0"
+  const figure = (n: number) => (Math.abs(n) < 0.05 ? '0.0' : Math.abs(n) < 10 ? n.toFixed(1) : String(Math.round(n)));
 
   return (
     <Screen scroll>
@@ -120,8 +121,8 @@ export default function SavingsScreen() {
         </View>
 
         <ListGroup>
-          <ListRow Icon={Zap} title={t('savings.energySaved')} value={missing ? '–' : units(shown.units)} />
-          <ListRow Icon={Leaf} title={t('savings.co2Avoided')} value={missing ? '–' : `${(shown.units * CO2_KG_PER_KWH).toFixed(shown.units < 10 ? 1 : 0)} kg`} />
+          <ListRow Icon={Zap} title={t('savings.energySaved')} value={missing ? '–' : `${figure(shown.units)} kWh`} />
+          <ListRow Icon={Leaf} title={t('savings.co2Avoided')} value={missing ? '–' : `${figure(shown.units * CO2_KG_PER_KWH)} kg`} />
           <ListRow Icon={Clock} title={t('savings.acHours')} value={missing ? '–' : t('savings.hoursValue', { value: Math.round(shown.hours) })} />
         </ListGroup>
 
